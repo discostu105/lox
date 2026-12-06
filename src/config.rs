@@ -2,7 +2,7 @@ use anyhow::{Context, Result, bail};
 use dirs::home_dir;
 use loxone_client::private_file;
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::RwLock;
@@ -61,6 +61,14 @@ pub struct Config {
     /// (case-insensitive substring, optionally `"Name [Room]"`), e.g. a pool cover.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub confirm: Vec<String>,
+    /// The `lox mcp serve` profile to use when neither `--profile` nor
+    /// `LOX_MCP_PROFILE` names one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mcp_profile: Option<String>,
+    /// Named `lox mcp` profiles: tools and controls an MCP server started with
+    /// `--profile <name>` may not use.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub mcp_profiles: BTreeMap<String, McpProfile>,
     /// File holding the connecting user's visualization password (first
     /// line; `~/` expands), for secured controls such as an NFC Code Touch's
     /// learn mode. The password itself never goes into this file.
@@ -82,6 +90,56 @@ pub struct Config {
     /// Whether this config was loaded from a project-local `.lox/` directory.
     #[serde(skip)]
     pub is_local: bool,
+}
+
+/// A `lox mcp` profile as written in the config (`mcp_profiles:`). What a
+/// profile means is decided in `src/mcp/profile.rs`.
+#[derive(Debug, Serialize, Deserialize, Clone, Default, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct McpProfile {
+    /// Start from this profile (built in or from the config) and add to it
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub extends: Option<String>,
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub tools: McpToolRules,
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub controls: McpControlRules,
+}
+
+fn is_default<T: Default + PartialEq>(v: &T) -> bool {
+    *v == T::default()
+}
+
+/// Tool categories (`read`, `control`, `access`, `raw`, `config`) or tool names.
+#[derive(Debug, Serialize, Deserialize, Clone, Default, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct McpToolRules {
+    /// Only these tools; empty means all
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub allow: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub deny: Vec<String>,
+}
+
+#[derive(Debug, Serialize, Deserialize, Clone, Default, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct McpControlRules {
+    /// Door locks, gates, the alarm, intercoms, NFC Code Touches, and switches
+    /// with a door, gate, lock or key icon or a visualization password
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub deny_access: bool,
+    /// Loxone control types, exact (case-insensitive), e.g. `Gate`
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub deny_types: Vec<String>,
+    /// Rooms (case-insensitive substring)
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub deny_rooms: Vec<String>,
+    /// UUIDs, aliases or names (substring, optionally `"Name [Room]"`), as in `confirm:`
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub deny: Vec<String>,
+    /// Exceptions to every deny rule above, written like `deny`
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub allow: Vec<String>,
 }
 
 // ── Multi-context config file format ─────────────────────────────────────────
@@ -111,6 +169,10 @@ pub struct ContextEntry {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub confirm: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mcp_profile: Option<String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub mcp_profiles: BTreeMap<String, McpProfile>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub visu_password_file: Option<String>,
 }
 
@@ -125,6 +187,8 @@ impl From<&Config> for ContextEntry {
             verify_ssl: cfg.verify_ssl,
             config_repo: cfg.config_repo.clone(),
             confirm: cfg.confirm.clone(),
+            mcp_profile: cfg.mcp_profile.clone(),
+            mcp_profiles: cfg.mcp_profiles.clone(),
             visu_password_file: cfg.visu_password_file.clone(),
         }
     }
@@ -141,6 +205,8 @@ impl ContextEntry {
             verify_ssl: self.verify_ssl,
             config_repo: self.config_repo,
             confirm: self.confirm,
+            mcp_profile: self.mcp_profile,
+            mcp_profiles: self.mcp_profiles,
             visu_password_file: self.visu_password_file,
             data_dir,
             context_name: Some(name.to_string()),
@@ -857,6 +923,11 @@ contexts:
             verify_ssl: Some(true),
             config_repo: None,
             confirm: vec!["Pool Abdeckung".to_string()],
+            mcp_profile: Some("kids".to_string()),
+            mcp_profiles: serde_yaml::from_str(
+                "kids:\n  extends: no-access-control\n  controls:\n    deny_rooms: [Technik]\n",
+            )
+            .unwrap(),
             visu_password_file: Some("~/.lox/visu-password".to_string()),
         };
         let cfg = entry.into_config("test", PathBuf::from("/tmp/test"));
@@ -867,6 +938,11 @@ contexts:
         assert_eq!(entry2.aliases.get("l"), Some(&"uuid-1".to_string()));
         assert_eq!(entry2.verify_ssl, Some(true));
         assert_eq!(entry2.confirm, ["Pool Abdeckung"]);
+        assert_eq!(entry2.mcp_profile.as_deref(), Some("kids"));
+        assert_eq!(entry2.mcp_profiles["kids"].controls.deny_rooms, ["Technik"]);
+        let yaml = serde_yaml::to_string(&entry2).unwrap();
+        assert!(yaml.contains("extends: no-access-control"), "{}", yaml);
+        assert!(!yaml.contains("tools:"), "empty rules stay out: {}", yaml);
         assert_eq!(
             entry2.visu_password_file.as_deref(),
             Some("~/.lox/visu-password")

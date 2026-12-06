@@ -257,5 +257,74 @@ confirm:
 | `--allow-risky` | Risky actions (including the `confirm:` list) run without asking. |
 | `--allow-raw` | Also `send_command` for raw Loxone commands. |
 
+| `--profile <name>` | Hide the tools and controls the profile denies (see below). |
+
 The policy is fixed when the server starts, and the model cannot change it. Risky tools carry
 `destructiveHint`. Credentials never pass through tool arguments, and alarm PINs are never echoed back.
+
+### Profiles
+
+A profile takes tools and controls away from the server entirely. Use one when the model should never touch
+something, even with your confirmation, such as a family voice assistant that must not open doors.
+
+```bash
+lox mcp serve --profile no-access-control
+lox mcp tools --profile no-access-control   # the tools a client will see
+```
+
+The profile can also come from `LOX_MCP_PROFILE` or from `mcp_profile:` in the config, in that order after
+`--profile`. Without any of them the server is unrestricted.
+
+**Built in: `no-access-control`.** It removes everything that opens, locks or guards the house:
+
+- The tools `door`, `gate`, `alarm`, `list_users`, `get_user`, `access_log`, `access_check`, `learn_nfc_tag`,
+  `assign_nfc_tag`, `remove_nfc_tag` and `set_access_code`.
+- The controls of type door lock, `Gate`, `CentralGate`, `Alarm`, `CentralAlarm`, `Intercom*` and `NfcCodeTouch`.
+- Controls that can switch and carry a door, gate, garage, lock or key icon (their own or their category's), or
+  that need the visualization password. This catches a door opener wired as a push-button. Sensors such as a
+  door contact stay readable.
+
+**Your own profiles** go in the config (`~/.lox/config.yaml`, or a context entry), next to `confirm:`:
+
+```yaml
+mcp_profile: airwin              # default for `lox mcp serve` in this context
+mcp_profiles:
+  airwin:
+    extends: no-access-control   # start from another profile and add to it
+    tools:
+      deny: [config]             # categories or tool names
+    controls:
+      deny_rooms: [Technik]      # room name, substring
+      deny_types: [Intercom]     # Loxone type, exact
+      deny:                      # UUID, alias, or name with an optional [Room], as in confirm:
+        - Pool Abdeckung [Pool]
+      allow:                     # exceptions to every deny rule above
+        - Licht Garage
+```
+
+| Key | Meaning |
+|:----|:--------|
+| `extends` | A profile to start from. Its rules are kept; a `tools.allow` here replaces its allow-list. |
+| `tools.allow` | Only these tools. Empty means all. |
+| `tools.deny` | Not these tools. |
+| `controls.deny_access` | `true`: the controls `no-access-control` removes. |
+| `controls.deny_types` | Control types, exact and case-insensitive (`lox ls -o json` shows them). |
+| `controls.deny_rooms` | Rooms, as a case-insensitive substring. The rooms disappear from `list_rooms` too. |
+| `controls.deny` | Controls by UUID, alias, or name substring with an optional `[Room]`. |
+| `controls.allow` | Controls to keep although a deny rule matches them. |
+
+Tool categories: `read` (rooms, controls, sensors, energy, moods, scenes, status, hardware), `control` (`switch`,
+`blind`, `light`, `thermostat`, `run_scene`), `access` (doors, gates, alarm, users, NFC, access codes), `raw`
+(`send_command`) and `config` (`get_wiring`, `logic_*`, `config_*`). An unknown tool, category, key or profile
+name stops the server from starting.
+
+What a profile does:
+
+- Denied tools are missing from `tools/list` and cannot be called.
+- Denied controls are missing from every listing and from name lookup. Every tool refuses them with
+  `denied_by_profile`, including `send_command` with a UUID, an alias, a sub-control, and `switch` on a door
+  opener. A name that also matches a denied control is refused rather than resolved to another control.
+- A scene with a step on a denied control is hidden from `list_scenes`, and `run_scene` refuses it before
+  sending anything.
+- Confirmations work as without a profile: risky actions on the controls that remain, and the `confirm:` list,
+  still ask you.

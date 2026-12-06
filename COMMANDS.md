@@ -851,6 +851,8 @@ lox mcp serve                         # Model Context Protocol server on stdio (
 lox mcp serve --read-only             # read tools only, no actions
 lox mcp serve --allow-risky           # doors, gates, alarm, user changes without asking the user first
 lox mcp serve --allow-raw             # also expose send_command (raw Loxone commands)
+lox mcp serve --profile no-access-control   # no doors, gates, alarm, intercom, NFC, users (also LOX_MCP_PROFILE)
+lox mcp tools --profile no-access-control   # the tools left under a profile
 lox mcp config                        # print config for Claude Desktop / Cursor and Claude Code
 lox mcp config -o json                # just the JSON "mcpServers" snippet
 lox mcp tools                         # list the tools a client would see (-o json: full definitions)
@@ -879,6 +881,8 @@ and NFC learning) are confirmed by the user
 through the MCP client; clients that cannot ask are refused with `action_not_allowed` unless the server runs with `--allow-risky`.
 Door openers wired as push-buttons are recognized by their door/gate/lock/key icons. To have any other control confirmed
 (e.g. a pool cover), list it under `confirm:` in the config (UUID, alias, or name with an optional `[Room]`; shown by `lox setup show`).
+Profiles (`--profile`, `mcp_profiles:` in the config) remove tools and controls from the server, so no tool can list or
+reach them; see [the AI agent guide](docs/guides/ai-agents.md#profiles).
 `lox tui` follows the same rules and asks before sending:
 
 ```yaml

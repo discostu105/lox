@@ -2374,3 +2374,380 @@ async fn hw_status_compares_the_bus_with_the_program() {
     assert_eq!(statuses, ["not-in-program", "offline"]);
     assert_eq!(out["counts"]["ok"], 2);
 }
+
+// ── Profiles ──────────────────────────────────────────────────────────────────
+
+/// Server options with the profile `name`, resolved against `defined` (YAML
+/// of the config's `mcp_profiles`).
+fn with_profile(name: &str, defined: &str, allow_raw: bool) -> ServerOptions {
+    let defined = serde_yaml::from_str(defined).unwrap_or_default();
+    ServerOptions {
+        allow_raw,
+        profile: Some(Arc::new(Profile::resolve(name, &defined).unwrap())),
+        ..Default::default()
+    }
+}
+
+fn names(list: &Value) -> Vec<String> {
+    list["controls"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| c["name"].as_str().unwrap().to_string())
+        .collect()
+}
+
+#[test]
+fn every_tool_has_a_profile_category() {
+    let opts = ServerOptions {
+        allow_raw: true,
+        ..Default::default()
+    };
+    let mut tools: Vec<String> = LoxMcp::new(opts)
+        .tools()
+        .into_iter()
+        .map(|t| t.name.to_string())
+        .collect();
+    tools.sort();
+    let mut categorized: Vec<String> = profile::TOOL_CATEGORIES
+        .iter()
+        .map(|(t, _)| t.to_string())
+        .collect();
+    categorized.sort();
+    assert_eq!(tools, categorized);
+}
+
+#[test]
+fn builtin_profile_removes_access_tools_from_the_list() {
+    let all: Vec<String> = LoxMcp::new(ServerOptions {
+        allow_raw: true,
+        ..Default::default()
+    })
+    .tools()
+    .into_iter()
+    .map(|t| t.name.to_string())
+    .collect();
+    let opts = with_profile(profile::NO_ACCESS_CONTROL, "", true);
+    let kept: Vec<String> = LoxMcp::new(opts)
+        .tools()
+        .into_iter()
+        .map(|t| t.name.to_string())
+        .collect();
+    for t in [
+        "door",
+        "gate",
+        "alarm",
+        "learn_nfc_tag",
+        "assign_nfc_tag",
+        "remove_nfc_tag",
+        "set_access_code",
+        "list_users",
+        "get_user",
+        "access_log",
+        "access_check",
+    ] {
+        assert!(all.contains(&t.to_string()), "{} exists", t);
+        assert!(!kept.contains(&t.to_string()), "{} is hidden", t);
+    }
+    for t in [
+        "switch",
+        "light",
+        "blind",
+        "list_controls",
+        "run_scene",
+        "send_command",
+    ] {
+        assert!(kept.contains(&t.to_string()), "{} stays", t);
+    }
+    // --read-only still applies on top of a profile
+    let read_only = ServerOptions {
+        read_only: true,
+        ..with_profile(profile::NO_ACCESS_CONTROL, "", false)
+    };
+    assert!(
+        !LoxMcp::new(read_only)
+            .tools()
+            .iter()
+            .any(|t| t.name == "switch")
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn builtin_profile_hides_tools_and_controls_over_the_protocol() {
+    for lifecycle in BOTH {
+        let ms = miniserver().await;
+        let opts = with_profile(profile::NO_ACCESS_CONTROL, "", false);
+        let client = session(&ms, opts, lifecycle).await;
+        let tools = tool_names(&client).await;
+        assert!(!tools.contains(&"door".to_string()), "{:?}", lifecycle);
+        let result = client
+            .call_tool(
+                CallToolRequestParams::new("door").with_arguments(
+                    json!({ "name": "Haustür", "action": "open" })
+                        .as_object()
+                        .cloned()
+                        .unwrap(),
+                ),
+            )
+            .await;
+        assert!(
+            result.is_err() || result.unwrap().is_error == Some(true),
+            "a hidden tool cannot be called"
+        );
+
+        let (out, err) = call(&client, "list_controls", json!({})).await;
+        assert!(!err, "{}", out);
+        let listed = names(&out);
+        assert!(listed.contains(&"Licht Wohnzimmer".to_string()));
+        for hidden in ["Haustür", "Alarmanlage", "Tür öffnen"] {
+            assert!(!listed.contains(&hidden.to_string()), "{} listed", hidden);
+        }
+        let (out, _) = call(&client, "list_controls", json!({ "type": "DoorLock" })).await;
+        assert_eq!(out["count"], 0);
+        let (out, _) = call(&client, "list_rooms", json!({})).await;
+        let wohnzimmer = out["rooms"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|r| r["name"] == "Wohnzimmer")
+            .unwrap()
+            .clone();
+        assert_eq!(wohnzimmer["controls"], 2, "light and blind: {}", out);
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn denied_controls_are_refused_through_generic_tools() {
+    let ms = miniserver().await;
+    let sent = any_command(&ms).await;
+    let dir = tempfile::tempdir().unwrap();
+    write_scene(
+        dir.path(),
+        "heimkommen",
+        "steps:\n  - control: Licht Küche\n    cmd: \"on\"\n  - control: Tür öffnen\n    cmd: pulse\n",
+    );
+    write_scene(
+        dir.path(),
+        "per-uuid",
+        &format!("steps:\n  - control: {}\n    cmd: open\n", DOOR),
+    );
+    write_scene(
+        dir.path(),
+        "abend",
+        "steps:\n  - control: Licht Küche\n    cmd: \"on\"\n",
+    );
+    let cfg = Config {
+        aliases: [("haustuer".to_string(), DOOR.to_string())].into(),
+        ..config(&ms, Some(dir.path()))
+    };
+    let opts = with_profile(profile::NO_ACCESS_CONTROL, "", true);
+    let client = connect(
+        LoxMcp::with_config(opts, cfg),
+        TestClient::new(Lifecycle::Modern, UserAnswer::Accept),
+    )
+    .await;
+
+    let refused = [
+        ("send_command", json!({ "name": DOOR, "command": "open" })),
+        (
+            "send_command",
+            json!({ "name": "haustuer", "command": "open" }),
+        ),
+        (
+            "send_command",
+            json!({ "name": "Haustür", "command": "open" }),
+        ),
+        (
+            "send_command",
+            json!({ "name": "Alarmanlage", "command": "off" }),
+        ),
+        (
+            "send_command",
+            json!({ "name": format!("{}/masterValue", DOOR), "command": "on" }),
+        ),
+        ("switch", json!({ "name": "Tür öffnen", "state": "pulse" })),
+        (
+            "switch",
+            json!({ "name": "Tür öffnen", "state": "pulse", "dry_run": true }),
+        ),
+        ("switch", json!({ "name": OPENER, "state": "on" })),
+        ("get_control", json!({ "name": "Haustür" })),
+        ("run_scene", json!({ "scene": "heimkommen" })),
+        ("run_scene", json!({ "scene": "per-uuid" })),
+    ];
+    for (tool, args) in refused {
+        let (out, err) = call(&client, tool, args.clone()).await;
+        assert!(err, "{} {}: {}", tool, args, out);
+        assert_eq!(
+            out["error"], "denied_by_profile",
+            "{} {}: {}",
+            tool, args, out
+        );
+    }
+    sent.assert_calls_async(0).await;
+
+    let (out, err) = call(&client, "list_scenes", json!({})).await;
+    assert!(!err, "{}", out);
+    let scenes: Vec<&str> = out["scenes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| s["scene"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        scenes,
+        ["abend"],
+        "scenes that touch a denied control are hidden"
+    );
+
+    // allowed controls still work through the same tools
+    let (out, err) = call(
+        &client,
+        "send_command",
+        json!({ "name": "Licht Küche", "command": "on" }),
+    )
+    .await;
+    assert!(!err, "{}", out);
+    let (out, err) = call(&client, "run_scene", json!({ "scene": "abend" })).await;
+    assert!(!err, "{}", out);
+    sent.assert_calls_async(2).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn custom_profile_denies_by_room_name_and_type() {
+    let ms = miniserver().await;
+    let sent = any_command(&ms).await;
+    let defined = r#"
+family:
+  tools:
+    deny: [config]
+  controls:
+    deny_rooms: [küche]
+    deny: ["Beschattung [Wohnzimmer]"]
+    deny_types: [IRoomControllerV2]
+"#;
+    let client = session(
+        &ms,
+        with_profile("family", defined, false),
+        Lifecycle::Modern,
+    )
+    .await;
+    let tools = tool_names(&client).await;
+    assert!(!tools.contains(&"get_wiring".to_string()));
+    assert!(
+        tools.contains(&"door".to_string()),
+        "access tools stay: {:?}",
+        tools
+    );
+
+    let (out, _) = call(&client, "list_controls", json!({})).await;
+    let listed = names(&out);
+    for hidden in [
+        "Licht Küche",
+        "Spots Küche",
+        "Temperatur",
+        "Beschattung Süd",
+        "Zentral",
+    ] {
+        assert!(!listed.contains(&hidden.to_string()), "{} listed", hidden);
+    }
+    assert!(listed.contains(&"Jalousie Zentral".to_string()));
+    let (out, _) = call(&client, "list_rooms", json!({})).await;
+    assert!(
+        !out["rooms"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|r| r["name"] == "Küche"),
+        "{}",
+        out
+    );
+    let (out, _) = call(&client, "list_sensors", json!({ "room": "Küche" })).await;
+    assert_eq!(out["count"], 0, "{}", out);
+
+    for (tool, args) in [
+        ("switch", json!({ "name": "Licht Küche", "state": "on" })),
+        (
+            "blind",
+            json!({ "name": "Beschattung", "room": "Wohnzimmer", "action": "down" }),
+        ),
+        (
+            "thermostat",
+            json!({ "name": "Zentral", "action": "temp", "value": 22 }),
+        ),
+    ] {
+        let (out, err) = call(&client, tool, args.clone()).await;
+        assert!(err, "{} {}: {}", tool, args, out);
+        assert_eq!(out["error"], "denied_by_profile", "{}", out);
+    }
+    // "Zentral" names the denied thermostat: it must not fall through to
+    // "Jalousie Zentral", the one allowed control left that contains it
+    let (out, err) = call(
+        &client,
+        "blind",
+        json!({ "name": "Zentral", "action": "down" }),
+    )
+    .await;
+    assert!(err, "{}", out);
+    assert_eq!(out["error"], "denied_by_profile", "{}", out);
+    sent.assert_calls_async(0).await;
+    let (out, err) = call(
+        &client,
+        "blind",
+        json!({ "name": "Jalousie Zentral", "action": "down" }),
+    )
+    .await;
+    assert!(!err, "{}", out);
+    sent.assert_calls_async(1).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn confirm_list_still_asks_inside_a_profile() {
+    let pulse = json!({ "name": "Pool Abdeckung Auf", "state": "pulse" });
+    for (answer, expect_sent) in [(UserAnswer::CannotAsk, 0), (UserAnswer::Accept, 1)] {
+        let ms = miniserver().await;
+        let m = any_command(&ms).await;
+        let tc = TestClient::new(Lifecycle::Legacy, answer);
+        let opts = with_profile(profile::NO_ACCESS_CONTROL, "", false);
+        let client = confirm_list_session(&ms, opts, tc.clone()).await;
+        let (out, err) = call(&client, "switch", pulse.clone()).await;
+        if expect_sent == 0 {
+            assert!(err, "{}", out);
+            assert_eq!(out["error"], "action_not_allowed");
+        } else {
+            assert!(!err, "{}", out);
+            assert_eq!(out["confirmed"], true);
+            assert_eq!(tc.questions.lock().unwrap().len(), 1);
+        }
+        m.assert_calls_async(expect_sent).await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn without_a_profile_nothing_is_hidden() {
+    let ms = miniserver().await;
+    let client = session(&ms, ServerOptions::default(), Lifecycle::Modern).await;
+    let tools = tool_names(&client).await;
+    for t in [
+        "door",
+        "gate",
+        "alarm",
+        "learn_nfc_tag",
+        "list_users",
+        "get_wiring",
+    ] {
+        assert!(tools.contains(&t.to_string()), "{}", t);
+    }
+    let (out, _) = call(&client, "list_controls", json!({})).await;
+    assert_eq!(
+        out["count"],
+        structure()["controls"].as_object().unwrap().len()
+    );
+    let info = client.peer_info().unwrap();
+    let text = info.instructions.as_deref().unwrap_or("");
+    assert!(
+        text.contains("learn_nfc_tag") && !text.contains("profile"),
+        "{}",
+        text
+    );
+}

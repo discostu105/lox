@@ -200,7 +200,8 @@ Desktop, Claude Code, ChatGPT, Cursor, …) can launch `lox mcp serve`. It expos
 rooms, controls, live state, switches, blinds, lights, climate, scenes, the config wiring behind a control (with live values on the wires),
 door access, learning NFC tags and setting access codes, and read-only config-as-code tools (check, diff, drift,
 compile into a scratch directory, a push dry run). Doors, gates, the alarm, every change to users and
-any control on your `confirm:` list ask you to confirm in the client before anything is sent.
+any control on your `confirm:` list ask you to confirm in the client before anything is sent. A profile
+(`--profile no-access-control`) removes doors, gates, the alarm and user changes from the server altogether.
 
 ```bash
 lox mcp config                           # print a ready-to-paste client config
@@ -336,7 +337,7 @@ lox completions powershell | Out-String | Invoke-Expression
 
 ```
 ~/.lox/
-  config.yaml          # host, credentials, aliases, confirm: list (one Miniserver or named contexts)
+  config.yaml          # host, credentials, aliases, confirm: list, MCP profiles (one Miniserver or named contexts)
   tui.yaml             # lox tui preferences
   contexts/<name>/     # per context (a single-Miniserver config keeps these directly in ~/.lox/)
     cache/structure.json   # LoxApp3.json (24 h TTL, ~150 KB)

@@ -9,8 +9,10 @@ use loxone_client::system::code_of;
 use schemars::JsonSchema;
 use serde::Serialize;
 use serde_json::{Value, json};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
+use std::sync::Arc;
 
+use super::Profile;
 use crate::actions::{self, Action, Risk, RiskTarget};
 use crate::config::Config;
 use crate::inventory::{is_energy_type, is_sensor_type};
@@ -22,17 +24,144 @@ use loxone_client::client::{Control, LoxClient};
 /// The Miniserver client together with the config it was built from: the
 /// tools need both, lox's settings (confirm list, scenes, config repo) and
 /// the client. Derefs to the client.
+///
+/// Under a profile that denies controls, the client's structure no longer
+/// has them: listing and name resolution cannot find them, and an action on
+/// their UUID fails. `denied` keeps what was removed, to name the reason.
 pub struct Lox {
     pub cfg: Config,
     pub client: LoxClient,
+    pub profile: Option<Arc<Profile>>,
+    denied: Vec<Control>,
+    /// The denied controls' UUIDs, their sub-controls' and their states'
+    denied_uuids: HashSet<String>,
 }
 
 impl Lox {
-    pub fn new(cfg: Config) -> Result<Self> {
-        Ok(Lox {
+    pub fn new(cfg: Config, profile: Option<Arc<Profile>>) -> Result<Self> {
+        let mut lox = Lox {
             client: cfg.client()?,
             cfg,
-        })
+            profile,
+            denied: Vec::new(),
+            denied_uuids: HashSet::new(),
+        };
+        if let Some(p) = lox.profile.clone().filter(|p| p.restricts_controls()) {
+            let aliases = lox.cfg.aliases.clone();
+            lox.denied = lox
+                .client
+                .list_controls(None, None)?
+                .into_iter()
+                .filter(|c| p.denies(c, &aliases))
+                .collect();
+            let structure = lox.client.get_structure()?;
+            for c in &lox.denied {
+                lox.denied_uuids.insert(c.uuid.clone());
+                collect_uuids(&structure["controls"][&c.uuid], &mut lox.denied_uuids);
+            }
+            let top: HashSet<String> = lox.denied.iter().map(|c| c.uuid.clone()).collect();
+            lox.client.remove_controls(&top)?;
+        }
+        Ok(lox)
+    }
+
+    /// Refuse a UUID (or `uuid/sub`) that belongs to a control the profile denies.
+    pub fn check_uuid(&self, uuid: &str) -> Result<()> {
+        let base = uuid.split('/').next().unwrap_or(uuid);
+        if self.denied_uuids.contains(uuid) || self.denied_uuids.contains(base) {
+            let name = self
+                .denied
+                .iter()
+                .find(|c| c.uuid == base)
+                .map(|c| c.name.as_str())
+                .unwrap_or(uuid);
+            return Err(self.denied_error(name));
+        }
+        Ok(())
+    }
+
+    /// Refuse a lookup of `query` (a name, `Name [Room]`, alias or UUID,
+    /// with `room`) that also names a denied control. `found` is the name of
+    /// the control the lookup found, if it found one.
+    ///
+    /// Without this, "Garage" for a denied gate would quietly resolve to the
+    /// allowed "Licht Garage", and a failed lookup would say "not found" and
+    /// send the model looking for other ways in. A query that names the found
+    /// control exactly, and no denied one, goes through.
+    fn check_query(&self, query: &str, room: Option<&str>, found: Option<&str>) -> Result<()> {
+        if self.denied.is_empty() {
+            return Ok(());
+        }
+        let uuid = self
+            .cfg
+            .aliases
+            .get(query)
+            .map(String::as_str)
+            .unwrap_or(query);
+        let base = uuid.split('/').next().unwrap_or(uuid);
+        if let Some(c) = self.denied.iter().find(|c| c.uuid == base) {
+            return Err(self.denied_error(&c.name));
+        }
+        let (name, room) = match query.strip_suffix(']').and_then(|q| q.rsplit_once('[')) {
+            Some((n, r)) => (n.trim(), Some(r.trim())),
+            None => (query.trim(), room),
+        };
+        if name.is_empty() {
+            return Ok(());
+        }
+        let has = |hay: &str, needle: &str| hay.to_lowercase().contains(&needle.to_lowercase());
+        let matches: Vec<&Control> = self
+            .denied
+            .iter()
+            .filter(|c| {
+                has(&c.name, name) && room.is_none_or(|r| has(c.room.as_deref().unwrap_or(""), r))
+            })
+            .collect();
+        let Some(first) = matches.first() else {
+            return Ok(());
+        };
+        let exact = |n: &str| n.eq_ignore_ascii_case(name);
+        if found.is_some_and(exact) && !matches.iter().any(|c| exact(&c.name)) {
+            return Ok(());
+        }
+        Err(self.denied_error(&first.name))
+    }
+
+    fn denied_error(&self, name: &str) -> anyhow::Error {
+        tool_error(
+            "denied_by_profile",
+            format!(
+                "'{}' is not available here (MCP profile '{}'). Do not try other tools for it; the user can use the Loxone app.",
+                name,
+                self.profile
+                    .as_ref()
+                    .map(|p| p.name.as_str())
+                    .unwrap_or("?")
+            ),
+        )
+    }
+}
+
+/// Every UUID inside a control's structure entry: sub-controls and states.
+fn collect_uuids(v: &Value, out: &mut HashSet<String>) {
+    match v {
+        Value::Object(m) => {
+            for (k, v) in m {
+                if k == "subControls" {
+                    if let Value::Object(subs) = v {
+                        out.extend(subs.keys().cloned());
+                    }
+                } else if let Value::String(s) = v
+                    && !matches!(k.as_str(), "name" | "room" | "cat")
+                    && loxone_client::client::is_uuid(s)
+                {
+                    out.insert(s.clone());
+                }
+                collect_uuids(v, out);
+            }
+        }
+        Value::Array(a) => a.iter().for_each(|v| collect_uuids(v, out)),
+        _ => {}
     }
 }
 
@@ -407,7 +536,12 @@ pub fn visible_commands(action: &Action) -> Vec<String> {
 
 // ── Read operations ───────────────────────────────────────────────────────────
 
-pub fn list_rooms(lox: &mut LoxClient) -> Result<RoomList> {
+pub fn list_rooms(lox: &mut Lox) -> Result<RoomList> {
+    let denied_rooms = lox
+        .profile
+        .as_ref()
+        .map(|p| p.denied_rooms())
+        .unwrap_or_default();
     let controls = lox.list_controls(None, None)?;
     let structure = lox.get_structure()?;
     let mut rooms: Vec<(String, String)> = structure
@@ -423,6 +557,10 @@ pub fn list_rooms(lox: &mut LoxClient) -> Result<RoomList> {
                 .collect()
         })
         .unwrap_or_default();
+    rooms.retain(|(name, _)| {
+        let name = name.to_lowercase();
+        !denied_rooms.iter().any(|r| name.contains(r))
+    });
     rooms.sort();
     let rooms: Vec<Room> = rooms
         .into_iter()
@@ -469,13 +607,25 @@ pub fn list_controls(lox: &mut LoxClient, f: &ControlFilter) -> Result<ControlLi
     })
 }
 
-/// Resolve a control name like the CLI does.
-pub fn resolve(lox: &mut LoxClient, name: &str, room: Option<&str>) -> Result<Control> {
-    let uuid = lox.resolve_with_room(name, room)?;
-    Ok(lox.find_control(&uuid)?)
+/// Resolve a control name like the CLI does. A control the profile denies
+/// is refused with `denied_by_profile`.
+pub fn resolve(lox: &mut Lox, name: &str, room: Option<&str>) -> Result<Control> {
+    let found = lox
+        .resolve_with_room(name, room)
+        .and_then(|uuid| lox.find_control(&uuid));
+    match found {
+        Ok(c) => {
+            lox.check_query(name, room, Some(&c.name))?;
+            Ok(c)
+        }
+        Err(e) => {
+            lox.check_query(name, room, None)?;
+            Err(e.into())
+        }
+    }
 }
 
-pub fn get_control(lox: &mut LoxClient, name: &str, room: Option<&str>) -> Result<ControlState> {
+pub fn get_control(lox: &mut Lox, name: &str, room: Option<&str>) -> Result<ControlState> {
     let ctrl = resolve(lox, name, room)?;
     let xml = lox.get_all(&ctrl.uuid)?;
     let (value, states, outputs) = parse_all_xml(&xml);
@@ -619,9 +769,17 @@ pub fn energy_flow(lox: &mut LoxClient, top: Option<usize>) -> Result<EnergyFlow
     Ok(EnergyFlow { flow, top_meters })
 }
 
-pub fn list_scenes(cfg: &Config) -> Result<SceneList> {
+pub fn list_scenes(lox: &mut Lox) -> Result<SceneList> {
+    let cfg = lox.cfg.clone();
+    let cfg = &cfg;
     let mut scenes = Vec::new();
     for id in Scene::list_with_config(cfg)? {
+        if lox.profile.is_some()
+            && let Ok(scene) = Scene::load_with_config(&id, cfg)
+            && check_scene(lox, &id, &scene).is_err()
+        {
+            continue;
+        }
         scenes.push(match Scene::load_with_config(&id, cfg) {
             Ok(s) => SceneInfo {
                 scene: id,
@@ -824,6 +982,7 @@ pub fn get_wiring(
             .uuid
             .clone(),
     };
+    lox.check_uuid(&uuid)?;
     let tr = trace.map(|t| (t != Trace::Down, t != Trace::Up, depth.clamp(1, 8)));
     let wiring = l
         .wiring_view(&uuid, all_params, tr)
@@ -935,7 +1094,7 @@ pub fn needs_confirmation(action: &Action, ctrl: &Control) -> bool {
 
 /// Resolve the target of an action and check that the action fits its type.
 pub fn resolve_for_action(
-    lox: &mut LoxClient,
+    lox: &mut Lox,
     name: &str,
     room: Option<&str>,
     action: &Action,
@@ -990,12 +1149,43 @@ pub fn send(
     Ok(())
 }
 
-pub fn load_scene(cfg: &Config, id: &str) -> Result<Scene> {
-    Scene::load_with_config(id, cfg)
+/// Load a scene. Under a profile that denies controls, a scene with a step
+/// that does not resolve to an allowed control is refused before anything
+/// is sent.
+pub fn load_scene(lox: &mut Lox, id: &str) -> Result<Scene> {
+    let scene = Scene::load_with_config(id, &lox.cfg)?;
+    check_scene(lox, id, &scene)?;
+    Ok(scene)
+}
+
+fn check_scene(lox: &mut Lox, id: &str, scene: &Scene) -> Result<()> {
+    if !lox.profile.as_ref().is_some_and(|p| p.restricts_controls()) {
+        return Ok(());
+    }
+    for step in &scene.steps {
+        let uuid = match lox.resolve(&step.control) {
+            Ok(u) => u,
+            Err(e) => {
+                lox.check_query(&step.control, None, None)?;
+                return Err(tool_error(
+                    "denied_by_profile",
+                    format!(
+                        "Scene '{}' is refused: its step '{}' does not resolve to a control this MCP profile allows ({:#}).",
+                        id, step.control, e
+                    ),
+                ));
+            }
+        };
+        lox.check_uuid(&uuid)?;
+        let base = uuid.split('/').next().unwrap_or(&uuid);
+        let found = lox.find_control(base).ok().map(|c| c.name);
+        lox.check_query(&step.control, None, found.as_deref())?;
+    }
+    Ok(())
 }
 
 /// Run (or dry-run) one scene step. Failures are recorded, not returned.
-pub fn run_step(lox: &mut LoxClient, step: &SceneStep, dry_run: bool) -> StepResult {
+pub fn run_step(lox: &mut Lox, step: &SceneStep, dry_run: bool) -> StepResult {
     let mut out = StepResult {
         control: step.control.clone(),
         command: step.cmd.clone(),
@@ -1012,6 +1202,10 @@ pub fn run_step(lox: &mut LoxClient, step: &SceneStep, dry_run: bool) -> StepRes
         }
     };
     out.uuid = Some(uuid.clone());
+    if let Err(e) = lox.check_uuid(&uuid) {
+        out.error = Some(format!("{:#}", e));
+        return out;
+    }
     if dry_run {
         out.ok = true;
         return out;

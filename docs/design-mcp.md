@@ -37,9 +37,9 @@ instead of by hand.
 ## 3. Commands
 
 ```
-lox mcp serve  [--read-only | --allow-risky] [--allow-raw]   # run the server on stdio
-lox mcp config [--read-only | --allow-risky] [--allow-raw]   # print client config snippets
-lox mcp tools  [--read-only | --allow-risky] [--allow-raw]   # list the tools that would be exposed
+lox mcp serve  [--read-only | --allow-risky] [--allow-raw] [--profile <name>]   # run the server on stdio
+lox mcp config [--read-only | --allow-risky] [--allow-raw] [--profile <name>]   # print client config snippets
+lox mcp tools  [--read-only | --allow-risky] [--allow-raw] [--profile <name>]   # list the tools that would be exposed
 ```
 
 Global flags keep their meaning: `--ctx home` pins the server to one Miniserver context,
@@ -194,6 +194,25 @@ a SHA-256 of the code, not the code).
 
 A declined confirmation returns `declined_by_user` and tells the model not to retry.
 
+**Profiles.** `--profile <name>` (or `LOX_MCP_PROFILE`, or `mcp_profile:` in the config) takes tools and
+controls away. The schema and the built-in `no-access-control` are in the
+[AI agent guide](guides/ai-agents.md#profiles). How it is enforced:
+
+- Denied tools are removed from the router at startup, like `--read-only` does.
+- Denied controls are removed from the client's in-memory structure each time the client is built
+  (`ops::Lox::new`). Listing, sensors, room counts and name resolution never see them, and `find_control`
+  fails on their UUIDs, so an action tool cannot reach one by UUID either.
+- The UUIDs of the denied controls, their sub-controls and their states are kept. Paths that take a UUID
+  without the structure (scene steps, `get_wiring`'s config lookup, Code Touch tools) check against them.
+- A lookup whose query also matches a denied control is refused with `denied_by_profile`, unless it names the
+  found control exactly and no denied one. Otherwise "Garage" for a denied gate would quietly resolve to
+  "Licht Garage".
+- Scenes are checked whole before the first step is sent.
+
+Rejected alternatives: filtering only by tool name, which leaves `send_command`, `switch` and scenes open to
+any control; and checking each tool's target one by one, which misses paths and leaks names through
+ambiguity errors. Confirmation is unchanged inside a profile.
+
 Other rules: risky tools carry `destructiveHint`, so clients that confirm destructive calls will ask
 too; credentials never pass through tool arguments; alarm PINs and access codes are passed to the
 Miniserver and never echoed back.
@@ -209,7 +228,7 @@ them and can correct itself:
 
 Codes match `lox -o json` (`control_not_found`, `ambiguous_control`, `config_not_found`,
 `unauthorized`, `connection_error`, `tag_not_found`, `code_in_use`, `learn_timeout`, …) plus
-`invalid_arguments`, `action_not_allowed`,
+`invalid_arguments`, `action_not_allowed`, `denied_by_profile`,
 `declined_by_user`, `confirmation_expired` and `confirmation_mismatch`. Arguments that do not match the
 input schema (wrong enum value, missing field) are tool errors too, not protocol errors: rmcp's
 plain-text message is wrapped in the envelope as `invalid_arguments`
@@ -232,7 +251,8 @@ Protocol errors are left to rmcp (unknown tool, malformed request, unsupported p
 |------|------|
 | `src/mcp/mod.rs` | `ServerOptions`, `lox mcp serve/config/tools`, the stdio runtime |
 | `src/mcp/server.rs` | `LoxMcp`: `#[tool_router]` tools, typed parameters, confirmation (MRTR and elicitation), progress, cancellation, `tools/list` cache hints, server info |
-| `src/mcp/ops.rs` | synchronous Miniserver operations and the `JsonSchema` output types |
+| `src/mcp/ops.rs` | synchronous Miniserver operations and the `JsonSchema` output types; `Lox` applies the profile to the structure |
+| `src/mcp/profile.rs` | profiles: tool categories, the built-in profile, `extends`, which controls a profile denies |
 | `src/mcp/config_tools.rs` | the config-as-code tools: runs `lox logic` and `lox config` as a child process |
 | `src/mcp/tests.rs` | protocol tests: an rmcp client against the server over an in-memory duplex |
 
