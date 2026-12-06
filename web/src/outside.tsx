@@ -1,6 +1,7 @@
-import { useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { send } from './api'
 import { diff } from './diff'
+import { words, type Level } from './level'
 import { Section } from './ui'
 
 export interface Clash {
@@ -11,19 +12,62 @@ export interface Clash {
   theirs: string | null
 }
 
-/** What changed outside of lox, as the last check found it. */
+export interface MoodChange {
+  name: string
+  what: 'added' | 'removed' | 'changed'
+  was?: string
+  levels: { circuit: string; from: Level; to: Level }[]
+}
+
+export const MoodList = ({ of }: { of: MoodChange[] }) => (
+  <ul>
+    {of.map((m) => (
+      <li key={m.name}>
+        <b>{m.name}</b>
+        {m.what === 'removed' ? ' is removed' : m.what === 'added' ? ' is new' : m.was ? ` was called ${m.was}` : ''}
+        {m.levels.map((x) => (
+          <span className="m" key={x.circuit}>
+            {x.circuit}: {m.what === 'added' ? words(x.to) : `${words(x.from)}, now ${words(x.to)}`}
+          </span>
+        ))}
+      </li>
+    ))}
+  </ul>
+)
+
+/** Something the Miniserver and the source disagree about. */
+export interface Conflict {
+  uuid: string
+  title: string
+  lines: string[]
+  moods: MoodChange[]
+  can_take: boolean
+}
+
+/** What changed outside lox, as the last check found it. */
 export interface Outside {
   checked: number | null
   blocked: string[]
   brought: string[]
   files: Clash[]
+  /** Changed in the app, which a save would delete */
+  app: string[]
+  changes: string[]
+  conflicts: Conflict[]
+  /** The changes touch doors, alarms and the like */
+  careful: boolean
   warning: string | null
+  error: string | null
+  /** What the next save overwrites on the Miniserver */
+  kept: string[]
+  /** There is a project to check */
+  project: boolean
 }
 
 export type Side = 'keep' | 'take'
 
 /** Whether something stops a save. */
-export const open = (o: Outside | undefined) => !!o && o.blocked.length + o.files.length > 0
+export const open = (o: Outside | undefined) => !!o && [o.blocked, o.files, o.app, o.changes, o.conflicts].some((l) => l.length)
 
 export function Source({ before, after }: { before: string; after: string }) {
   return (
@@ -53,69 +97,157 @@ function Choice({ label, value, set, take, keep }: { label: string; value?: Side
   )
 }
 
+/** Something to say yes to. */
+export function Confirm({ yes, done, cancel, children }: { yes: string; done: () => void; cancel: () => void; children: ReactNode }) {
+  return (
+    <div className="note ask2" role="alertdialog" aria-label={yes}>
+      {children}
+      <div className="acts">
+        <button className="btn" autoFocus onClick={cancel}>
+          Cancel
+        </button>
+        <button className="btn warn sp" onClick={done}>
+          {yes}
+        </button>
+      </div>
+    </div>
+  )
+}
+
+export const List = ({ of }: { of: string[] }) => (
+  <ul>
+    {of.map((l, i) => (
+      <li key={i}>{l}</li>
+    ))}
+  </ul>
+)
+
+function FileClash({ f, children }: { f: Clash; children: ReactNode }) {
+  return (
+    <div className="ch">
+      <b className="b">{f.name}</b>
+      <p className="m s">
+        {f.theirs === null ? 'You changed this file, and somebody else deleted it.' : 'You and somebody else changed the same lines.'}
+      </p>
+      <details>
+        <summary>Compare</summary>
+        <p className="m s">Your change</p>
+        <Source before={f.before} after={f.mine} />
+        {f.theirs !== null && (
+          <>
+            <p className="m s">Their change</p>
+            <Source before={f.before} after={f.theirs} />
+          </>
+        )}
+      </details>
+      {children}
+    </div>
+  )
+}
+
 export function OutsideChanges({ outside, busy }: { outside: Outside; busy: boolean }) {
-  const [files, setFiles] = useState<Record<string, Side>>({})
+  const [choices, setChoices] = useState<Record<string, Side>>({})
   const [error, setError] = useState('')
   const [sending, setSending] = useState(false)
+  const [ask, setAsk] = useState(false)
+  // a new check can mean something else by the same name
+  useEffect(() => {
+    setChoices({})
+    setAsk(false)
+  }, [outside.checked])
   if (!open(outside)) return null
-  const ready = outside.files.every((f) => files[f.name])
-  const settle = () => {
+  const pick = (id: string, label: string, take: boolean, keep: boolean) => (
+    <Choice label={label} value={choices[id]} set={(s) => setChoices({ ...choices, [id]: s })} take={take} keep={keep} />
+  )
+  const stuck = outside.blocked.length + outside.app.length > 0
+  const ids = [...outside.files.map((f) => f.name), ...outside.conflicts.map((c) => c.uuid)]
+  const ready = !stuck && ids.every((id) => choices[id])
+  const overwritten = outside.conflicts.filter((c) => choices[c.uuid] === 'keep')
+  const settle = (confirmed: boolean) => {
+    setAsk(false)
     setError('')
     setSending(true)
-    send('POST', 'outside', { files })
+    send('POST', 'outside', { checked: outside.checked, choices, confirmed })
       .catch((e: Error) => setError(e.message))
       .finally(() => setSending(false))
   }
   return (
-    <Section title="Something changed outside of lox">
-      <p className="m s">Settle this before you save.</p>
+    <Section title="Something changed outside lox">
+      <p className="m s">You can save again once this is settled.</p>
       {outside.blocked.map((b) => (
-        <p className="note" key={b}>
+        <p className="note wrap" key={b}>
           {b}
         </p>
       ))}
-      {outside.files.length > 0 && (
-        <>
-          <div className="card">
-            {outside.files.map((f) => (
-              <div className="ch" key={f.name}>
-                <b className="b">{f.name}</b>
-                <p className="m s">
-                  {f.theirs === null
-                    ? 'You changed this file, and somebody else deleted it.'
-                    : 'You and somebody else changed the same lines.'}
-                </p>
-                <details>
-                  <summary>Compare</summary>
-                  <p className="m s">Your change</p>
-                  <Source before={f.before} after={f.mine} />
-                  {f.theirs !== null && (
-                    <>
-                      <p className="m s">Their change</p>
-                      <Source before={f.before} after={f.theirs} />
-                    </>
-                  )}
-                </details>
-                <Choice
-                  label={f.name}
-                  value={files[f.name]}
-                  set={(s) => setFiles({ ...files, [f.name]: s })}
-                  take
-                  keep={f.theirs !== null}
-                />
-              </div>
-            ))}
-          </div>
-          {error && (
-            <p className="note" role="alert">
-              {error}
+      {outside.app.length > 0 && (
+        <div className="card">
+          <div className="ch">
+            <b className="b">In the Loxone app</b>
+            <List of={outside.app} />
+            <p className="m s">
+              lox cannot take this over yet, and saving would delete it. Open Loxone Config, load the project from the
+              Miniserver and save it. Then tap Check.
             </p>
-          )}
-          <button className="btn pri full" disabled={!ready || busy || sending} onClick={settle}>
-            Continue
-          </button>
-        </>
+          </div>
+        </div>
       )}
+      {outside.changes.length + outside.conflicts.length > 0 && (
+        <div className="card">
+          {outside.changes.length > 0 && (
+            <div className="ch">
+              <b className="b">On the Miniserver</b>
+              <List of={outside.changes} />
+            </div>
+          )}
+          {outside.conflicts.map((c) => (
+            <div className="ch" key={c.uuid}>
+              <b className="b">{c.title}</b>
+              <MoodList of={c.moods} />
+              <List of={c.lines} />
+              <p className="m s">
+                {c.can_take
+                  ? 'Your project says something else.'
+                  : 'Your project says something else, and lox cannot take this over. To keep the change, edit the source by hand.'}
+              </p>
+              {!stuck && pick(c.uuid, c.title, c.can_take, true)}
+            </div>
+          ))}
+        </div>
+      )}
+      {outside.files.length > 0 && (
+        <div className="card">
+          {outside.files.map((f) => (
+            <FileClash f={f} key={f.name}>
+              {pick(f.name, f.name, true, f.theirs !== null)}
+            </FileClash>
+          ))}
+        </div>
+      )}
+      {error && (
+        <p className="note wrap" role="alert">
+          {error}
+        </p>
+      )}
+      {!stuck &&
+        (ask ? (
+          <Confirm yes={overwritten.length ? 'Keep mine' : 'Take over'} done={() => settle(true)} cancel={() => setAsk(false)}>
+            {overwritten.length > 0 && (
+              <>
+                <b>Your next save overwrites this on the Miniserver:</b>
+                <List of={overwritten.map((c) => c.title)} />
+              </>
+            )}
+            {outside.careful && <p>Look closely. This may be about doors, alarms, users or the heating.</p>}
+          </Confirm>
+        ) : (
+          <button
+            className="btn pri full"
+            disabled={!ready || busy || sending}
+            onClick={() => (outside.careful || overwritten.length ? setAsk(true) : settle(false))}
+          >
+            {ids.length ? 'Continue' : 'Take over'}
+          </button>
+        ))}
     </Section>
   )
 }

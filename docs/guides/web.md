@@ -36,8 +36,33 @@ Open a light to change its moods. This needs a Lox Logic project in a git reposi
 
 Unsaved changes are in `web/draft.json` in the data directory. They survive a restart of lox.
 
-Save refuses when `lox config push` would, for example after a change in Loxone Config, and when the project has
-uncommitted changes. If the upload fails, the source stays as it was and you keep your changes.
+Save refuses when the project has uncommitted changes. If the upload fails, the source stays as it was and you keep your changes.
+
+## Changes from outside
+
+Somebody can also change the house in Loxone Config, in the app, or on another computer. lox looks for that when you
+open **Changes**, when you tap **Check**, and before every save. Until you settle it, you cannot save.
+
+| Changed | What lox does |
+|:--------|:--------------|
+| On the git server | Brings it in. Your unsaved changes go on top. |
+| On the git server, in the same lines as yours | Asks: **Take over** their lines or **Keep mine** |
+| In Loxone Config, where your project says nothing | **Take over** makes it part of the project |
+| In Loxone Config, where your project says something else | Asks: **Take over** changes your source, **Keep mine** lets your next save overwrite the change |
+| In the app, such as moods and automatic rules | Lists it. Load the project in Loxone Config, save it there, and check again |
+
+**Take over** is only there when lox can write the change as source: moods, and titles and values of blocks outside
+templates. lox asks once more before it overwrites something, and when a change may be about doors, alarms, users or
+heating.
+
+Two cases need git by hand:
+
+- Both this computer and the git server have commits that the other lacks. lox forces nothing. Bring them together
+  with `git pull --rebase` and `git push`.
+- The project builds on a program file (`base` in `lox.toml`) that this computer lacks. lox gets it from the
+  Miniserver if that still runs it. Otherwise, copy the file from the computer that saved last.
+
+Users and access codes are not part of this. A save refuses when it would delete such a change.
 
 ## Opening it from your phone
 

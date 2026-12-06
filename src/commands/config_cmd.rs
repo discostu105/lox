@@ -795,6 +795,7 @@ pub fn cmd_config(ctx: &RunContext, action: ConfigCmd) -> Result<()> {
                 project: project.into(),
                 dry_run: ctx.dry_run,
                 backup_dir: backup_dir.map(Into::into),
+                source_wins: false,
             };
             let report = config_push::merge(&ms, &opts, ctx.quiet)?;
             if ctx.json {

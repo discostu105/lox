@@ -28,6 +28,11 @@ struct Fake {
     zip: Mutex<Vec<u8>>,
     uploaded: Mutex<Option<Vec<u8>>>,
     fails: Mutex<bool>,
+    custom: Mutex<Vec<(String, Vec<u8>)>>,
+    /// What the app changes after the custom changes were read once
+    later: Mutex<Vec<(String, Vec<u8>)>>,
+    rules_changed: Mutex<Option<i64>>,
+    downloads: std::sync::atomic::AtomicUsize,
     slow: Duration,
 }
 
@@ -43,10 +48,14 @@ impl Miniserver for FakeRef {
     }
     fn download_newest(&self) -> Result<(String, Vec<u8>)> {
         std::thread::sleep(self.0.slow);
+        (self.0.downloads).fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         Ok(("sps_1.zip".into(), self.0.zip.lock().unwrap().clone()))
     }
     fn custom_changes(&self) -> Result<Vec<(String, Vec<u8>)>> {
-        Ok(Vec::new())
+        let mut custom = self.0.custom.lock().unwrap();
+        let now = custom.clone();
+        custom.append(&mut self.0.later.lock().unwrap());
+        Ok(now)
     }
     fn upload(&self, zip: &[u8]) -> Result<()> {
         if *self.0.fails.lock().unwrap() {
@@ -75,7 +84,7 @@ impl Miniserver for FakeRef {
         bail!("none")
     }
     fn rules_changed(&self) -> Result<Option<i64>> {
-        Ok(None)
+        Ok(*self.0.rules_changed.lock().unwrap())
     }
 }
 
@@ -187,6 +196,7 @@ async fn house(listen: &str, slow: Duration) -> House {
         draft_file: dir.path().join("draft.json"),
         saving: Mutex::default(),
         outside: Mutex::default(),
+        kept: Mutex::default(),
     });
     let l = tokio::net::TcpListener::bind(listen).await.unwrap();
     let url = format!("http://{}/api/", l.local_addr().unwrap());
@@ -611,7 +621,7 @@ async fn the_same_lines_wait_for_a_choice() {
             "nothing happened yet"
         );
 
-        let choice = json!({"files": {"licht.loxl": side}});
+        let choice = json!({"checked": v["checked"], "choices": {"licht.loxl": side}});
         let (status, v) = h.send("POST", "outside", Some(choice)).await;
         assert_eq!((status, &v["files"]), (200, &json!([])), "{v}");
         assert_eq!(h.source(), theirs);
@@ -758,6 +768,299 @@ async fn saves_without_the_git_server() {
     assert!(s["warning"].as_str().unwrap().contains("git server"), "{s}");
 }
 
+// ── Changes on the Miniserver ─────────────────────────────────────────────────
+
+/// A source that also owns a block.
+const LIMIT: &str = "page \"Licht Wohnzimmer\"
+
+let feucht = 70
+
+kalt = Less(\"Zu kalt\", In1: 5, In2: 20) # by day
+nass = Less(\"Zu nass\", In1: 50, In2: feucht)
+";
+
+impl House {
+    fn program(&self) -> String {
+        let zip = self.ms.zip.lock().unwrap().clone();
+        String::from_utf8(archive::extract_and_decompress(&zip).unwrap()).unwrap()
+    }
+
+    /// Somebody saves the program in Loxone Config.
+    fn config(&self, from: &str, to: &str) {
+        let old = self.program();
+        let new = old.replacen(from, to, 1);
+        assert_ne!(old, new, "{from}");
+        *self.ms.zip.lock().unwrap() = config_zip(new.as_bytes());
+    }
+
+    async fn settle(&self, choices: Value, confirmed: bool) -> (u16, Value) {
+        let checked = self.get("outside").await["checked"].clone();
+        let body = json!({"checked": checked, "choices": choices, "confirmed": confirmed});
+        self.send("POST", "outside", Some(body)).await
+    }
+
+    /// Add the blocks of [`LIMIT`] and save them.
+    async fn with_limits(&self) {
+        std::fs::write(self.root.join("pages/limits.loxl"), LIMIT).unwrap();
+        git(&self.root, &["add", "."]);
+        git(&self.root, &["commit", "-qm", "Limits"]);
+        self.draft("Buch").await;
+        let s = self.save().await;
+        assert_eq!(s["error"], Value::Null, "{s}");
+        assert!(self.program().contains("Zu kalt"));
+    }
+
+    /// The `Def=` of a block's input, as the program writes it.
+    fn set(&self, block: &str, from: &str, to: &str) {
+        let xml = self.program();
+        let at = xml.find(&format!("Title=\"{block}\"")).unwrap();
+        let end = at + xml[at..].find("</C>").unwrap();
+        let new = xml[at..end].replacen(from, to, 1);
+        assert_ne!(new, xml[at..end], "{}", &xml[at..end]);
+        let new = format!("{}{new}{}", &xml[..at], &xml[end..]);
+        *self.ms.zip.lock().unwrap() = config_zip(new.as_bytes());
+    }
+}
+
+/// The light's mood "Lesen" as the example program has it, and dimmer.
+fn lesen(xml: &str) -> (String, String) {
+    let at = xml.find("Name=\"Lesen\"").unwrap();
+    let tag = &xml[at..at + xml[at..].find('>').unwrap()];
+    (tag.to_string(), tag.replace("Q1=\"1\"", "Q1=\"0\""))
+}
+
+#[tokio::test]
+async fn a_change_the_source_does_not_own_is_taken_over() {
+    let h = start().await;
+    // a lamp, which the source does not mention
+    h.config("Title=\"LED-Streifen\"", "Title=\"Streifen\"");
+    h.draft("Buch").await;
+    let s = h.save().await;
+    assert!(s["error"].as_str().unwrap().contains("outside"), "{s}");
+    let v = h.get("outside").await;
+    assert_eq!(
+        v["changes"],
+        json!(["Renamed: LED-Streifen → Streifen"]),
+        "{v}"
+    );
+    assert_eq!(v["conflicts"], json!([]));
+    assert_eq!(h.source(), SOURCE, "nothing happened yet");
+    let before = head(&h.root);
+
+    let (status, v) = h.settle(json!({}), false).await;
+    assert_eq!((status, &v["changes"]), (200, &json!([])), "{v}");
+    assert_ne!(head(&h.root), before);
+    assert_eq!(git(&h.root, &["status", "--porcelain"]), "");
+    assert_eq!(h.get("saves").await, json!([]), "not a save to undo");
+    assert_ne!(h.get("draft").await["files"], json!({}));
+
+    let n = h.ms.downloads.load(std::sync::atomic::Ordering::Relaxed);
+    let s = h.save().await;
+    assert_eq!(s["error"], Value::Null, "{s}");
+    let m = h.ms.downloads.load(std::sync::atomic::Ordering::Relaxed);
+    assert_eq!(m - n, 2, "once before the upload, once after");
+    let xml = h.program();
+    assert!(xml.contains("Title=\"Streifen\"") && xml.contains("Buch"));
+}
+
+#[tokio::test]
+async fn an_answer_to_an_old_look_is_refused() {
+    let h = start().await;
+    h.config("Title=\"LED-Streifen\"", "Title=\"Streifen\"");
+    h.check().await;
+    let body = json!({"checked": 1, "choices": {}});
+    assert_eq!(h.send("POST", "outside", Some(body)).await.0, 422);
+    // nothing to settle
+    let h = start().await;
+    h.check().await;
+    assert_eq!(h.settle(json!({}), true).await.0, 422);
+}
+
+#[tokio::test]
+async fn moods_from_loxone_config_become_source() {
+    let h = start().await;
+    let (from, to) = lesen(&h.program());
+    let to = to.replace("Lesen", "Buch");
+    h.config(&from, &to);
+    let v = h.check().await;
+    assert_eq!(v["conflicts"][0]["uuid"], LIGHT, "{v}");
+    assert_eq!(v["conflicts"][0]["can_take"], true, "{v}");
+    assert_eq!(v["conflicts"][0]["moods"][0]["was"], "Lesen", "{v}");
+    assert_eq!(h.settle(json!({}), true).await.0, 422, "no choice");
+
+    let (status, v) = h.settle(json!({LIGHT: "take"}), false).await;
+    assert_eq!((status, &v["conflicts"]), (200, &json!([])), "{v}");
+    assert!(h.source().contains("\"Buch\""), "{}", h.source());
+    assert!(h.source().contains("# bright"), "{}", h.source());
+    let v = h.check().await;
+    assert_eq!((&v["conflicts"], &v["changes"]), (&json!([]), &json!([])));
+    assert_eq!(v["kept"], json!([]));
+    // and they stay
+    let mut m = h.moods().await;
+    m.remove(3);
+    h.put(&m).await;
+    assert_eq!(h.save().await["error"], Value::Null);
+    assert!(h.live().iter().any(|m| m.0 == "Buch"));
+}
+
+#[tokio::test]
+async fn keeping_mine_overwrites_with_the_next_save() {
+    let h = start().await;
+    let (from, to) = lesen(&h.program());
+    h.config(&from, &to);
+    h.check().await;
+    let keep = json!({LIGHT: "keep"});
+    let (status, e) = h.settle(keep.clone(), false).await;
+    assert_eq!(status, 422);
+    assert!(e["error"].as_str().unwrap().contains("confirmation"));
+    let (status, v) = h.settle(keep, true).await;
+    assert_eq!(status, 200, "{v}");
+    assert_eq!(v["kept"].as_array().unwrap().len(), 1, "{v}");
+    assert_eq!(h.source(), SOURCE);
+    assert!(h.program().contains(&to), "not yet");
+
+    assert_eq!(h.send("POST", "save", None).await.0, 422, "unconfirmed");
+    let yes = Some(json!({"confirmed": true}));
+    assert_eq!(h.send("POST", "save", yes).await.0, 200);
+    let s = h.saved().await;
+    assert_eq!((&s["error"], &s["warning"]), (&Value::Null, &Value::Null));
+    assert!(h.program().contains(&from));
+    assert_eq!(h.get("outside").await["kept"], json!([]));
+    assert_eq!(h.send("POST", "save", None).await.0, 422, "nothing to save");
+}
+
+#[tokio::test]
+async fn values_of_blocks_are_taken_over_where_the_source_can_say_them() {
+    let h = start().await;
+    h.with_limits().await;
+    h.set("Zu kalt", "Def=\"20\"", "Def=\"18\"");
+    h.set("Zu nass", "Def=\"70\"", "Def=\"65\"");
+    let v = h.check().await;
+    let of = |title: &str| {
+        v["conflicts"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|c| c["title"].as_str().unwrap().contains(title))
+            .unwrap_or_else(|| panic!("{v}"))
+    };
+    let (cold, wet) = (of("Zu kalt"), of("Zu nass"));
+    assert_eq!(cold["can_take"], true, "{v}");
+    assert_eq!(wet["can_take"], false, "a constant others may use: {v}");
+    let choices = |c: &str, w: &str| json!({cold["uuid"].as_str().unwrap(): c, wet["uuid"].as_str().unwrap(): w});
+    assert_eq!(h.settle(choices("take", "take"), true).await.0, 422);
+    let (status, e) = h.settle(choices("take", "keep"), true).await;
+    assert_eq!(status, 200, "{e}");
+    let text = std::fs::read_to_string(h.root.join("pages/limits.loxl")).unwrap();
+    assert!(text.contains("In2: 18) # by day"), "{text}");
+    assert!(text.contains("let feucht = 70"), "{text}");
+
+    h.send("POST", "save", Some(json!({"confirmed": true})))
+        .await;
+    let s = h.saved().await;
+    assert_eq!(s["error"], Value::Null, "{s}");
+    let xml = h.program();
+    assert!(xml.contains("Def=\"18\"") && xml.contains("Def=\"70\""));
+    assert!(!xml.contains("Def=\"65\""));
+}
+
+#[tokio::test]
+async fn a_program_the_source_does_not_fit_stops_everything() {
+    let h = start().await;
+    // the light is gone
+    let xml = h.program();
+    let at = xml.find("<C Type=\"LightController2\"").unwrap();
+    let end = at + xml[at..].find("</C>").unwrap() + 4;
+    *h.ms.zip.lock().unwrap() = config_zip(format!("{}{}", &xml[..at], &xml[end..]).as_bytes());
+    let v = h.check().await;
+    assert!(
+        v["blocked"][0].as_str().unwrap().contains("does not fit"),
+        "{v}"
+    );
+    assert_eq!(h.settle(json!({}), true).await.0, 422);
+    h.draft("Buch").await;
+    assert!(
+        h.save().await["error"]
+            .as_str()
+            .unwrap()
+            .contains("outside")
+    );
+    assert!(h.ms.uploaded.lock().unwrap().is_none());
+}
+
+#[tokio::test]
+async fn delicate_changes_need_a_confirmation() {
+    let h = start().await;
+    h.config("Title=\"LED-Streifen\"", "Title=\"Haustür\"");
+    assert_eq!(h.check().await["careful"], true);
+    assert_eq!(h.settle(json!({}), false).await.0, 422);
+    assert_eq!(h.settle(json!({}), true).await.0, 200);
+}
+
+#[tokio::test]
+async fn a_moved_rule_time_is_recorded() {
+    let h = start().await;
+    std::fs::write(h.root.join("autopilot.changed"), "900\n").unwrap();
+    git(&h.root, &["add", "."]);
+    git(&h.root, &["commit", "-qm", "time"]);
+    *h.ms.rules_changed.lock().unwrap() = Some(1000);
+    h.draft("Buch").await;
+    let v = h.check().await;
+    assert!(
+        v["changes"][0].as_str().unwrap().contains("no difference"),
+        "{v}"
+    );
+    let (status, e) = h.settle(json!({}), true).await;
+    assert_eq!(status, 200, "{e}");
+    assert_eq!(h.save().await["error"], Value::Null);
+}
+
+#[tokio::test]
+async fn changes_in_the_app_stop_a_save() {
+    let h = start().await;
+    h.draft("Buch").await;
+    let file = |xml: &str| archive::compress_loxcc(xml.as_bytes()).unwrap();
+    let rule = "0f000000-0000-0009-ffff000000000000";
+    *h.ms.custom.lock().unwrap() = vec![
+        (
+            format!("{LIGHT}.LoxCC"),
+            file(&format!("<C Type=\"LightController2\" U=\"{LIGHT}\"/>")),
+        ),
+        (
+            format!("{rule}.LoxCC"),
+            file(&format!(
+                "<C Type=\"AutopilotRule\" U=\"{rule}\" Title=\"Abends\"/>"
+            )),
+        ),
+    ];
+    let v = h.check().await;
+    assert_eq!(
+        v["app"],
+        json!([
+            "Light Licht Wohnzimmer: changed",
+            "Automatic rule Abends: new"
+        ])
+    );
+    assert_eq!(h.settle(json!({}), true).await.0, 422);
+    assert!(
+        h.save().await["error"]
+            .as_str()
+            .unwrap()
+            .contains("outside")
+    );
+
+    // after the check, before the upload
+    let late = std::mem::take(&mut *h.ms.custom.lock().unwrap());
+    let before = h.program();
+    h.check().await;
+    *h.ms.later.lock().unwrap() = late;
+    // the look of the save already finds it, or the push does
+    let s = h.save().await;
+    assert!(s["error"].is_string(), "{s}");
+    assert_eq!(h.program(), before);
+    assert_eq!(h.source(), SOURCE);
+}
+
 /// Two lights from a template that share the template's default moods.
 #[test]
 fn a_light_with_shared_moods_gets_its_own() {
@@ -813,10 +1116,43 @@ bad = Licht(titel: \"Bad\")
 
 /// A house to try the pages with, without a Miniserver:
 /// `cargo test web::tests::demo -- --ignored`, then http://127.0.0.1:8490
+///
+/// `LOX_DEMO` is what changed outside: `git`, `config` or `app`.
 #[tokio::test(flavor = "multi_thread")]
 #[ignore]
 async fn demo() {
-    let h = house("127.0.0.1:8490", Duration::from_secs(1)).await;
+    let listen = std::env::var("LOX_DEMO_LISTEN").unwrap_or("127.0.0.1:8490".into());
+    let h = house(&listen, Duration::from_secs(1)).await;
     println!("{}", h.root.display());
+    match std::env::var("LOX_DEMO").as_deref() {
+        Ok("git") => {
+            let other = h.other();
+            h.draft("Buch").await;
+            other.push(
+                &[(
+                    "pages/licht.loxl",
+                    &SOURCE.replace("\"Lesen\":", "\"Roman\" was \"Lesen\":"),
+                )],
+                "Rename a mood",
+            );
+        }
+        Ok("config") => {
+            h.with_limits().await;
+            let (from, to) = lesen(&h.program().replace("Buch", "Lesen"));
+            h.config(&from.replace("Lesen", "Buch"), &to.replace("Lesen", "Buch"));
+            h.config("Title=\"LED-Streifen\"", "Title=\"Streifen\"");
+            h.set("Zu nass", "Def=\"70\"", "Def=\"65\"");
+        }
+        Ok("app") => {
+            let xml = format!("<C Type=\"LightController2\" U=\"{LIGHT}\"/>");
+            let data = archive::compress_loxcc(xml.as_bytes()).unwrap();
+            h.ms.custom
+                .lock()
+                .unwrap()
+                .push((format!("{LIGHT}.LoxCC"), data));
+            h.draft("Buch").await;
+        }
+        _ => {}
+    }
     std::future::pending::<()>().await;
 }

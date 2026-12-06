@@ -1,7 +1,7 @@
 //! Saving a draft: write the source, push it to the Miniserver, commit it.
 //! Undo is a save too, of the files as they were.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use anyhow::{Context, Result, anyhow, bail};
@@ -68,6 +68,8 @@ pub fn uncommitted(root: &Path, below: &str) -> Result<Vec<String>> {
 
 /// Nobody else may be at work on the project's files.
 pub fn check_clean(root: &Path) -> Result<()> {
+    git(root, &["rev-parse", "--git-dir"])
+        .map_err(|_| anyhow!("The project is not a git repository. Run `git init` in {} and commit your files, so changes can be undone.", root.display()))?;
     let dirty = uncommitted(root, ".")?;
     if !dirty.is_empty() {
         bail!(
@@ -91,8 +93,6 @@ pub fn save(
 ) -> Result<Saved> {
     let ws = Workspace::open(project_file, draft)?;
     let root = ws.project.root.clone();
-    git(&root, &["rev-parse", "--git-dir"])
-        .map_err(|_| anyhow!("The project is not a git repository. Run `git init` in {} and commit your files, so changes can be undone.", root.display()))?;
     check_clean(&root)?;
     // a mistake shows before anything is written
     say("Checking the change");
@@ -135,7 +135,7 @@ pub fn save(
 
     // The Miniserver runs the change: from here on nothing may undo it.
     say("Recording the change");
-    let warning = commit(&ws, project_file, draft, subject, undoes)
+    let warning = commit_save(&ws, project_file, draft, subject, undoes)
         .and_then(|()| publish(&root))
         .err()
         .map(|e| format!("{e:#}"))
@@ -163,7 +163,7 @@ fn write(ws: &Workspace, draft: &Draft, text: impl Fn(&Edit) -> &String) -> Resu
     Ok(())
 }
 
-fn commit(
+fn commit_save(
     ws: &Workspace,
     project_file: &Path,
     draft: &Draft,
@@ -171,8 +171,7 @@ fn commit(
     undoes: Option<&str>,
 ) -> Result<()> {
     let root = &ws.project.root;
-    git(root, &["add", "--update", "--", "."])?;
-    let new = draft
+    let new: Vec<PathBuf> = draft
         .files
         .keys()
         .map(|n| ws.path(n))
@@ -181,28 +180,34 @@ fn commit(
             project_file.to_path_buf(),
             root.join(APP_CHANGES_FILE),
         ])
-        .filter(|p| p.exists());
-    for path in new {
-        // an ignored file is none of the repository's business
-        let path = path.to_string_lossy();
-        let _ = git(root, &["add", "--", &path]);
-    }
+        .collect();
     let mut message = format!("{subject}\n\n{TRAILER}\n");
     if let Some(hash) = undoes {
         message.push_str(&format!("{UNDOES}: {hash}\n"));
     }
-    git(root, &["commit", "--quiet", "-m", &message])
-        .context("The Miniserver runs the change, but it is not committed")?;
+    commit(root, &new, &message).context("The Miniserver runs the change, but it is not committed")
+}
+
+/// Commit what changed in the project, and files that may be `new`.
+pub fn commit(root: &Path, new: &[PathBuf], message: &str) -> Result<()> {
+    git(root, &["add", "--update", "--", "."])?;
+    for path in new.iter().filter(|p| p.exists()) {
+        // an ignored file is none of the repository's business
+        let _ = git(root, &["add", "--", &path.to_string_lossy()]);
+    }
+    if git(root, &["diff", "--cached", "--quiet"]).is_ok() {
+        return Ok(());
+    }
+    git(root, &["commit", "--quiet", "-m", message])?;
     Ok(())
 }
 
 /// Push the commit, when the branch has a remote.
-fn publish(root: &Path) -> Result<()> {
+pub fn publish(root: &Path) -> Result<()> {
     if git(root, &["rev-parse", "--abbrev-ref", "@{upstream}"]).is_err() {
         return Ok(());
     }
-    git(root, &["push", "--quiet"])
-        .context("The Miniserver runs the change, but it is not on the git server yet")?;
+    git(root, &["push", "--quiet"]).context("The change is not on the git server yet")?;
     Ok(())
 }
 

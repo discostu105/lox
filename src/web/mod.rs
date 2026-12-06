@@ -111,6 +111,7 @@ pub fn cmd_web(ctx: &RunContext, action: WebCmd) -> Result<()> {
         draft_file,
         saving: Mutex::default(),
         outside: Mutex::default(),
+        kept: Mutex::new(load_kept(&data.join(KEPT_FILE))?),
     });
 
     let rt = tokio::runtime::Runtime::new()?;
@@ -164,6 +165,8 @@ struct App {
     saving: Mutex<Saving>,
     /// The last look for changes from outside
     outside: Mutex<Outside>,
+    /// What the next save overwrites on the Miniserver, as somebody chose
+    kept: Mutex<Vec<String>>,
 }
 
 impl App {
@@ -707,7 +710,7 @@ fn start_save(
     undoes: Option<String>,
 ) -> Api {
     let project = app.project().map_err(refused)?;
-    if draft.files.is_empty() {
+    if draft.files.is_empty() && app.kept.lock().unwrap().is_empty() {
         return Err(refused(anyhow::anyhow!("There is nothing to save.")));
     }
     let running = |step: &str| Saving {
@@ -734,19 +737,28 @@ fn start_save(
                 set_draft(&a, fitted.clone())?;
             }
             let draft = fitted;
-            let settled = found.settled();
-            set_outside(&a, found);
-            if !settled {
-                bail!("Something changed outside of lox. Look at it first, then save again.");
+            set_outside(&a, found.clone());
+            if let Some(e) = &found.error {
+                bail!("{e}");
             }
-            if draft.files.is_empty() {
+            if !found.settled() {
+                bail!("Something changed outside lox. Look at it first, then save again.");
+            }
+            if draft.files.is_empty() && a.kept.lock().unwrap().is_empty() {
                 bail!("Nothing is left to save: somebody made the same changes.");
             }
             let subject = match subject {
                 Some(s) => s,
                 None => subject_of(&project, &draft, &names(&a))?,
             };
-            save::save(&*ms, &project, &draft, &subject, undoes.as_deref(), &say)
+            save::save(
+                &found.reuse(&*ms),
+                &project,
+                &draft,
+                &subject,
+                undoes.as_deref(),
+                &say,
+            )
         })
         .await
         .map_err(anyhow::Error::from)
@@ -755,6 +767,7 @@ fn start_save(
             Ok(saved) => Saving {
                 step: "Saved".into(),
                 warning: set_draft(&app, Draft::default())
+                    .and_then(|()| set_kept(&app, Vec::new()))
                     .err()
                     .map(|e| format!("{e:#}"))
                     .or(saved.warning),
@@ -788,16 +801,54 @@ fn subject_of(
     })
 }
 
-async fn save_draft(State(app): S) -> Api {
+#[derive(Deserialize)]
+struct SaveBody {
+    /// Somebody said yes to overwriting what they chose to
+    confirmed: bool,
+}
+
+async fn save_draft(State(app): S, body: Option<Json<SaveBody>>) -> Api {
     let busy = idle(&app)?;
+    if !app.kept.lock().unwrap().is_empty() && !body.is_some_and(|b| b.confirmed) {
+        return Err(refused(anyhow::anyhow!("This needs a confirmation.")));
+    }
     let draft = app.draft.lock().unwrap().clone();
     start_save(app, busy, draft, None, None)
 }
 
 // ── Changes from outside ──────────────────────────────────────────────────────
 
+const KEPT_FILE: &str = "kept.json";
+
+fn load_kept(path: &std::path::Path) -> Result<Vec<String>> {
+    match std::fs::read(path) {
+        Ok(b) => {
+            serde_json::from_slice(&b).with_context(|| format!("Cannot read {}", path.display()))
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
+        Err(e) => Err(e).with_context(|| format!("Cannot read {}", path.display())),
+    }
+}
+
+fn set_kept(app: &App, kept: Vec<String>) -> Result<()> {
+    if *app.kept.lock().unwrap() == kept {
+        return Ok(());
+    }
+    let path = app.draft_file.with_file_name(KEPT_FILE);
+    if let Some(dir) = path.parent() {
+        loxone_client::private_file::create_dir_all(dir)?;
+    }
+    loxone_client::private_file::write(&path, &serde_json::to_vec(&kept)?)?;
+    *app.kept.lock().unwrap() = kept;
+    app.hub.send("outside", &Value::Null);
+    Ok(())
+}
+
 async fn get_outside(State(app): S) -> Json<Value> {
-    Json(json!(*app.outside.lock().unwrap()))
+    let mut v = json!(*app.outside.lock().unwrap());
+    v["kept"] = json!(*app.kept.lock().unwrap());
+    v["project"] = json!(app.project.is_some());
+    Json(v)
 }
 
 fn set_outside(app: &App, outside: Outside) {
@@ -828,13 +879,45 @@ async fn check(State(app): S, Json(body): Json<CheckBody>) -> Api {
 
 #[derive(Deserialize)]
 struct SettleBody {
-    /// By file name
+    /// The look it answers
+    checked: Option<i64>,
+    /// By file name or UUID
     #[serde(default)]
-    files: Choices,
+    choices: Choices,
+    /// Somebody said yes to what is delicate or gets overwritten
+    #[serde(default)]
+    confirmed: bool,
 }
 
 async fn settle(State(app): S, Json(body): Json<SettleBody>) -> Api {
-    look(app, body.files).await
+    let found = app.outside.lock().unwrap().clone();
+    if found.checked != body.checked {
+        return Err(refused(anyhow::anyhow!(
+            "Something new came up. Look at it again."
+        )));
+    }
+    if !found.files.is_empty() {
+        return look(app, body.choices).await;
+    }
+    let project = app.project().map_err(refused)?;
+    let busy = idle(&app)?;
+    let a = app.clone();
+    tokio::spawn(blocking(move || {
+        let _busy = busy;
+        let draft = a.draft.lock().unwrap().clone();
+        let done = outside::settle(&found, &project, &draft, &body.choices, body.confirmed)?;
+        if done.draft != draft {
+            set_draft(&a, done.draft)?;
+        }
+        let mut kept = a.kept.lock().unwrap().clone();
+        kept.extend(done.kept);
+        kept.dedup();
+        set_kept(&a, kept)?;
+        set_outside(&a, found.done(done.warning));
+        Ok(())
+    }))
+    .await??;
+    Ok(get_outside(State(app)).await)
 }
 
 async fn look(app: Arc<App>, choices: Choices) -> Api {
@@ -867,7 +950,7 @@ async fn saves(State(app): S) -> Api {
 async fn undo(State(app): S, Path(commit): Path<String>) -> Api {
     let project = app.project().map_err(refused)?;
     let busy = idle(&app)?;
-    if !app.draft.lock().unwrap().files.is_empty() {
+    if !app.draft.lock().unwrap().files.is_empty() || !app.kept.lock().unwrap().is_empty() {
         return Err(refused(anyhow::anyhow!(
             "Save or discard your changes first."
         )));
@@ -903,6 +986,7 @@ mod access_tests {
             draft_file: dir.path().join("draft.json"),
             saving: Mutex::default(),
             outside: Mutex::default(),
+            kept: Mutex::default(),
         });
         let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let url = format!("http://{}", l.local_addr().unwrap());

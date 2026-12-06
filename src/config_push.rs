@@ -205,6 +205,18 @@ fn only_restarted(ms: &dyn Miniserver, project: &Project, live_xml: &[u8], chang
         })
 }
 
+/// Whether the rules' change time says that they changed since the last
+/// verified push.
+pub(crate) fn rules_moved(
+    ms: &dyn Miniserver,
+    project: &Project,
+    live_xml: &[u8],
+    changed: i64,
+) -> Result<bool> {
+    Ok(recorded_app_changes(&project.root)?
+        .is_some_and(|r| r != changed && !only_restarted(ms, project, live_xml, changed)))
+}
+
 /// `/jdev/sps/state` while the program runs (the Web Services list: 5 =
 /// "PLC running").
 pub(crate) const PLC_RUNNING: &str = "5";
@@ -416,7 +428,7 @@ pub(crate) fn push_saying(
     }
     let mut compiled = compiled_doc.to_bytes();
     lock.save(&scratch_lock)?;
-    let (pending, kept_custom) = check_custom_changes(ms, opts, &live_xml, &mut compiled, say)?;
+    let (pending, kept_custom, _) = check_custom_changes(ms, opts, &live_xml, &mut compiled, say)?;
     let compiled_path = file("push.Loxone");
     fs::write(&compiled_path, &compiled)?;
 
@@ -629,6 +641,9 @@ pub(crate) struct MergeOptions {
     pub dry_run: bool,
     /// Where the download goes (default: `backups/` in the project).
     pub backup_dir: Option<PathBuf>,
+    /// Where live changed what the source owns, keep the source as it is. The
+    /// next push overwrites the live change.
+    pub source_wins: bool,
 }
 
 /// A rule declaration [`merge`] rewrote from the live rule.
@@ -743,34 +758,15 @@ pub(crate) fn merge(ms: &dyn Miniserver, opts: &MergeOptions, quiet: bool) -> Re
 
     let base_xml = fs::read(&project.base)
         .with_context(|| format!("Cannot read the base {}", project.base.display()))?;
-    let lock = if project.lock.exists() {
-        Lockfile::load(&project.lock)?
-    } else {
-        Lockfile::new()
-    };
-    let serial = project
-        .serial
-        .clone()
-        .or_else(|| lock.target.miniserver_serial.clone())
-        .context("No serial in lox.toml and none recorded in the lockfile")?;
-    let compile_opts = CompileOptions {
-        machine: loxone_config::uuid::parse_serial(&serial)?,
-        accept_version: None,
-        mint_time_unix: chrono::Utc::now().timestamp(),
-        page_title: project.page.clone(),
-        allow_removals: false,
-        relayout: Vec::new(),
-    };
     let sources =
         loxone_config::cli::module_sources(&project.module).map_err(|e| anyhow!("{e}"))?;
-    let plan = loxone_config::logic::merge_rules(
+    let plan = plan_merge(
+        &project,
         &sources,
         &parse(&base_xml)?,
         &live_doc,
-        &lock,
-        &compile_opts,
+        opts.source_wins,
     )
-    .map_err(|e| anyhow!("{e}"))
     .with_context(|| format!("Cannot merge {}", live_path.display()))?;
 
     let rebased = live_xml != base_xml;
@@ -868,6 +864,33 @@ pub(crate) fn merge(ms: &dyn Miniserver, opts: &MergeOptions, quiet: bool) -> Re
         );
     }
     Ok(report)
+}
+
+/// What [`merge`] would write for these module files.
+pub(crate) fn plan_merge(
+    project: &Project,
+    sources: &[(PathBuf, String)],
+    base: &LoxoneDoc,
+    live: &LoxoneDoc,
+    source_wins: bool,
+) -> Result<loxone_config::logic::RuleMerge> {
+    use loxone_config::logic::{merge_rules, merge_rules_keeping_source};
+    let lock = load_lock(project)?;
+    let opts = compile_options(project, &lock, false, None)?;
+    let merge = if source_wins {
+        merge_rules_keeping_source
+    } else {
+        merge_rules
+    };
+    merge(sources, base, live, &lock, &opts).map_err(|e| anyhow!("{e}"))
+}
+
+pub(crate) fn load_lock(project: &Project) -> Result<Lockfile> {
+    Ok(if project.lock.exists() {
+        Lockfile::load(&project.lock)?
+    } else {
+        Lockfile::new()
+    })
 }
 
 /// One check of [`sync`].
@@ -1153,8 +1176,7 @@ fn check_app_changes(
         }
     };
     let recorded = recorded_app_changes(&project.root)?;
-    let moved =
-        recorded.is_some_and(|r| r != changed && !only_restarted(ms, project, live_xml, changed));
+    let moved = rules_moved(ms, project, live_xml, changed)?;
     match recorded {
         Some(rec) if moved => {
             let msg = format!(
@@ -1216,8 +1238,11 @@ fn record_app_changes(ms: &dyn Miniserver, root: &Path, say: &dyn Fn(&str)) -> R
     Ok(())
 }
 
-/// Check the custom changes an upload would delete. Returns the pending ones
-/// and, second, the app-owned ones carried into `compiled` (phone push settings).
+type CustomFiles = Vec<(String, Vec<u8>)>;
+
+/// Check the custom changes an upload would delete. Returns the pending ones,
+/// the app-owned ones carried into `compiled` (phone push settings), and the
+/// files it saw.
 ///
 /// - With `--force`, pending changes stop the push unless `--discard-custom-changes`;
 ///   a staging run only warns. A failed check counts as changes present.
@@ -1228,7 +1253,7 @@ fn check_custom_changes(
     live_xml: &[u8],
     compiled: &mut Vec<u8>,
     say: &dyn Fn(&str),
-) -> Result<(Vec<CustomChange>, Vec<CustomChange>)> {
+) -> Result<(Vec<CustomChange>, Vec<CustomChange>, CustomFiles)> {
     let refuse = opts.force && !opts.discard_custom_changes;
     let files = match ms.custom_changes() {
         Ok(files) => files,
@@ -1244,12 +1269,12 @@ fn check_custom_changes(
                 "Warning: cannot check {} for custom changes: {e:#}",
                 ftp::CUSTOM_CHANGES_DIR
             ));
-            return Ok((Vec::new(), Vec::new()));
+            return Ok((Vec::new(), Vec::new(), Vec::new()));
         }
     };
     let mut pending = custom_changes::describe(&files, Some(live_xml));
     if pending.is_empty() {
-        return Ok((pending, Vec::new()));
+        return Ok((pending, Vec::new(), files));
     }
     let mut kept_custom = Vec::new();
     if !opts.discard_custom_changes {
@@ -1273,7 +1298,7 @@ fn check_custom_changes(
         }
     }
     if pending.is_empty() {
-        return Ok((pending, kept_custom));
+        return Ok((pending, kept_custom, files));
     }
     let kept: std::collections::HashSet<String> = parse(compiled)?
         .objects()
@@ -1292,7 +1317,7 @@ fn check_custom_changes(
         ));
     }
     if pending.is_empty() {
-        return Ok((gone, kept_custom));
+        return Ok((gone, kept_custom, files));
     }
     let list: String = pending
         .iter()
@@ -1319,7 +1344,11 @@ fn check_custom_changes(
              --discard-custom-changes)."
         ));
     }
-    Ok((gone.into_iter().chain(pending).collect(), kept_custom))
+    Ok((
+        gone.into_iter().chain(pending).collect(),
+        kept_custom,
+        files,
+    ))
 }
 
 /// After a push that changed controls of the app: does the Miniserver serve
@@ -1396,12 +1425,22 @@ pub(crate) fn compile_module(
     allow_removals: bool,
     accept_version: Option<String>,
 ) -> Result<LoxoneDoc> {
+    let options = compile_options(project, lock, allow_removals, accept_version)?;
+    compile(base, module, lock, &options).context("Compiling the module failed")
+}
+
+fn compile_options(
+    project: &Project,
+    lock: &Lockfile,
+    allow_removals: bool,
+    accept_version: Option<String>,
+) -> Result<CompileOptions> {
     let serial = project
         .serial
         .clone()
         .or_else(|| lock.target.miniserver_serial.clone())
         .context("No serial in lox.toml and none recorded in the lockfile")?;
-    let options = CompileOptions {
+    Ok(CompileOptions {
         machine: loxone_config::uuid::parse_serial(&serial)?,
         accept_version,
         mint_time_unix: chrono::Utc::now().timestamp(),
@@ -1410,8 +1449,7 @@ pub(crate) fn compile_module(
         // Re-laying out a page is a deliberate `lox logic compile --relayout`;
         // a push deploys the placement the project already has.
         relayout: Vec::new(),
-    };
-    compile(base, module, lock, &options).context("Compiling the module failed")
+    })
 }
 
 /// What the staged ZIP carries as `permissions.bin`.
@@ -1695,9 +1733,11 @@ mod tests {
             ))
         }
         fn custom_changes(&self) -> Result<Vec<(String, Vec<u8>)>> {
-            self.custom
+            let files = self
+                .custom
                 .clone()
-                .ok_or_else(|| anyhow!("550 Permission denied"))
+                .ok_or_else(|| anyhow!("550 Permission denied"))?;
+            Ok(files)
         }
         fn upload(&self, zip: &[u8]) -> Result<()> {
             *self.uploaded.borrow_mut() = Some(zip.to_vec());
@@ -2262,6 +2302,7 @@ mod tests {
             project: dir.to_path_buf(),
             dry_run,
             backup_dir: None,
+            source_wins: false,
         }
     }
 
@@ -2382,6 +2423,15 @@ mod tests {
         );
         assert!(e.contains("changed what the source owns"), "{e}");
         assert!(recorded(dir.path()).is_none(), "nothing written");
+
+        // unless the source is to win
+        let opts = MergeOptions {
+            source_wins: true,
+            ..merge_options(dir.path(), false)
+        };
+        let report = merge(&ms, &opts, true).unwrap();
+        assert_eq!(report.outcome, "merged");
+        assert_eq!(fs::read(&report.live).unwrap(), live.as_bytes());
     }
 
     #[test]

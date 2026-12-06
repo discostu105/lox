@@ -368,6 +368,34 @@ pub fn edit(ws: &mut Workspace, c: &Compiled, uuid: &str, edits: &[MoodEdit]) ->
     Ok(())
 }
 
+/// The edits that give a light the moods it has in `live`.
+pub fn edits_to(c: &Compiled, live: &LoxoneDoc, uuid: &str) -> Result<Vec<MoodEdit>> {
+    let (old, new) = (controller(&c.doc, uuid)?, controller(live, uuid)?);
+    let had: Vec<(String, Mood)> = mood_ids(old)
+        .into_iter()
+        .zip(moods_of(old)?.moods)
+        .collect();
+    mood_ids(new)
+        .into_iter()
+        .zip(moods_of(new)?.moods)
+        .filter(|(_, m)| !m.is_off())
+        .map(|(id, m)| {
+            Ok(MoodEdit {
+                was: had
+                    .iter()
+                    .find(|h| h.0 == id)
+                    .or_else(|| had.iter().find(|h| h.1.name == m.name))
+                    .map(|h| h.1.name.clone()),
+                levels: (1..)
+                    .zip(&m.qs)
+                    .map(|(n, q)| (n, decode(*q).into()))
+                    .collect(),
+                name: m.name,
+            })
+        })
+        .collect()
+}
+
 fn lines_of(qs: &[u32]) -> Result<Vec<MoodSetting>> {
     settings(qs)
         .into_iter()
@@ -521,7 +549,7 @@ pub struct LightChange {
     pub moods: Vec<MoodChange>,
 }
 
-#[derive(Debug, Serialize, PartialEq)]
+#[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct MoodChange {
     pub name: String,
     /// `added`, `removed` or `changed`
@@ -532,7 +560,7 @@ pub struct MoodChange {
     pub levels: Vec<LevelChange>,
 }
 
-#[derive(Debug, Serialize, PartialEq)]
+#[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct LevelChange {
     pub circuit: String,
     pub from: Level,

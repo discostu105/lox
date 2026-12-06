@@ -278,6 +278,10 @@ pre .gap { color: var(--mute); }
 .pick { margin: 6px 0 0; }
 .pick button { flex: 1; text-align: center; min-height: 42px; }
 .pick button.on { background: var(--acc); color: var(--acctx); }
+.wrap { overflow-wrap: anywhere; }
+.warn { background: var(--warn); color: var(--page); }
+.ask2 { display: grid; gap: 12px; }
+.ask2 ul { margin: 0; padding-left: 20px; overflow-wrap: anywhere; }
 .draft.out { background: var(--warn); color: #221500; box-shadow: none; }
 .draft.out .btn { background: #221500; color: #fff; }
 :root[data-theme='light'] .draft.out { color: #fff; }

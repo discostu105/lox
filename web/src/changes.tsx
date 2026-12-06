@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react'
 import { ApiError, send, useLoad } from './api'
-import { words, type Level } from './level'
-import { open as unsettled, OutsideChanges, Source, type Outside } from './outside'
+import { Confirm, List, MoodList, open as unsettled, OutsideChanges, Source, type MoodChange, type Outside } from './outside'
 import { when } from './time'
 import { Icon, Link, Section, Wait } from './ui'
 
@@ -11,12 +10,7 @@ export interface Draft {
     lights: {
       uuid: string
       title: string
-      moods: {
-        name: string
-        what: 'added' | 'removed' | 'changed'
-        was?: string
-        levels: { circuit: string; from: Level; to: Level }[]
-      }[]
+      moods: MoodChange[]
     }[]
     other: string[]
   } | null
@@ -54,27 +48,7 @@ function Pending({ draft }: { draft: Draft }) {
             <Link to={`/control/${l.uuid}`} className="b">
               {l.title}
             </Link>
-            <ul>
-              {l.moods.map((m) => (
-                <li key={m.name}>
-                  {m.what === 'removed' ? (
-                    <>
-                      <b>{m.name}</b> is removed
-                    </>
-                  ) : (
-                    <>
-                      <b>{m.name}</b>
-                      {m.what === 'added' ? ' is new' : m.was ? ` was called ${m.was}` : ''}
-                    </>
-                  )}
-                  {m.levels.map((x) => (
-                    <span className="m" key={x.circuit}>
-                      {x.circuit}: {m.what === 'added' ? words(x.to) : `${words(x.from)}, now ${words(x.to)}`}
-                    </span>
-                  ))}
-                </li>
-              ))}
-            </ul>
+            <MoodList of={l.moods} />
           </div>
         ))}
         {!!draft.changes?.other.length && (
@@ -107,9 +81,11 @@ const check = (auto: boolean) => send('POST', 'outside/check', { auto })
 export function ChangesPage({ draft, saving, fresh, outside }: { draft?: Draft; saving?: Saving; fresh: number; outside?: Outside }) {
   const saves = useLoad<Save[]>('saves', `${fresh} ${saving?.running}`)
   const [error, setError] = useState('')
-  const run = (method: string, path: string) => {
+  const [ask, setAsk] = useState(false)
+  const run = (method: string, path: string, body?: unknown) => {
     setError('')
-    send(method, path).catch((e: Error) => setError(e.message))
+    setAsk(false)
+    send(method, path, body).catch((e: Error) => setError(e.message))
   }
   const [checking, setChecking] = useState(false)
   const look = (auto: boolean) => {
@@ -117,31 +93,41 @@ export function ChangesPage({ draft, saving, fresh, outside }: { draft?: Draft; 
     if (!auto) setError('')
     check(auto)
       .catch((e: ApiError) => {
-        // without a project there is nothing to check; while saving, the save checks
-        if (!auto || (e.status !== 422 && e.status !== 409)) setError(e.message)
+        // while saving, the save checks
+        if (!auto || e.status !== 409) setError(e.message)
       })
       .finally(() => setChecking(false))
   }
   useEffect(() => look(true), [])
   const open = count(draft) > 0
+  const kept = outside?.kept ?? []
+  const save = () => (kept.length ? setAsk(true) : run('POST', 'save'))
   const running = saving?.running ?? false
   const problem = error || draft?.error || (!running && saving?.error) || ''
   return (
     <>
       <div className="hd">
         <h1>Changes</h1>
-        <button className="btn sm" disabled={checking || running} onClick={() => look(false)}>
-          Check
-        </button>
+        {outside?.project && (
+          <button className="btn sm" disabled={checking || running} onClick={() => look(false)}>
+            Check
+          </button>
+        )}
       </div>
-      {checking ? (
+      {checking && outside?.project ? (
         <p className="m s" role="status">
           Looking for changes from outside…
         </p>
       ) : (
-        outside?.checked && <p className="m s">Checked {when(outside.checked)}</p>
+        !!outside?.checked && !outside.error && <p className="m s">Checked {when(outside.checked)}</p>
       )}
-      {outside?.warning && <p className="note">{outside.warning}</p>}
+      {outside?.warning && <p className="note wrap">{outside.warning}</p>}
+      {outside?.error && !checking && (
+        <div className="note">
+          <b>Could not look for changes from outside</b>
+          <p>{outside.error}</p>
+        </div>
+      )}
       {outside && <OutsideChanges outside={outside} busy={checking || running} />}
       {!!outside?.brought.length && (
         <Section title="New from another computer">
@@ -154,7 +140,7 @@ export function ChangesPage({ draft, saving, fresh, outside }: { draft?: Draft; 
           </div>
         </Section>
       )}
-      {!open && !running && saving?.step === 'Saved' && !saving.error && (
+      {!open && !kept.length && !unsettled(outside) && !running && saving?.step === 'Saved' && !saving.error && (
         <div className="card pad okc" role="status">
           <Icon name="check" />
           <div>
@@ -176,25 +162,41 @@ export function ChangesPage({ draft, saving, fresh, outside }: { draft?: Draft; 
           <p>{problem}</p>
         </div>
       )}
-      {open && draft && (
+      {((open && draft) || kept.length > 0) && (
         <Section title="Not saved yet">
-          <Pending draft={draft} />
-          {!running && (
-            <>
-              <div className="acts">
-                <button className="btn" onClick={() => run('DELETE', 'draft')}>
-                  Discard
-                </button>
-                <button className="btn pri sp" disabled={!!draft.error || checking || unsettled(outside)} onClick={() => run('POST', 'save')}>
-                  Save
-                </button>
+          {kept.length > 0 && (
+            <div className="card">
+              <div className="ch">
+                <b className="b">Yours instead of what the Miniserver has</b>
+                <List of={kept} />
               </div>
-              <p className="m s">Saving restarts the program of the Miniserver. That takes a few seconds.</p>
-            </>
+            </div>
           )}
+          {open && draft && <Pending draft={draft} />}
+          {!running &&
+            (ask ? (
+              <Confirm yes="Save" done={() => run('POST', 'save', { confirmed: true })} cancel={() => setAsk(false)}>
+                <b>This overwrites what somebody changed on the Miniserver:</b>
+                <List of={kept} />
+              </Confirm>
+            ) : (
+              <>
+                <div className="acts">
+                  {open && (
+                    <button className="btn" onClick={() => run('DELETE', 'draft')}>
+                      Discard
+                    </button>
+                  )}
+                  <button className="btn pri sp" disabled={!!draft?.error || checking || unsettled(outside)} onClick={save}>
+                    Save
+                  </button>
+                </div>
+                <p className="m s">Saving restarts the program of the Miniserver. That takes a few seconds.</p>
+              </>
+            ))}
         </Section>
       )}
-      {!open && !running && !saves.data?.length && <p className="m">Nothing changed yet. Open a light to change its moods.</p>}
+      {!open && !kept.length && !unsettled(outside) && !running && !saves.data?.length && <p className="m">Nothing changed yet. Open a light to change its moods.</p>}
       {saves.error && <Wait error={saves.error} />}
       {!!saves.data?.length && (
         <Section title="Saved">
@@ -205,7 +207,7 @@ export function ChangesPage({ draft, saving, fresh, outside }: { draft?: Draft; 
                   <b>{s.subject}</b>
                   <span className="m">{s.undone ? `${when(s.ts)}, undone` : when(s.ts)}</span>
                 </div>
-                {s.can_undo && !open && !running && (
+                {s.can_undo && !open && !kept.length && !running && (
                   <button className="btn sm" onClick={() => run('POST', `saves/${s.commit}/undo`)} aria-label={`Undo ${s.subject}`}>
                     Undo
                   </button>
@@ -221,7 +223,7 @@ export function ChangesPage({ draft, saving, fresh, outside }: { draft?: Draft; 
 
 /** The bar above the search while something is unsaved. */
 export function DraftBar({ draft, saving, outside }: { draft?: Draft; saving?: Saving; outside?: Outside }) {
-  const n = count(draft)
+  const n = count(draft) + (outside?.kept.length ?? 0)
   if (saving?.running)
     return (
       <Link to="/changes" className="draft">
@@ -231,7 +233,7 @@ export function DraftBar({ draft, saving, outside }: { draft?: Draft; saving?: S
   if (unsettled(outside))
     return (
       <Link to="/changes" className="draft out">
-        Something changed outside of lox
+        Something changed outside lox
         <span className="btn sm">Review</span>
       </Link>
     )
