@@ -1,0 +1,1 @@
+- **`lox config push`** keeps the push settings of registered phones under firmware 17.3 too. 17.3 writes them in a newer format, and the push refused instead of carrying them into the upload
