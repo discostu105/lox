@@ -1170,6 +1170,8 @@ pub struct PageDecl {
     /// `category:` — the created page's `Category`; default: the
     /// unassigned one.
     pub category: Option<String>,
+    /// `was:` — the page's title before the source renamed it.
+    pub was: Option<String>,
     /// Trailing `#` comment on the statement line, verbatim.
     pub comment: Option<String>,
 }
@@ -3248,6 +3250,9 @@ impl Module {
             Item::Template(t) => write_template(t, depth, out),
             Item::Page(p) => {
                 let mut args = Vec::new();
+                if let Some(w) = &p.was {
+                    args.push(format!("was: {}", quote(w)));
+                }
                 if let Some(r) = &p.room {
                     args.push(format!("room: {}", quote(r)));
                 }

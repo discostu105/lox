@@ -153,6 +153,10 @@ edit fields by hand otherwise: a wrong port UUID silently breaks wire identity.
     "Küche Logik": "21879f0f-0000-0048-ffff504f94112233"
   },                               // title → page UUID, while the
                                    // `page … (room: …)` statement lives
+  "page_renames": {                // pages the source renames:
+    "EG B\u00fcro": "1e0c3eb8-01bb-8bd0-ffffed57184a04d2"
+  },                               // new title → page UUID, while the
+                                   // `page … (was: …)` statement lives
   "moods": {                       // light moods the compiler minted
     "<controller-uuid>": {         //: name → mood UUID, until a
       "Lesen": "21883d91-0000-009d-ffff504f94112233"
@@ -203,17 +207,22 @@ byte-for-byte, so lockfile diffs in review always mean something.
    Config) aborts the compile instead of creating a second page. The
    entry is dropped with its statement (or its `room:`); the page itself
    is never deleted.
-8. A `moods` entry is the identity of a light mood the compiler minted
+8. A `page_renames` entry is the identity of a page the source renames.
+   A base whose page so identified has the old title gets the new one
+   again; one with the new title is left alone; any other title (renamed
+   in Loxone Config) aborts the compile. The entry is dropped with its
+   `was:`; the title stays.
+9. A `moods` entry is the identity of a light mood the compiler minted
   : a recompile against a base without it mints it under the same
    UUID. The entry retires once a base carries the mood (its `UUID=` is
    then the controller's own) or the claim no longer adds it.
-9. A `rules` entry is the identity of a named rule, found by
+10. A `rules` entry is the identity of a named rule, found by
    name in the base or created by the compiler: a base without that UUID
    gets the rule again under it, one that carries it has its `Title=` and
    payload `name` set to the source's name. The entry is dropped with its
    declaration (the rule itself is never deleted) and follows the slug
    through `loxl rename`.
-10. Identity is unique: a base whose `<C>`/`<Co>` UUIDs repeat is refused,
+11. Identity is unique: a base whose `<C>`/`<Co>` UUIDs repeat is refused,
    and an output that would repeat one is never returned.
 
 ## Operations
@@ -233,8 +242,9 @@ advanced it before failing. The CLI saves the lock only after a successful compi
 `lockfile_version` is checked on load, and unknown versions are refused rather than reinterpreted. An
 older lock loads with the newer fields empty. Saving writes the current version, so an older binary
 refuses the lock instead of silently dropping state it does not know. The one exception: a lock
-without `gui_defaults` or `companions` on any object is written as v8 (one with `gui_defaults` only as
-v9), since it holds nothing an older binary drops.
+without `page_renames`, and without `gui_defaults` or `companions` on any object, is written as v8.
+One with `gui_defaults` only is written as v9, one with `companions` as v10. They hold nothing an
+older binary drops.
 
 | Version | Adds |
 |---|---|
@@ -248,3 +258,4 @@ v9), since it holds nothing an older binary drops.
 | v8 | `states` on objects: the special states of a new block |
 | v9 | `gui_defaults` on objects: a block created with Loxone Config's defaults |
 | v10 | `companions` on objects: the permission group and sort node of a new room or category |
+| v11 | `page_renames`: pages the source renames |

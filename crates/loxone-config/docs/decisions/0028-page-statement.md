@@ -1,7 +1,7 @@
 # D28: `page "Title"` places blocks, and it is authoritative
 
-Status: accepted (2026-08-25), amended by [D56](0056-creating-pages.md) and
-[D84](0084-page-per-fragment.md)
+Status: accepted (2026-08-25), amended by [D56](0056-creating-pages.md),
+[D84](0084-page-per-fragment.md) and [D140](0140-page-rename.md)
 
 ## Context
 

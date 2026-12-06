@@ -323,3 +323,154 @@ fn a_fragment_without_a_page_in_a_paged_module_is_linted() {
     let e = Module::parse("a = Not()\n\npage \"Zentral\"\n\nb = Not(In: a.Q)\n").unwrap_err();
     assert!(e.to_string().contains("file's header"), "{e}");
 }
+
+// Renames: `page "New" (was: "Old")`.
+
+const PLAIN: &[&str] = &[
+    "page \"K\u{fc}che\"\n\na = Not()\n",
+    "page \"Zentral\"\n\nb = Not(In: a.Q)\n",
+];
+
+/// The pages swap titles along a chain: "Küche" becomes "Büro", and
+/// "Zentral" takes the title "Küche" gives up.
+const RENAMED: &[&str] = &[
+    "page \"B\u{fc}ro\" (was: \"K\u{fc}che\")\n\na = Not()\n",
+    "page \"K\u{fc}che\" (was: \"Zentral\")\n\nb = Not(In: a.Q)\n",
+];
+
+const KUECHE: &str = "20000000-0000-000a-ffff504f94112233";
+const ZENTRAL: &str = "20000000-0000-000b-ffff504f94112233";
+
+#[test]
+fn a_page_is_renamed_and_its_blocks_stay() {
+    let mut lock = Lockfile::new();
+    let first = compile(&base(), &fragments(PLAIN), &mut lock, &opts()).unwrap();
+    let out = compile(&first, &fragments(RENAMED), &mut lock, &opts()).unwrap();
+    assert_eq!(
+        pages(&out)[1..],
+        [
+            ("B\u{fc}ro".to_string(), KUECHE.to_string()),
+            ("K\u{fc}che".to_string(), ZENTRAL.to_string()),
+        ]
+    );
+    assert_eq!(page_of(&out, &lock, "a"), "B\u{fc}ro");
+    assert_eq!(page_of(&out, &lock, "b"), "K\u{fc}che");
+    assert_eq!(lock.page_renames["K\u{fc}che"], ZENTRAL);
+    // Only the titles changed.
+    assert_eq!(
+        text(&out),
+        text(&first)
+            .replace("Title=\"K\u{fc}che\">", "Title=\"B\u{fc}ro\">")
+            .replace("Title=\"Zentral\">", "Title=\"K\u{fc}che\">")
+    );
+
+    // Again onto the same base, and onto the output (after the push).
+    let again = compile(&first, &fragments(RENAMED), &mut lock.clone(), &opts()).unwrap();
+    assert_eq!(again.to_bytes(), out.to_bytes());
+    let pushed = compile(&out, &fragments(RENAMED), &mut lock.clone(), &opts()).unwrap();
+    assert_eq!(pushed.to_bytes(), out.to_bytes());
+
+    // Once the base carries the new titles, `was:` can go.
+    let done = [
+        "page \"B\u{fc}ro\"\n\na = Not()\n",
+        "page \"K\u{fc}che\"\n\nb = Not(In: a.Q)\n",
+    ];
+    let mut released = lock.clone();
+    let kept = compile(&out, &fragments(&done), &mut released, &opts()).unwrap();
+    assert_eq!(kept.to_bytes(), out.to_bytes());
+    assert!(released.page_renames.is_empty());
+    // Before the push it cannot: nothing renames the page.
+    let e = compile(&first, &fragments(&done), &mut lock.clone(), &opts()).unwrap_err();
+    assert!(e.to_string().contains("B\u{fc}ro"), "{e}");
+}
+
+#[test]
+fn a_new_block_goes_on_the_page_under_its_new_title() {
+    let mut lock = Lockfile::new();
+    let first = compile(&base(), &fragments(PLAIN), &mut lock, &opts()).unwrap();
+    let more = [
+        RENAMED[0],
+        "page \"K\u{fc}che\" (was: \"Zentral\")\n\nb = Not(In: a.Q)\nc = Not(In: b.Q)\n",
+    ];
+    let out = compile(&first, &fragments(&more), &mut lock, &opts()).unwrap();
+    assert_eq!(page_of(&out, &lock, "c"), "K\u{fc}che");
+    let c = &lock.objects["c"];
+    assert_eq!(c.page_uuid.as_deref(), Some(ZENTRAL));
+}
+
+#[test]
+fn a_created_page_keeps_its_uuid_when_renamed() {
+    let mut lock = Lockfile::new();
+    let created = compile(&base(), &parse_paged(SRC), &mut lock, &opts()).unwrap();
+    let uuid = lock.pages["K\u{fc}che Logik"].clone();
+    let renamed = SRC.replace(
+        "page \"K\u{fc}che Logik\" (room: \"K\u{fc}che\")",
+        "page \"Logik\" (was: \"K\u{fc}che Logik\", room: \"K\u{fc}che\")",
+    );
+    let out = compile(&created, &parse_paged(&renamed), &mut lock, &opts()).unwrap();
+    assert!(pages(&out).contains(&("Logik".to_string(), uuid.clone())));
+    assert_eq!(lock.pages["Logik"], uuid);
+    assert_eq!(page_of(&out, &lock, "b"), "Logik");
+    // A base from before the page was pushed gets it under its new title.
+    let fresh = compile(&base(), &parse_paged(&renamed), &mut lock.clone(), &opts()).unwrap();
+    assert!(pages(&fresh).contains(&("Logik".to_string(), uuid)));
+}
+
+#[test]
+fn renames_that_would_guess_are_refused() {
+    let mut lock = Lockfile::new();
+    let first = compile(&base(), &fragments(PLAIN), &mut lock, &opts()).unwrap();
+    for (files, want) in [
+        (
+            // The new title belongs to a page that keeps it.
+            vec![
+                "page \"Zentral\" (was: \"K\u{fc}che\")\n\na = Not()\n",
+                "page \"Zentral\"\n\nb = Not(In: a.Q)\n",
+            ],
+            "is titled \"Zentral\" already",
+        ),
+        (
+            vec![
+                "page \"B\u{fc}ro\" (was: \"K\u{fc}che\")\n\na = Not()\n",
+                "page \"Flur\" (was: \"K\u{fc}che\")\n\nb = Not(In: a.Q)\n",
+            ],
+            "are both renamed from",
+        ),
+        (
+            vec![
+                "page \"B\u{fc}ro\" (was: \"K\u{fc}che\")\n\na = Not()\n",
+                "page \"B\u{fc}ro\" (was: \"Zentral\")\n\nb = Not(In: a.Q)\n",
+            ],
+            "renamed from two titles",
+        ),
+    ] {
+        let e = compile(&first, &fragments(&files), &mut lock.clone(), &opts()).unwrap_err();
+        assert!(e.to_string().contains(want), "{files:?}: {e}");
+    }
+
+    // Renamed again in Loxone Config after the source renamed it.
+    let out = compile(&first, &fragments(RENAMED), &mut lock, &opts()).unwrap();
+    let gui = text(&out).replace("Title=\"B\u{fc}ro\">", "Title=\"Lager\">");
+    let gui = LoxoneDoc::parse(gui.as_bytes()).unwrap();
+    let e = compile(&gui, &fragments(RENAMED), &mut lock, &opts()).unwrap_err();
+    assert!(
+        e.to_string()
+            .contains("is titled \"Lager\" in the base config"),
+        "{e}"
+    );
+}
+
+#[test]
+fn was_parses_and_prints() {
+    let m = Module::parse("page \"P\" (was: \"O\", room: \"R\")\n").unwrap();
+    assert_eq!(m.to_text(), "page \"P\" (was: \"O\", room: \"R\")\n");
+    let m = Module::parse("page \"P\" (was: \"O\")\n").unwrap();
+    assert_eq!(m.to_text(), "page \"P\" (was: \"O\")\n");
+    for bad in [
+        "page \"P\" (was: \"P\")\n",
+        "page \"P\" (was: \"O\", category: \"C\")\n",
+        "page \"P\" (was: \"O\", was: \"Q\")\n",
+    ] {
+        assert!(Module::parse(bad).is_err(), "{bad}");
+    }
+}

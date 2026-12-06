@@ -1745,32 +1745,32 @@ fn finish_extern(call: BlockDecl, lineno: usize) -> Result<ExternDecl> {
 }
 
 /// `page "<Title>"`, optionally `(room: "…"[, category: "…"])` to
-/// create it.
+/// create it and `(was: "…")` to rename it.
 fn parse_page(toks: &[Tok], comment: Option<String>, lineno: usize) -> Result<PageDecl> {
     let err = |msg: String| Error::Parse { line: lineno, msg };
+    let usage = "expected `page \"<Title>\"`, optionally with `(was: \"<old title>\")` to rename \
+                 the page or `(room: \"…\"[, category: \"…\"])` to create it";
     match toks {
         [_, Tok::Str(title)] => Ok(PageDecl {
             title: title.clone(),
             room: None,
             category: None,
+            was: None,
             comment,
         }),
         [_, Tok::Str(title), Tok::LParen, args @ .., Tok::RParen] => {
-            // `page "T" (room: "…"[, category: "…"])` — what a page
-            // the compiler creates is assigned to.
-            let (mut room, mut category) = (None, None);
+            let (mut room, mut category, mut was) = (None, None, None);
             for arg in args.split(|t| matches!(t, Tok::Comma)) {
                 let [Tok::Ident(k), Tok::Colon, Tok::Str(v)] = arg else {
-                    return Err(err(
-                        "expected `page \"<Title>\" (room: \"…\"[, category: \"…\"])`".into(),
-                    ));
+                    return Err(err(usage.into()));
                 };
                 let slot = match k.as_str() {
                     "room" => &mut room,
                     "category" => &mut category,
+                    "was" => &mut was,
                     other => {
                         return Err(err(format!(
-                            "unknown page argument `{other}` (expected room or category)"
+                            "unknown page argument `{other}` (expected was, room or category)"
                         )));
                     }
                 };
@@ -1778,25 +1778,31 @@ fn parse_page(toks: &[Tok], comment: Option<String>, lineno: usize) -> Result<Pa
                     return Err(err(format!("duplicate `{k}:` page argument")));
                 }
             }
-            if room.is_none() {
+            if room.is_none() && category.is_some() {
+                return Err(err(
+                    "`category:` needs `room:`, the room the created page belongs to".into(),
+                ));
+            }
+            if room.is_none() && was.is_none() {
                 return Err(err(
                     "a page argument list needs `room:`, the room the created page belongs to"
                         .into(),
                 ));
             }
+            if was.as_deref() == Some(title.as_str()) {
+                return Err(err(format!(
+                    "`was: {title:?}` is the page's title already. Drop `was:`"
+                )));
+            }
             Ok(PageDecl {
                 title: title.clone(),
                 room,
                 category,
+                was,
                 comment,
             })
         }
-        _ => {
-            Err(err(
-                        "expected `page \"<Title>\"` with the title of a page in the base config. To create a new page, add `(room: \"…\"[, category: \"…\"])`."
-                            .into(),
-                    ))
-        }
+        _ => Err(err(usage.into())),
     }
 }
 

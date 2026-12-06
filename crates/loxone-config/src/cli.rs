@@ -2082,6 +2082,7 @@ fn cmd_adopt_one(
                         title: adopted.page_title.clone(),
                         room: None,
                         category: None,
+                        was: None,
                         comment: None,
                     },
                 )],
