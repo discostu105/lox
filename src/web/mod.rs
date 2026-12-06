@@ -666,20 +666,27 @@ async fn get_draft(State(app): S) -> Api {
     if draft.files.is_empty() {
         return Ok(Json(json!({"files": {}, "changes": null, "error": null})));
     }
-    let d = draft.clone();
+    let (d, p) = (draft.clone(), project.clone());
     let names = names(&app);
     let changes = blocking(move || {
-        let compiled = Workspace::open(&project, &d)?.compile()?;
-        moods::changes(&compiled, &names)
+        let compiled = Workspace::open(&p, &d)?.compile()?;
+        Ok((
+            moods::changes(&compiled, &names)?,
+            editor::delicate(&compiled)?,
+        ))
     })
     .await;
-    let (changes, error) = match changes {
-        Ok(c) => (Some(c), None),
-        Err(e) => (None, Some(format!("{:#}", e.1))),
-    };
-    Ok(Json(
-        json!({"files": draft.files, "changes": changes, "error": error}),
-    ))
+    Ok(Json(match changes {
+        Ok((changes, delicate)) => {
+            json!({"files": draft.files, "changes": changes, "delicate": delicate, "error": null})
+        }
+        Err(e) => {
+            let (d, message) = (draft.clone(), format!("{:#}", e.1));
+            let m = message.clone();
+            let place = blocking(move || Ok(editor::mistake(&project, &d, &m))).await?;
+            json!({"files": draft.files, "changes": null, "error": message, "place": place})
+        }
+    }))
 }
 
 async fn discard(State(app): S) -> Api {
@@ -804,16 +811,40 @@ fn subject_of(
 
 #[derive(Deserialize)]
 struct SaveBody {
-    /// Somebody said yes to overwriting what they chose to
+    /// Somebody said yes to what is delicate or gets overwritten
     confirmed: bool,
+}
+
+/// Refuse to save something delicate, or to overwrite something, unless
+/// somebody said yes to it.
+async fn confirm(
+    app: &App,
+    draft: &Draft,
+    body: Option<Json<SaveBody>>,
+) -> std::result::Result<(), Failure> {
+    if body.is_some_and(|b| b.confirmed) {
+        return Ok(());
+    }
+    let (p, d) = (app.project().map_err(refused)?, draft.clone());
+    let delicate = !draft.files.is_empty()
+        && blocking(move || {
+            // the save tells what does not compile
+            match Workspace::open(&p, &d).and_then(|ws| ws.compile()) {
+                Ok(c) => Ok(!editor::delicate(&c)?.is_empty()),
+                Err(_) => Ok(false),
+            }
+        })
+        .await?;
+    if delicate || !app.kept.lock().unwrap().is_empty() {
+        return Err(refused(anyhow::anyhow!("This needs a confirmation.")));
+    }
+    Ok(())
 }
 
 async fn save_draft(State(app): S, body: Option<Json<SaveBody>>) -> Api {
     let busy = idle(&app)?;
-    if !app.kept.lock().unwrap().is_empty() && !body.is_some_and(|b| b.confirmed) {
-        return Err(refused(anyhow::anyhow!("This needs a confirmation.")));
-    }
     let draft = app.draft.lock().unwrap().clone();
+    confirm(&app, &draft, body).await?;
     start_save(app, busy, draft, None, None)
 }
 
@@ -948,7 +979,7 @@ async fn saves(State(app): S) -> Api {
     Ok(Json(json!(list)))
 }
 
-async fn undo(State(app): S, Path(commit): Path<String>) -> Api {
+async fn undo(State(app): S, Path(commit): Path<String>, body: Option<Json<SaveBody>>) -> Api {
     let project = app.project().map_err(refused)?;
     let busy = idle(&app)?;
     if !app.draft.lock().unwrap().files.is_empty() || !app.kept.lock().unwrap().is_empty() {
@@ -962,6 +993,7 @@ async fn undo(State(app): S, Path(commit): Path<String>) -> Api {
         Ok((save::undo(&p, &c)?, save::subject(&p, &c)?))
     })
     .await?;
+    confirm(&app, &draft, body).await?;
     let subject = format!("Undo: {subject}");
     start_save(app, busy, draft, Some(subject), Some(commit))
 }

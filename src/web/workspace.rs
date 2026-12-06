@@ -101,6 +101,9 @@ pub struct Workspace {
 static COMPILED: Mutex<Vec<(u64, Arc<Compiled>)>> = Mutex::new(Vec::new());
 const KEPT: usize = 4;
 
+/// One at a time: several pages ask for the same.
+static COMPILING: Mutex<()> = Mutex::new(());
+
 pub struct Compiled {
     pub base: LoxoneDoc,
     pub doc: LoxoneDoc,
@@ -206,6 +209,10 @@ impl Workspace {
         let known = |all: &Vec<(u64, Arc<Compiled>)>| {
             all.iter().find(|(k, _)| *k == key).map(|(_, c)| c.clone())
         };
+        if let Some(c) = known(&COMPILED.lock().unwrap()) {
+            return Ok(c);
+        }
+        let _one = COMPILING.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(c) = known(&COMPILED.lock().unwrap()) {
             return Ok(c);
         }
