@@ -1409,10 +1409,29 @@ pub fn plan_rename(
         let m = Module::parse_fragment(src).map_err(|e| format!("{}: {e}", f.display()))?;
         fragments.push((f.clone(), src.clone(), m));
     }
-    let merge = |frags: &[(PathBuf, String, Module)]| Module {
-        items: frags.iter().flat_map(|(_, _, m)| m.items.clone()).collect(),
+    // A call of a template from another file parses as a block; classify it
+    // the way the compile does, or its scoped settings (`a.lc.Desc = …`)
+    // name no instance.
+    let templates: std::collections::BTreeSet<String> = fragments
+        .iter()
+        .flat_map(|(_, _, m)| m.template_names())
+        .collect();
+    for (_, _, m) in &mut fragments {
+        m.classify_instances_of(&templates);
+    }
+    // Merged as the compile merges a directory: `file(…)` read relative to
+    // each file, a fragment end behind each so `page` stays per file.
+    let merge = |frags: &[(PathBuf, String, Module)]| -> Result<Module, AnyError> {
+        let mut parts = Vec::new();
+        for (f, _, m) in frags {
+            let mut m = m.clone();
+            m.load_files(fragment_dir(f))
+                .map_err(|e| format!("{}: {e}", f.display()))?;
+            parts.push(m);
+        }
+        Ok(Module::from_fragments(parts))
     };
-    let merged_old = merge(&fragments);
+    let merged_old = merge(&fragments)?;
     // Validate the expanded view — expanded instance names are legal
     // reference targets at module level (D23).
     merged_old
@@ -1444,9 +1463,10 @@ pub fn plan_rename(
     for (_, _, m) in &mut fragments {
         rename_slug(m, old, new);
     }
-    let merged_new = merge(&fragments);
+    let merged_new = merge(&fragments)?;
     merged_new
-        .validate()
+        .expand()
+        .and_then(|x| x.validate())
         .map_err(|e| format!("after rename: {e}"))?;
     let rekeys = lock_rekeys(&merged_old, &merged_new)?;
 
