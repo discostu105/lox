@@ -18,6 +18,10 @@ use crate::ws::LoxWsClient;
 
 const TOKEN_EXPIRY_MARGIN_SECS: u64 = 300;
 const WS_TIMEOUT_SECS: u64 = 5;
+/// A Miniserver with many tokens takes its time to find one: 13 s on firmware
+/// 17.3 with 3.8 MB of them. It seemed to restart now and then when lox hung up
+/// meanwhile.
+const LOGIN_TIMEOUT_SECS: u64 = 60;
 const HTTP_TIMEOUT_SECS: u64 = 10;
 /// gettoken permission: 4 = long-lived "app" token (2 = short-lived web token).
 const TOKEN_PERMISSION_APP: u8 = 4;
@@ -189,11 +193,6 @@ fn credential_hash(user: &str, pass: &str, s: &UserSalt) -> String {
         .hmac_hex(&s.key, format!("{}:{}", user, pw_hash).as_bytes())
 }
 
-/// Token hash for `authwithtoken`: `HMAC-alg(key, token)`, hex.
-fn token_auth_hash(token: &str, s: &UserSalt) -> String {
-    s.alg.hmac_hex(&s.key, token.as_bytes())
-}
-
 /// Hash for a secured command (`jdev/sps/ios/{hash}/{uuid}/{cmd}`) from the
 /// answer to `jdev/sys/getvisusalt/{user}` and the user's visualization
 /// password: `HMAC-alg(key, UPPER(alg(visuPw + ":" + salt)))`, hex. The key
@@ -359,8 +358,7 @@ fn loxone_uuid(bytes: &[u8; 16]) -> String {
 /// Request a new long-lived (permission 4, "app") token with the password.
 /// On success the WS session is authenticated as well.
 ///
-/// A JSON Web Token, as firmware 10.2 and later has it. Firmware 17.3 turned
-/// down the older kind (`gettoken`) when it was used again.
+/// A JSON Web Token, as firmware 10.2 and later has it.
 async fn request_token(
     ws: &mut WsStream,
     session: &SessionKey,
@@ -390,7 +388,7 @@ async fn ask_for_token(
         conn.user
     );
     ws.send(Message::text(session.command(&cmd))).await?;
-    ws_reply(ws, command).await
+    ws_reply_within(ws, command, LOGIN_TIMEOUT_SECS).await
 }
 
 fn token_of(val: &serde_json::Value) -> Result<TokenStore> {
@@ -418,11 +416,10 @@ async fn auth_with_token(
     conn: &Connection,
     ts: &TokenStore,
 ) -> Result<Option<TokenStore>> {
-    let salt = get_user_salt(ws, &conn.user).await?;
-    let hash = token_auth_hash(&ts.token, &salt);
-    let cmd = format!("authwithtoken/{}/{}", hash, conn.user);
+    // The token itself, encrypted (since firmware 11.2)
+    let cmd = format!("authwithtoken/{}/{}", ts.token, conn.user);
     ws.send(Message::text(session.command(&cmd))).await?;
-    match ws_reply(ws, "authwithtoken").await? {
+    match ws_reply_within(ws, "authwithtoken", LOGIN_TIMEOUT_SECS).await? {
         WsReply::Ok(val) => {
             let mut ts = ts.clone();
             if let Some(until) = val.get("validUntil").and_then(|v| v.as_u64()) {
@@ -524,8 +521,12 @@ enum WsReply {
 /// Read WS messages until a command response (`LL.Code`) arrives. Binary
 /// frames and code-less text are skipped.
 async fn ws_reply(ws: &mut WsStream, label: &str) -> Result<WsReply> {
+    ws_reply_within(ws, label, WS_TIMEOUT_SECS).await
+}
+
+async fn ws_reply_within(ws: &mut WsStream, label: &str, secs: u64) -> Result<WsReply> {
     for _ in 0..10 {
-        match tokio::time::timeout(Duration::from_secs(WS_TIMEOUT_SECS), ws.next()).await {
+        match tokio::time::timeout(Duration::from_secs(secs), ws.next()).await {
             Ok(Some(Ok(Message::Text(t)))) => {
                 let v: serde_json::Value = serde_json::from_str(&t).unwrap_or_default();
                 let code = v
@@ -775,18 +776,6 @@ mod tests {
     fn test_visu_hash_needs_a_key() {
         assert!(visu_hash("pw", &serde_json::json!({"salt": "00"})).is_err());
         assert!(visu_hash("pw", &serde_json::json!({"key": "zz", "salt": "00"})).is_err());
-    }
-
-    #[test]
-    fn test_token_auth_hash() {
-        assert_eq!(
-            token_auth_hash("my-token", &salt(HashAlg::Sha256)),
-            "07de40ad0a1f7b97690e265cea766f16087637d9750946a941544e25f1a69664"
-        );
-        assert_eq!(
-            token_auth_hash("my-token", &salt(HashAlg::Sha1)),
-            "605b80084c8b7d10c7ae009703b230f9cdc64999"
-        );
     }
 
     #[test]
