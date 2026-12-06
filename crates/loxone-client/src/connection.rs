@@ -18,7 +18,7 @@ pub struct Connection {
     /// connection never verifies.
     pub verify_ssl: bool,
     /// Where token auth keeps its token (`token.json`, written mode 0600);
-    /// `None`: a token is requested for every WebSocket session.
+    /// `None`: each process requests its own.
     pub token_path: Option<PathBuf>,
     /// Where the structure file (`LoxAPP3.json`) is cached for 24 hours;
     /// `None`: fetched every time.

@@ -1828,8 +1828,9 @@ dependencies = [
 
 [[package]]
 name = "loxone-client"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
+ "aes",
  "base64 0.23.1",
  "byteorder",
  "chrono",
@@ -1850,7 +1851,6 @@ dependencies = [
  "thiserror 2.0.21",
  "tokio",
  "tokio-tungstenite",
- "uuid",
 ]
 
 [[package]]
