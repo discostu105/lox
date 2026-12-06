@@ -7,6 +7,8 @@ use rand::RngCore;
 use rsa::{Pkcs1v15Encrypt, RsaPublicKey, pkcs8::DecodePublicKey};
 use sha1::Sha1 as Sha1Digest;
 use sha2::{Digest, Sha256};
+use std::collections::BTreeMap;
+use std::sync::Mutex;
 use std::time::Duration;
 use tokio_tungstenite::tungstenite::Message;
 
@@ -29,6 +31,39 @@ pub struct TokenStore {
     pub token: String,
     pub key: String,
     pub valid_until: u64,
+}
+
+/// Tokens that could not be stored, by host and user. Without them, a
+/// long-running process with a read-only config directory would request a
+/// token for every session, and the Miniserver keeps each for weeks.
+static UNSTORED: Mutex<BTreeMap<(String, String), TokenStore>> = Mutex::new(BTreeMap::new());
+
+fn unstored() -> std::sync::MutexGuard<'static, BTreeMap<(String, String), TokenStore>> {
+    UNSTORED.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+fn account(conn: &Connection) -> (String, String) {
+    (conn.host.clone(), conn.user.clone())
+}
+
+/// The token for the next session: this process's own, else the stored one.
+fn known_token(conn: &Connection) -> Option<TokenStore> {
+    unstored()
+        .get(&account(conn))
+        .cloned()
+        .or_else(|| TokenStore::load_for(conn))
+        .filter(TokenStore::is_valid)
+}
+
+/// Keep a token for the next session: stored, else in memory.
+fn keep_token(conn: &Connection, ts: &TokenStore) {
+    let stored = conn.token_path.is_some() && ts.save_for(conn).is_ok();
+    let mut unstored = unstored();
+    if stored {
+        unstored.remove(&account(conn));
+    } else {
+        unstored.insert(account(conn), ts.clone());
+    }
 }
 
 impl TokenStore {
@@ -260,12 +295,27 @@ fn loxone_to_unix(valid_until: u64) -> u64 {
     }
 }
 
+/// Who asks for a token. The Miniserver lists tokens by client, so the same
+/// token file is always the same client; without one, each process is its own.
+fn client_uuid(conn: &Connection) -> String {
+    let Some(path) = &conn.token_path else {
+        return uuid::Uuid::new_v4().to_string();
+    };
+    let host = std::fs::read_to_string("/etc/hostname").unwrap_or_default();
+    let id = format!("{host}\n{}\n{}\n{}", path.display(), conn.host, conn.user);
+    let mut bytes = [0; 16];
+    bytes.copy_from_slice(&Sha256::digest(id.as_bytes())[..16]);
+    uuid::Builder::from_custom_bytes(bytes)
+        .into_uuid()
+        .to_string()
+}
+
 /// Request a new long-lived (permission 4, "app") token with the password.
 /// On success the WS session is authenticated as well.
 async fn request_token(ws: &mut WsStream, conn: &Connection) -> Result<TokenStore> {
     let salt = get_user_salt(ws, &conn.user).await?;
     let sig = credential_hash(&conn.user, &conn.pass, &salt);
-    let client_uuid = uuid::Uuid::new_v4().to_string();
+    let client_uuid = client_uuid(conn);
     ws.send(Message::text(format!(
         "jdev/sys/gettoken/{}/{}/{}/{}/{}",
         sig, conn.user, TOKEN_PERMISSION_APP, client_uuid, TOKEN_CLIENT_INFO
@@ -337,11 +387,11 @@ pub async fn authenticate_ws(ws: &mut WsStream, conn: &Connection) -> Result<()>
 
     use std::sync::atomic::Ordering;
     if !TOKEN_REUSE_REJECTED.load(Ordering::Relaxed)
-        && let Some(ts) = TokenStore::load_for(conn).filter(|t| t.is_valid())
+        && let Some(ts) = known_token(conn)
     {
         match auth_with_token(ws, conn, &ts).await {
             Ok(Some(refreshed)) => {
-                let _ = refreshed.save_for(conn);
+                keep_token(conn, &refreshed);
                 return Ok(());
             }
             Ok(None) => {
@@ -361,9 +411,8 @@ pub async fn authenticate_ws(ws: &mut WsStream, conn: &Connection) -> Result<()>
 
     let ts = request_token(ws, conn).await?;
     // With the new token stored, the next session can reuse a token again.
-    if ts.save_for(conn).is_ok() {
-        TOKEN_REUSE_REJECTED.store(false, Ordering::Relaxed);
-    }
+    keep_token(conn, &ts);
+    TOKEN_REUSE_REJECTED.store(false, Ordering::Relaxed);
     Ok(())
 }
 
@@ -461,6 +510,40 @@ async fn ws_read_value(ws: &mut WsStream, label: &str) -> Result<serde_json::Val
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_token_that_cannot_be_stored_is_reused() {
+        let dir = tempfile::tempdir().unwrap();
+        // a file where the directory should be
+        let file = dir.path().join("config");
+        std::fs::write(&file, "").unwrap();
+        let mut conn = Connection::new("http://read-only", "u", "p");
+        conn.token_path = Some(file.join("token.json"));
+        keep_token(&conn, &make_store(u64::MAX / 2));
+        assert_eq!(known_token(&conn).unwrap().token, "test_token");
+        let other = Connection::new("http://read-only", "other", "p");
+        assert!(known_token(&other).is_none());
+
+        // once it can be stored, the file counts
+        conn.token_path = Some(dir.path().join("token.json"));
+        keep_token(&conn, &make_store(u64::MAX / 2));
+        assert!(unstored().get(&account(&conn)).is_none());
+        assert!(known_token(&conn).is_some());
+
+        conn.token_path = None;
+        keep_token(&conn, &make_store(0));
+        assert!(known_token(&conn).is_none(), "expired");
+    }
+
+    #[test]
+    fn a_token_file_is_always_the_same_client() {
+        let mut conn = Connection::new("http://ms", "u", "p");
+        assert_ne!(client_uuid(&conn), client_uuid(&conn));
+        conn.token_path = Some("/home/u/.lox/token.json".into());
+        assert_eq!(client_uuid(&conn), client_uuid(&conn));
+        let other = Connection::new("http://ms", "other", "p");
+        assert_ne!(client_uuid(&conn), client_uuid(&other));
+    }
 
     fn make_store(valid_until: u64) -> TokenStore {
         TokenStore {
