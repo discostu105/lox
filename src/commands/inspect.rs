@@ -1653,6 +1653,38 @@ mod tests {
     use serde_json::json;
     use std::time::Duration;
 
+    #[test]
+    fn get_shows_a_blind_in_plain_terms() {
+        let ctrl = loxone_client::client::Control {
+            name: "Beschattung Nord".into(),
+            uuid: "u".into(),
+            typ: "Jalousie".into(),
+            room: Some("Küche".into()),
+            cat: None,
+            is_favorite: false,
+            is_secured: false,
+            format: None,
+            icon: None,
+            cat_icon: None,
+        };
+        let xml = r#"<LL control="x" value="0" Code="200" StatePos="0.012" StateUp="0" StateDown="1" StateShade="0"/>"#;
+        let j = super::get_json(&ctrl, xml);
+        assert_eq!(j["StatePos"], "0.012");
+        assert_eq!(j["position_percent"], 1);
+        assert_eq!(j["moving"], "down");
+        let t = super::get_text(&ctrl, xml);
+        assert!(t.contains("Blind        1 % closed, moving down"), "{t}");
+        let still =
+            r#"<LL control="x" value="0" Code="200" StatePos="1" StateUp="0" StateDown="0"/>"#;
+        assert!(super::get_text(&ctrl, still).contains("100 % closed, standing still"));
+        // a switch with the same attributes is not read as a blind
+        let switch = loxone_client::client::Control {
+            typ: "Switch".into(),
+            ..ctrl
+        };
+        assert!(super::get_json(&switch, xml).get("moving").is_none());
+    }
+
     fn custom(block_type: Option<&str>) -> crate::custom_changes::CustomChange {
         crate::custom_changes::CustomChange {
             uuid: "u1".into(),

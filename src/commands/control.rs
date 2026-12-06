@@ -3,11 +3,12 @@ use clap::Subcommand;
 use loxone_client::system::code_of;
 use reqwest::blocking::Client;
 use serde_json::Value;
+use std::io::Write;
 use std::thread;
 use std::time::Duration;
 
 use crate::actions::{self, Action, ThermoCmd};
-use crate::blind;
+use crate::blind::{self, BlindIo};
 use crate::commands::RunContext;
 use crate::config::Config;
 use crate::inventory::{fetch_mood_list_json, resolve_mood_list};
@@ -207,37 +208,64 @@ pub fn cmd_blind(
 ) -> Result<()> {
     let mut lox = Config::load()?.client()?;
     let act = actions::parse_blind(&action, pos)?;
-    if let Some(dir) = blind::travel_direction(&act) {
-        return blind_travel(ctx, &mut lox, &name_or_uuid, room.as_deref(), &act, dir);
+    blind_on(
+        ctx,
+        &mut lox,
+        &name_or_uuid,
+        room.as_deref(),
+        &act,
+        &mut std::io::stdout().lock(),
+    )
+}
+
+/// `lox blind` on a resolved client, writing what it prints to `out`.
+fn blind_on(
+    ctx: &RunContext,
+    lox: &mut LoxClient,
+    name_or_uuid: &str,
+    room: Option<&str>,
+    act: &Action,
+    out: &mut impl Write,
+) -> Result<()> {
+    if let Some(dir) = blind::travel_direction(act) {
+        return blind_travel(ctx, lox, name_or_uuid, room, act, dir, out);
     }
-    let (ctrl, resp) = run_action(ctx, &mut lox, &name_or_uuid, room.as_deref(), &act)?;
+    let (ctrl, resp) = run_action(ctx, lox, name_or_uuid, room, act)?;
     let Some(resp) = resp else { return Ok(()) };
     let cmd = act.main_command();
+    print_resp(&resp, false, true, &ctrl.name, &cmd)?;
+    let io = &mut blind::ClientIo {
+        lox,
+        uuid: &ctrl.uuid,
+    };
     if ctx.json {
-        print_resp(&resp, false, true, &ctrl.name, &cmd)?;
-        let io = &mut blind::ClientIo {
-            lox: &lox,
-            uuid: &ctrl.uuid,
-        };
         let state = blind::settled_state(io).ok().flatten();
-        println!(
+        writeln!(
+            out,
             "{}",
             serde_json::to_string_pretty(&blind_json(resp, state))?
-        );
+        )?;
         return Ok(());
     }
-    print_resp(&resp, false, ctx.quiet, &ctrl.name, &cmd)?;
+    if !ctx.quiet {
+        let val = resp
+            .pointer("/LL/value")
+            .and_then(json_val_str)
+            .unwrap_or_else(|| "?".to_string());
+        writeln!(out, "✓  {} → {} = {}", ctrl.name, cmd, val)?;
+    }
     if cmd.starts_with("manualLamella") {
-        thread::sleep(Duration::from_millis(800));
-        let xml = lox.get_all(&ctrl.uuid)?;
-        if let Some(p) = xml_attr(&xml, "StatePos").and_then(|v| v.parse::<f64>().ok()) {
-            println!("   Position: {:.0}%  {}", p * 100.0, bar(p, 1.0));
-        }
-        if let Some(s) = xml_attr(&xml, "StateShade").and_then(|v| v.parse::<f64>().ok()) {
-            println!("   Shade:    {:.0}%  {}", s * 100.0, bar(s, 1.0));
+        io.sleep(Duration::from_millis(800));
+        if let Some(s) = io.read()? {
+            if let Some(p) = s.pos {
+                writeln!(out, "   Position: {:.0}%  {}", p * 100.0, bar(p, 1.0))?;
+            }
+            if let Some(sh) = s.shade {
+                writeln!(out, "   Shade:    {:.0}%  {}", sh * 100.0, bar(sh, 1.0))?;
+            }
         }
     } else {
-        wait_for_position(&lox, &ctrl.uuid)?;
+        wait_for_position(io, out)?;
     }
     Ok(())
 }
@@ -251,6 +279,7 @@ fn blind_travel(
     room: Option<&str>,
     act: &Action,
     dir: blind::Direction,
+    out: &mut impl Write,
 ) -> Result<()> {
     let uuid = lox.resolve_with_room(name_or_uuid, room)?;
     let ctrl = lox.find_control(&uuid)?;
@@ -267,13 +296,11 @@ fn blind_travel(
         );
         return Ok(());
     }
-    let t = blind::full_travel(
-        &mut blind::ClientIo {
-            lox,
-            uuid: &ctrl.uuid,
-        },
-        dir,
-    )?;
+    let io = &mut blind::ClientIo {
+        lox,
+        uuid: &ctrl.uuid,
+    };
+    let t = blind::full_travel(io, dir)?;
     if let Some(code) = code_of(&t.last).filter(|code| *code != 200) {
         return Err(crate::usermgmt::LlCodeError {
             code: code.to_string(),
@@ -285,30 +312,31 @@ fn blind_travel(
         bail!("{}", t.failure(&ctrl.name, dir));
     }
     if ctx.json {
-        let mut out = blind_json(t.last.clone(), t.state);
-        out["commands"] = serde_json::json!(t.commands);
-        out["retried"] = Value::Bool(t.retried);
-        println!("{}", serde_json::to_string_pretty(&out)?);
+        let mut json = blind_json(t.last.clone(), t.state);
+        json["commands"] = serde_json::json!(t.commands);
+        json["retried"] = Value::Bool(t.retried);
+        writeln!(out, "{}", serde_json::to_string_pretty(&json)?)?;
         return Ok(());
     }
     if ctx.quiet {
         return Ok(());
     }
     if t.commands.is_empty() {
-        println!(
+        writeln!(
+            out,
             "✓  {} is already moving {}: nothing sent",
             ctrl.name,
             dir.as_str()
-        );
+        )?;
     } else {
         let again = if t.retried {
             "  (sent again: it did not move)"
         } else {
             ""
         };
-        println!("✓  {} → {}{}", ctrl.name, t.commands.join(", "), again);
+        writeln!(out, "✓  {} → {}{}", ctrl.name, t.commands.join(", "), again)?;
     }
-    wait_for_position(lox, &ctrl.uuid)
+    wait_for_position(io, out)
 }
 
 /// A blind command's JSON answer: the Miniserver's (`{"LL": …}`, if a
@@ -329,14 +357,14 @@ fn blind_json(resp: Value, state: Option<blind::BlindState>) -> Value {
 
 /// Print where a blind ends up: poll until its position holds still, for up
 /// to 30 s.
-fn wait_for_position(lox: &LoxClient, uuid: &str) -> Result<()> {
-    let deadline = std::time::Instant::now() + Duration::from_secs(30);
+fn wait_for_position(io: &mut impl blind::BlindIo, out: &mut impl Write) -> Result<()> {
+    let mut waited = Duration::ZERO;
     let mut prev_pos: Option<f64> = None;
     loop {
-        thread::sleep(Duration::from_millis(500));
-        let xml = lox.get_all(uuid)?;
-        let cur_pos = xml_attr(&xml, "StatePos").and_then(|v| v.parse::<f64>().ok());
-        let timed_out = std::time::Instant::now() >= deadline;
+        io.sleep(Duration::from_millis(500));
+        waited += Duration::from_millis(500);
+        let cur_pos = io.read()?.and_then(|s| s.pos);
+        let timed_out = waited >= Duration::from_secs(30);
         let stable = matches!((prev_pos, cur_pos), (Some(a), Some(b)) if (a - b).abs() < 0.005);
         if stable || timed_out {
             if let Some(p) = cur_pos {
@@ -345,7 +373,13 @@ fn wait_for_position(lox: &LoxClient, uuid: &str) -> Result<()> {
                 } else {
                     ""
                 };
-                println!("   Position: {:.0}%  {}{}", p * 100.0, bar(p, 1.0), suffix);
+                writeln!(
+                    out,
+                    "   Position: {:.0}%  {}{}",
+                    p * 100.0,
+                    bar(p, 1.0),
+                    suffix
+                )?;
             }
             return Ok(());
         }
@@ -1122,5 +1156,243 @@ mod tests {
             "the Miniserver answered Lamp → on with code 403"
         );
         assert_eq!(crate::categorize_error(&e), "forbidden");
+    }
+
+    // ── lox blind against a mock Miniserver ────────────────────────────────
+
+    mod blind_cli {
+        use super::super::*;
+        use httpmock::prelude::*;
+        use serde_json::json;
+
+        const BLIND: &str = "0f1e2d3c-0002-1111-ffff000000000002";
+        const CENTRAL: &str = "0f1e2d3c-0003-1111-ffff000000000003";
+
+        fn ctx(json: bool, quiet: bool, dry_run: bool) -> RunContext {
+            RunContext {
+                json,
+                quiet,
+                csv: false,
+                dry_run,
+                non_interactive: true,
+                no_header: false,
+                trace_id: None,
+            }
+        }
+
+        /// A Miniserver with one Jalousie whose `/all` answers `attrs`.
+        fn miniserver(attrs: &str) -> MockServer {
+            let ms = MockServer::start();
+            ms.mock(|when, then| {
+                when.method(GET).path("/data/LoxApp3.json");
+                then.status(200).json_body(json!({
+                    "rooms": { "r1": { "name": "Küche" } },
+                    "cats": {},
+                    "controls": {
+                        BLIND: { "name": "Beschattung Nord", "type": "Jalousie", "room": "r1" },
+                        CENTRAL: { "name": "Zentral", "type": "CentralJalousie", "room": "r1" },
+                    }
+                }));
+            });
+            let body = format!(
+                r#"<LL control="dev/sps/io/{}/all" value="0" Code="200" {}/>"#,
+                BLIND, attrs
+            );
+            ms.mock(|when, then| {
+                when.method(GET).path(format!("/dev/sps/io/{}/all", BLIND));
+                then.status(200).body(body);
+            });
+            ms
+        }
+
+        fn command<'a>(
+            ms: &'a MockServer,
+            uuid: &str,
+            cmd: &str,
+            code: &str,
+        ) -> httpmock::Mock<'a> {
+            let body = json!({ "LL": { "control": cmd, "value": "1", "Code": code } });
+            ms.mock(|when, then| {
+                when.method(GET)
+                    .path(format!("/jdev/sps/io/{}/{}", uuid, cmd));
+                then.status(200).json_body(body);
+            })
+        }
+
+        fn client(ms: &MockServer) -> LoxClient {
+            crate::config::Config {
+                host: ms.base_url(),
+                user: "test".into(),
+                pass: "test".into(),
+                verify_ssl: Some(false),
+                ..Default::default()
+            }
+            .client()
+            .unwrap()
+        }
+
+        /// Run `lox blind <name> <action> [pos]`; returns what it printed.
+        fn run(
+            ms: &MockServer,
+            ctx: &RunContext,
+            name: &str,
+            action: &str,
+            pos: Option<f64>,
+        ) -> Result<String> {
+            let act = actions::parse_blind(action, pos)?;
+            let mut out = Vec::new();
+            blind_on(ctx, &mut client(ms), name, None, &act, &mut out)?;
+            Ok(String::from_utf8(out).unwrap())
+        }
+
+        #[test]
+        fn down_at_the_bottom_prints_the_position() {
+            let ms = miniserver(r#"StatePos="1" StateUp="0" StateDown="0""#);
+            let down = command(&ms, BLIND, "FullDown", "200");
+            let out = run(&ms, &ctx(false, false, false), "Nord", "down", None).unwrap();
+            assert!(out.contains("✓  Beschattung Nord → FullDown\n"), "{out}");
+            assert!(out.contains("Position: 100%"), "{out}");
+            down.assert_calls(1);
+        }
+
+        #[test]
+        fn up_as_json_has_the_state_and_what_was_sent() {
+            let ms = miniserver(r#"StatePos="0" StateUp="0" StateDown="0" StateShade="0""#);
+            let up = command(&ms, BLIND, "FullUp", "200");
+            let out = run(&ms, &ctx(true, false, false), "Nord", "up", None).unwrap();
+            let v: Value = serde_json::from_str(&out).unwrap();
+            assert_eq!(v["commands"], json!(["FullUp"]));
+            assert_eq!(v["retried"], false);
+            assert_eq!(v["position_percent"], 0);
+            assert_eq!(v["moving"], Value::Null);
+            assert_eq!(v["LL"]["Code"], "200");
+            up.assert_calls(1);
+        }
+
+        #[test]
+        fn already_moving_sends_nothing() {
+            let ms = miniserver(r#"StatePos="0.4" StateUp="0" StateDown="1""#);
+            let down = command(&ms, BLIND, "FullDown", "200");
+            let out = run(&ms, &ctx(false, false, false), "Nord", "down", None).unwrap();
+            assert!(
+                out.contains("is already moving down: nothing sent"),
+                "{out}"
+            );
+            down.assert_calls(0);
+        }
+
+        #[test]
+        fn quiet_prints_nothing() {
+            let ms = miniserver(r#"StatePos="1" StateUp="0" StateDown="0""#);
+            command(&ms, BLIND, "FullDown", "200");
+            let out = run(&ms, &ctx(false, true, false), "Nord", "down", None).unwrap();
+            assert_eq!(out, "");
+        }
+
+        #[test]
+        fn a_blind_that_does_not_move_fails() {
+            let ms = miniserver(r#"StatePos="0.5" StateUp="0" StateDown="0""#);
+            let down = command(&ms, BLIND, "FullDown", "200");
+            let e = run(&ms, &ctx(false, false, false), "Nord", "down", None).unwrap_err();
+            assert!(e.to_string().contains("did not start moving down"), "{e}");
+            assert!(e.to_string().contains("50 %"), "{e}");
+            down.assert_calls(2);
+        }
+
+        #[test]
+        fn a_refused_travel_is_an_error_with_its_code() {
+            let ms = miniserver(r#"StatePos="0" StateUp="0" StateDown="0""#);
+            command(&ms, BLIND, "FullDown", "403");
+            let e = run(&ms, &ctx(false, false, false), "Nord", "down", None).unwrap_err();
+            assert_eq!(
+                e.to_string(),
+                "the Miniserver answered Beschattung Nord → FullDown with code 403"
+            );
+        }
+
+        #[test]
+        fn dry_run_sends_nothing() {
+            let ms = miniserver(r#"StatePos="0" StateUp="0" StateDown="0""#);
+            let down = command(&ms, BLIND, "FullDown", "200");
+            let stop = command(&ms, BLIND, "stop", "200");
+            run(&ms, &ctx(false, true, true), "Nord", "down", None).unwrap();
+            run(&ms, &ctx(false, true, true), "Nord", "stop", None).unwrap();
+            down.assert_calls(0);
+            stop.assert_calls(0);
+        }
+
+        #[test]
+        fn stop_as_json_has_the_state() {
+            let ms = miniserver(r#"StatePos="0.355" StateUp="0" StateDown="0""#);
+            let stop = command(&ms, BLIND, "stop", "200");
+            let out = run(&ms, &ctx(true, false, false), "Nord", "stop", None).unwrap();
+            let v: Value = serde_json::from_str(&out).unwrap();
+            assert_eq!(v["position_percent"], 36);
+            assert_eq!(v["moving"], Value::Null);
+            assert_eq!(v["LL"]["control"], "stop");
+            stop.assert_calls(1);
+        }
+
+        #[test]
+        fn position_prints_where_it_stops() {
+            let ms = miniserver(r#"StatePos="0.3" StateUp="0" StateDown="0""#);
+            let pos = command(&ms, BLIND, "manualPosition/30.0000", "200");
+            let out = run(&ms, &ctx(false, false, false), "Nord", "pos", Some(30.0)).unwrap();
+            assert!(out.contains("→ manualPosition/30.0000 = 1"), "{out}");
+            assert!(out.contains("Position: 30%"), "{out}");
+            pos.assert_calls(1);
+        }
+
+        #[test]
+        fn slats_print_position_and_shade() {
+            let ms = miniserver(r#"StatePos="0.3" StateUp="0" StateDown="0" StateShade="0.4""#);
+            command(&ms, BLIND, "manualLamella/40.0000", "200");
+            let out = run(&ms, &ctx(false, false, false), "Nord", "shade", Some(40.0)).unwrap();
+            assert!(out.contains("Position: 30%"), "{out}");
+            assert!(out.contains("Shade:    40%"), "{out}");
+        }
+
+        #[test]
+        fn a_refused_stop_is_an_error() {
+            let ms = miniserver(r#"StatePos="0" StateUp="0" StateDown="0""#);
+            command(&ms, BLIND, "stop", "403");
+            let e = run(&ms, &ctx(false, false, false), "Nord", "stop", None).unwrap_err();
+            assert!(e.to_string().contains("code 403"), "{e}");
+        }
+
+        #[test]
+        fn a_central_blind_just_gets_the_command() {
+            let ms = miniserver("");
+            let up = command(&ms, CENTRAL, "FullUp", "200");
+            let out = run(&ms, &ctx(true, false, false), "Zentral", "up", None).unwrap();
+            let v: Value = serde_json::from_str(&out).unwrap();
+            assert_eq!(v["commands"], json!(["FullUp"]));
+            assert!(v.get("moving").is_none(), "no state: {v}");
+            up.assert_calls(1);
+        }
+
+        #[test]
+        fn wait_reports_a_blind_still_moving_after_30_s() {
+            struct Moving(f64);
+            impl BlindIo for Moving {
+                fn read(&mut self) -> Result<Option<blind::BlindState>> {
+                    self.0 += 0.01;
+                    Ok(Some(blind::BlindState {
+                        pos: Some(self.0),
+                        down: true,
+                        ..Default::default()
+                    }))
+                }
+                fn send(&mut self, _: &str) -> Result<Value> {
+                    unreachable!()
+                }
+                fn sleep(&mut self, _: Duration) {}
+            }
+            let mut out = Vec::new();
+            wait_for_position(&mut Moving(0.0), &mut out).unwrap();
+            let out = String::from_utf8(out).unwrap();
+            assert!(out.contains("Position: 60%"), "{out}");
+            assert!(out.contains("(moving…)"), "{out}");
+        }
     }
 }
