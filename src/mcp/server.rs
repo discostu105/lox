@@ -55,12 +55,21 @@ Address controls by name: a case-insensitive substring match. If a name is ambig
 pass `room` or write it as 'Name [Room]'. UUIDs work too.
 Read live values with get_control or list_sensors; get_energy_flow for PV, grid, battery and consumption. To explain why something happened \
 (what drives a light, which sensors feed a block), use get_wiring. \
+";
+
+const INSTRUCTIONS_ACCESS: &str = "\
 For door access at NFC Code Touches: access_check says why a user may or may not open, \
-access_log shows who opened when. \
+access_log shows who opened when. ";
+
+const INSTRUCTIONS_NFC: &str = "\
 To give someone an NFC tag: learn_nfc_tag reads its ID at a Code Touch (tell the user \
 first to have the tag or their unlocked phone ready), then assign_nfc_tag pairs it with \
-the user. \
-Every action tool accepts dry_run=true to preview the exact commands without sending them.
+the user. ";
+
+const INSTRUCTIONS_ACTIONS: &str = "\
+Every action tool accepts dry_run=true to preview the exact commands without sending them.";
+
+const INSTRUCTIONS_RISKY: &str = "
 Doors, gates, the alarm, changes to users (NFC tags, access codes) and controls the \
 user listed for confirmation are high-risk: the user is asked to confirm each one. \
 If the user declines, do not retry.";
@@ -72,6 +81,7 @@ const ICON_SVG: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 
 struct State {
     /// Fixed config (tests); `None` means `Config::load()` on demand.
     cfg: Option<Config>,
+    profile: Option<Arc<super::Profile>>,
     lox: Option<(ops::Lox, Instant)>,
 }
 
@@ -87,7 +97,7 @@ impl State {
                 Some(c) => c.clone(),
                 None => Config::load()?,
             };
-            self.lox = Some((ops::Lox::new(cfg)?, Instant::now()));
+            self.lox = Some((ops::Lox::new(cfg, self.profile.clone())?, Instant::now()));
         }
         Ok(&mut self.lox.as_mut().expect("client just created").0)
     }
@@ -686,9 +696,24 @@ impl LoxMcp {
         } else if !opts.allow_raw {
             tool_router.remove_route("send_command");
         }
+        if let Some(profile) = &opts.profile {
+            let denied: Vec<String> = tool_router
+                .list_all()
+                .into_iter()
+                .map(|t| t.name.to_string())
+                .filter(|t| !profile.allows_tool(t))
+                .collect();
+            for t in denied {
+                tool_router.remove_route(&t);
+            }
+        }
         Self {
+            state: Arc::new(Mutex::new(State {
+                cfg,
+                profile: opts.profile.clone(),
+                lox: None,
+            })),
             opts,
-            state: Arc::new(Mutex::new(State { cfg, lox: None })),
             pending: Arc::new(Mutex::new(HashMap::new())),
             learn_io: websocket_learn(),
             runner: config_tools::Runner::current(),
@@ -699,6 +724,32 @@ impl LoxMcp {
     /// The tool definitions this server exposes, in `tools/list` order.
     pub fn tools(&self) -> Vec<rmcp::model::Tool> {
         self.tool_router.list_all()
+    }
+
+    fn has_tool(&self, name: &str) -> bool {
+        self.tool_router.has_route(name)
+    }
+
+    /// The server instructions, without the parts about tools this server
+    /// does not expose.
+    fn instructions(&self) -> String {
+        let mut text = INSTRUCTIONS.to_string();
+        if self.has_tool("access_check") {
+            text.push_str(INSTRUCTIONS_ACCESS);
+        }
+        if self.has_tool("learn_nfc_tag") {
+            text.push_str(INSTRUCTIONS_NFC);
+        }
+        text.push_str(INSTRUCTIONS_ACTIONS);
+        text.push_str(INSTRUCTIONS_RISKY);
+        if let Some(p) = &self.opts.profile {
+            text.push_str(&format!(
+                "\nThis server runs with the MCP profile '{}': some tools and controls are not \
+                 available. If the user asks for one, say so. Do not try other tools to get around it.",
+                p.name
+            ));
+        }
+        text
     }
 
     /// Run blocking Miniserver work on tokio's blocking pool.
@@ -1033,7 +1084,7 @@ impl LoxMcp {
         annotations(read_only_hint = true, open_world_hint = false)
     )]
     async fn list_rooms(&self) -> ToolResponse {
-        respond(self.blocking(|lox| ops::list_rooms(lox)).await)
+        respond(self.blocking(ops::list_rooms).await)
     }
 
     #[tool(
@@ -1043,8 +1094,8 @@ impl LoxMcp {
         annotations(read_only_hint = true, open_world_hint = false)
     )]
     async fn list_controls(&self, Parameters(f): Parameters<ControlsFilter>) -> ToolResponse {
-        respond(
-            self.blocking(move |lox| {
+        let mut list = match self
+            .blocking(move |lox| {
                 ops::list_controls(
                     lox,
                     &ControlFilter {
@@ -1056,8 +1107,20 @@ impl LoxMcp {
                     },
                 )
             })
-            .await,
-        )
+            .await
+        {
+            Ok(l) => l,
+            Err(e) => return fail(e),
+        };
+        // under a profile, name only the tools this server offers
+        if self.opts.profile.is_some() {
+            for c in &mut list.controls {
+                if c.tool.as_deref().is_some_and(|t| !self.has_tool(t)) {
+                    c.tool = None;
+                }
+            }
+        }
+        respond(Ok(list))
     }
 
     #[tool(
@@ -1155,7 +1218,7 @@ impl LoxMcp {
         annotations(read_only_hint = true, open_world_hint = false)
     )]
     async fn list_scenes(&self) -> ToolResponse {
-        respond(self.blocking(|lox| ops::list_scenes(&lox.cfg)).await)
+        respond(self.blocking(ops::list_scenes).await)
     }
 
     #[tool(
@@ -1443,6 +1506,8 @@ impl LoxMcp {
     async fn access_log(&self, Parameters(q): Parameters<AccessLogQuery>) -> ToolResponse {
         respond(
             self.blocking(move |lox| {
+                let (uuid, _) = crate::usermgmt::find_code_touch(lox, &q.code_touch, &[])?;
+                lox.check_uuid(&uuid)?;
                 crate::usermgmt::read_access_log(lox, &q.code_touch, q.limit.unwrap_or(50))
             })
             .await,
@@ -1651,10 +1716,7 @@ impl LoxMcp {
     ) -> ToolResponse {
         let dry_run = p.dry_run || self.opts.dry_run;
         let id = p.scene.clone();
-        let scene = match self
-            .blocking(move |lox| ops::load_scene(&lox.cfg, &id))
-            .await
-        {
+        let scene = match self.blocking(move |lox| ops::load_scene(lox, &id)).await {
             Ok(s) => s,
             Err(e) => return fail(e),
         };
@@ -1753,7 +1815,11 @@ impl LoxMcp {
         let timeout = Duration::from_secs(secs);
         let query = p.code_touch.clone();
         let (mut target, cfg) = match self
-            .blocking(move |lox| Ok((nfc_learn::target(lox, &query)?, lox.cfg.clone())))
+            .blocking(move |lox| {
+                let target = nfc_learn::target(lox, &query)?;
+                lox.check_uuid(&target.uuid)?;
+                Ok((target, lox.cfg.clone()))
+            })
             .await
         {
             Ok(t) => t,
@@ -1920,7 +1986,7 @@ impl ServerHandler for LoxMcp {
                     ])
                     .with_website_url("https://github.com/discostu105/lox"),
             )
-            .with_instructions(INSTRUCTIONS)
+            .with_instructions(self.instructions())
     }
 
     async fn call_tool(

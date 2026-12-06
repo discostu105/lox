@@ -7,6 +7,7 @@
 
 mod config_tools;
 mod ops;
+pub mod profile;
 mod server;
 
 use anyhow::Result;
@@ -16,10 +17,11 @@ use serde_json::{Value, json};
 
 use crate::run_context::RunContext;
 
+pub use profile::Profile;
 pub use server::LoxMcp;
 
 /// Server policy, fixed at startup. The model cannot change it.
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Debug, Clone, Default)]
 pub struct ServerOptions {
     /// Only read tools are listed and callable.
     pub read_only: bool,
@@ -30,12 +32,14 @@ pub struct ServerOptions {
     pub allow_raw: bool,
     /// Force every action to be a dry run (global `--dry-run`).
     pub dry_run: bool,
+    /// Tools and controls the server may not use (`--profile`).
+    pub profile: Option<std::sync::Arc<Profile>>,
 }
 
 /// Run the server on stdio until the client disconnects.
 pub fn serve_stdio(opts: ServerOptions) -> Result<()> {
     eprintln!(
-        "lox mcp {}: serving on stdio (mode: {}{}{})",
+        "lox mcp {}: serving on stdio (mode: {}{}{}{})",
         env!("CARGO_PKG_VERSION"),
         if opts.read_only {
             "read-only"
@@ -46,6 +50,10 @@ pub fn serve_stdio(opts: ServerOptions) -> Result<()> {
         },
         if opts.allow_raw { ", allow-raw" } else { "" },
         if opts.dry_run { ", dry-run" } else { "" },
+        opts.profile
+            .as_ref()
+            .map(|p| format!(", profile: {}", p.name))
+            .unwrap_or_default(),
     );
     let rt = tokio::runtime::Runtime::new()?;
     rt.block_on(async {
@@ -83,11 +91,15 @@ fn launch_args(opts: &ServerOptions) -> (String, Vec<String>) {
     if opts.allow_raw {
         args.push("--allow-raw".to_string());
     }
+    if let Some(p) = &opts.profile {
+        args.push("--profile".to_string());
+        args.push(p.name.clone());
+    }
     (exe, args)
 }
 
 /// Safety policy of the MCP server, fixed at startup.
-#[derive(Args, Clone, Copy)]
+#[derive(Args, Clone)]
 pub(crate) struct McpPolicy {
     /// Expose read tools only (no actions)
     #[arg(long, conflicts_with_all = ["allow_risky", "allow_raw"])]
@@ -98,17 +110,48 @@ pub(crate) struct McpPolicy {
     /// Expose the send_command tool for raw Loxone commands
     #[arg(long)]
     allow_raw: bool,
+    /// Hide the tools and controls this profile denies (built in: no-access-control; default: the config's mcp_profile)
+    #[arg(long, env = "LOX_MCP_PROFILE", value_name = "NAME")]
+    profile: Option<String>,
 }
 
 impl McpPolicy {
-    pub(crate) fn options(&self, dry_run: bool) -> ServerOptions {
-        ServerOptions {
+    pub(crate) fn options(&self, dry_run: bool) -> Result<ServerOptions> {
+        Ok(ServerOptions {
             read_only: self.read_only,
             allow_risky: self.allow_risky,
             allow_raw: self.allow_raw,
             dry_run,
-        }
+            profile: load_profile(self.profile.as_deref())?.map(std::sync::Arc::new),
+        })
     }
+}
+
+/// The profile named by `--profile`/`LOX_MCP_PROFILE`, else the config's
+/// `mcp_profile`. Without a name and without a readable config, none: the
+/// server then starts as before and reports a missing config per tool call.
+fn load_profile(name: Option<&str>) -> Result<Option<Profile>> {
+    let name = name.map(str::trim).filter(|n| !n.is_empty());
+    let cfg = crate::config::Config::load();
+    let (name, defined) = match (name, cfg) {
+        (Some(n), Ok(cfg)) => (n.to_string(), cfg.mcp_profiles),
+        // a built-in profile needs no config
+        (Some(n), Err(_)) if profile::builtin_names().contains(&n) => {
+            (n.to_string(), Default::default())
+        }
+        (Some(n), Err(e)) => {
+            return Err(e.context(format!(
+                "Cannot read MCP profile '{}' from the lox config",
+                n
+            )));
+        }
+        (None, Ok(cfg)) => match cfg.mcp_profile {
+            Some(n) if !n.trim().is_empty() => (n.trim().to_string(), cfg.mcp_profiles),
+            _ => return Ok(None),
+        },
+        (None, Err(_)) => return Ok(None),
+    };
+    Profile::resolve(&name, &defined).map(Some)
 }
 
 #[derive(Subcommand)]
@@ -133,9 +176,9 @@ pub(crate) enum McpCmd {
 
 pub fn cmd_mcp(ctx: &RunContext, action: McpCmd) -> Result<()> {
     match action {
-        McpCmd::Serve { policy } => serve_stdio(policy.options(ctx.dry_run)),
+        McpCmd::Serve { policy } => serve_stdio(policy.options(ctx.dry_run)?),
         McpCmd::Config { policy } => {
-            let (exe, args) = launch_args(&policy.options(false));
+            let (exe, args) = launch_args(&policy.options(false)?);
             let snippet = json!({
                 "mcpServers": { "loxone": { "command": exe, "args": args } }
             });
@@ -161,7 +204,7 @@ pub fn cmd_mcp(ctx: &RunContext, action: McpCmd) -> Result<()> {
             Ok(())
         }
         McpCmd::Tools { policy } => {
-            let mut defs: Vec<Value> = LoxMcp::new(policy.options(false))
+            let mut defs: Vec<Value> = LoxMcp::new(policy.options(false)?)
                 .tools()
                 .into_iter()
                 .map(|t| serde_json::to_value(t).unwrap_or_default())

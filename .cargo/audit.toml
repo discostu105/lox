@@ -11,7 +11,15 @@ ignore = [
     "RUSTSEC-2026-0368",
     "RUSTSEC-2026-0369",
     "RUSTSEC-2026-0429",
+    # zip 2, `ZipStreamReader` names and AES entries without an authentication
+    # check. lox reads archives only through `ZipArchive` and never opens
+    # encrypted entries (no password is ever passed).
+    "RUSTSEC-2026-0548",
+    "RUSTSEC-2026-0545",
     # unsafe-libyaml (under serde_yaml) is unmaintained. No vulnerability is
     # known; lox reads only its own config and scene files with it.
     "RUSTSEC-2024-0449",
+    # chrono is unmaintained, no vulnerability is known. rmcp, schemars and
+    # suppaftp depend on it too, so it can't be dropped from lox alone.
+    "RUSTSEC-2026-0543",
 ]

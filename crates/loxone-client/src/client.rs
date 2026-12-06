@@ -461,6 +461,19 @@ impl LoxClient {
         )
     }
 
+    /// Remove controls from the in-memory structure, so that listing and name
+    /// resolution no longer see them. The structure cache file is unchanged,
+    /// and [`Self::refresh_structure`] brings them back.
+    pub fn remove_controls(&mut self, uuids: &std::collections::HashSet<String>) -> Result<()> {
+        self.get_structure()?;
+        if let Some(Value::Object(controls)) =
+            self.structure.as_mut().and_then(|s| s.get_mut("controls"))
+        {
+            controls.retain(|uuid, _| !uuids.contains(uuid));
+        }
+        Ok(())
+    }
+
     /// Drop the cached structure file and fetch it again.
     pub fn refresh_structure(&mut self) -> Result<&Value> {
         if let Some(cache) = &self.conn.structure_cache {
@@ -950,6 +963,38 @@ mod tests {
         let lights = client.list_controls(Some("light"), None).unwrap();
         assert_eq!(lights.len(), 1);
         assert_eq!(lights[0].name, "Light");
+    }
+
+    #[test]
+    fn remove_controls_hides_them_from_listing_and_resolution() {
+        let server = MockServer::start();
+        let _m = server.mock(|when, then| {
+            when.method(GET).path("/data/LoxApp3.json");
+            then.status(200).json_body(serde_json::json!({
+                "rooms": {},
+                "controls": {
+                    "0f1e2d3c-0001-1111-ffff000000000001": { "name": "Light", "type": "Switch" },
+                    "0f1e2d3c-0002-1111-ffff000000000002": { "name": "Front door", "type": "DoorLock" }
+                }
+            }));
+        });
+        let mut client = LoxClient::new(mock_config(&server)).unwrap();
+        let gone: std::collections::HashSet<String> =
+            ["0f1e2d3c-0002-1111-ffff000000000002".to_string()].into();
+        client.remove_controls(&gone).unwrap();
+        let names: Vec<String> = client
+            .list_controls(None, None)
+            .unwrap()
+            .into_iter()
+            .map(|c| c.name)
+            .collect();
+        assert_eq!(names, ["Light"]);
+        assert!(client.resolve("door").is_err());
+        assert!(
+            client
+                .find_control("0f1e2d3c-0002-1111-ffff000000000002")
+                .is_err()
+        );
     }
 
     // ── send_cmd ──────────────────────────────────────────────────────────────
