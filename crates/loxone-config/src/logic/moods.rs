@@ -3,7 +3,7 @@
 //! A `<controller>.moods = <set>` claim makes the controller's mood list
 //! exactly the set's moods, in order, plus the built-in off mood
 //! (`SID="778"`), which every controller keeps and source never lists.
-//! A mood keeps its identity by name: one the controller already has
+//! A mood keeps its identity by name (or by the one `was` gives): one the controller already has
 //! keeps its `UUID=`, `SID=`, `CID=` and flags (`Move=` — the motion
 //! mood; `ReadOnly=`), only its circuit values are written. A new one is
 //! minted the way Loxone Config numbers them — the lowest free `SID` from
@@ -406,11 +406,17 @@ fn seed(el: &mut Element, mint: &mut impl FnMut(&str) -> String) {
     }
 }
 
+/// A mood of a set, for one controller.
+struct Wanted<'a> {
+    name: &'a str,
+    /// The controller's mood it renames: one the controller has, while it
+    /// has none of the new name yet.
+    renames: Option<&'a str>,
+    qs: Vec<u32>,
+}
+
 /// The set's moods as circuit values for this controller.
-fn values<'a>(
-    set: &'a MoodsDecl,
-    have: &Moods,
-) -> std::result::Result<Vec<(&'a str, Vec<u32>)>, String> {
+fn values<'a>(set: &'a MoodsDecl, have: &Moods) -> std::result::Result<Vec<Wanted<'a>>, String> {
     let prefixes = have.prefixes()?;
     let off = have.moods.iter().find(|m| m.is_off());
     set.moods()
@@ -421,7 +427,12 @@ fn values<'a>(
                     off.name
                 ));
             }
-            Ok((m.name.as_str(), circuit_values(m, &prefixes)?))
+            let has = |name: &str| have.moods.iter().any(|h| !h.is_off() && h.name == name);
+            Ok(Wanted {
+                name: &m.name,
+                renames: m.was.as_deref().filter(|was| has(was) && !has(&m.name)),
+                qs: circuit_values(m, &prefixes)?,
+            })
         })
         .collect()
 }
@@ -468,7 +479,7 @@ fn circuit_values(m: &MoodLine, prefixes: &[u32]) -> std::result::Result<Vec<u32
 fn rewrite(
     el: &mut Element,
     have: &Moods,
-    want: &[(&str, Vec<u32>)],
+    want: &[Wanted],
     mint: &mut impl FnMut(&str) -> String,
 ) -> std::result::Result<(), String> {
     let current: Vec<(&str, &[u32])> = have
@@ -477,7 +488,7 @@ fn rewrite(
         .filter(|m| !m.is_off())
         .map(|m| (m.name.as_str(), m.qs.as_slice()))
         .collect();
-    let wanted: Vec<(&str, &[u32])> = want.iter().map(|(n, q)| (*n, q.as_slice())).collect();
+    let wanted: Vec<(&str, &[u32])> = want.iter().map(|w| (w.name, w.qs.as_slice())).collect();
     if current == wanted {
         return Ok(());
     }
@@ -500,7 +511,11 @@ fn rewrite(
         .cloned()
         .collect();
     let is_off = |e: &Element| e.attr("SID") == Some(OFF_SID);
-    let names: BTreeSet<&str> = want.iter().map(|(n, _)| *n).collect();
+    let names: BTreeSet<&str> = want
+        .iter()
+        .flat_map(|w| [Some(w.name), w.renames])
+        .flatten()
+        .collect();
     let survives = |e: &Element| is_off(e) || names.contains(name_of(e).as_str());
 
     // A mood the controller depends on cannot go.
@@ -536,9 +551,16 @@ fn rewrite(
 
     let outputs = have.outputs.to_string();
     let mut moods: Vec<Element> = Vec::new();
-    for (name, qs) in want {
-        let mut m = match old.iter().find(|e| !is_off(e) && name_of(e) == *name) {
-            Some(e) => e.clone(),
+    for Wanted { name, renames, qs } in want {
+        let own = renames.unwrap_or(name);
+        let mut m = match old.iter().find(|e| !is_off(e) && name_of(e) == own) {
+            Some(e) => {
+                let mut m = e.clone();
+                if renames.is_some() {
+                    m.set_attr("Name", name);
+                }
+                m
+            }
             None => {
                 let sid = (1..).find(|s| !sids.contains(s)).expect("unbounded");
                 sids.insert(sid);
@@ -627,6 +649,7 @@ pub(super) fn lift(el: &Element) -> Option<std::result::Result<Vec<MoodLine>, St
                     .collect::<std::result::Result<_, String>>()?;
                 Ok(MoodLine {
                     name: m.name.clone(),
+                    was: None,
                     settings,
                     comment: None,
                 })

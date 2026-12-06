@@ -1,0 +1,1 @@
+- **Lox Logic `moods`**: `"New" was "Old": …` renames a mood. It keeps its number, so switches still find it

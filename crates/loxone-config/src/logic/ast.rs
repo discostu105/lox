@@ -2066,6 +2066,8 @@ pub enum MoodsItem {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MoodLine {
     pub name: String,
+    /// `"Kochen" was "Küche"`: the mood's name before a rename.
+    pub was: Option<String>,
     pub settings: Vec<MoodSetting>,
     /// Trailing `#` comment, verbatim.
     pub comment: Option<String>,
@@ -2090,7 +2092,11 @@ impl fmt::Display for MoodSetting {
 
 impl fmt::Display for MoodLine {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}:", quote(&self.name))?;
+        f.write_str(&quote(&self.name))?;
+        if let Some(was) = &self.was {
+            write!(f, " was {}", quote(was))?;
+        }
+        f.write_str(":")?;
         for (i, s) in self.settings.iter().enumerate() {
             write!(f, "{}{s}", if i == 0 { " " } else { ", " })?;
         }

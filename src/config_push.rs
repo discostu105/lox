@@ -243,7 +243,7 @@ pub(crate) struct PushReport {
     pub verified: Option<PathBuf>,
     /// Users changed live that the program file does not hold: loading the
     /// upload deletes these changes
-    pub user_changes_pending: Vec<crate::commands::push_users::PendingUserChange>,
+    pub user_changes_pending: Vec<crate::push_users::PendingUserChange>,
     /// The Automatic Designer's change time against the recorded one
     #[serde(skip_serializing_if = "Option::is_none")]
     pub app_changes: Option<AppChanges>,
@@ -266,12 +266,21 @@ pub(crate) struct AppChanges {
     pub moved: bool,
 }
 
+/// Push, with its progress on stderr unless `quiet`.
 pub(crate) fn push(ms: &dyn Miniserver, opts: &PushOptions, quiet: bool) -> Result<PushReport> {
-    let say = |msg: &str| {
+    push_saying(ms, opts, &|msg| {
         if !quiet {
             eprintln!("{msg}");
         }
-    };
+    })
+}
+
+/// Push, with its progress told to `say`.
+pub(crate) fn push_saying(
+    ms: &dyn Miniserver,
+    opts: &PushOptions,
+    say: &dyn Fn(&str),
+) -> Result<PushReport> {
     let project_file = Project::find(&opts.project).ok_or_else(|| {
         anyhow!(
             "No lox.toml in {}. `lox config push` deploys a Lox Logic project: see `lox logic help`.",
@@ -297,7 +306,7 @@ pub(crate) fn push(ms: &dyn Miniserver, opts: &PushOptions, quiet: bool) -> Resu
     fs::write(file("pre-push.zip"), &live_zip)?;
     fs::write(&live_path, &live_xml)?;
 
-    let app_changes = check_app_changes(ms, opts, &project, &say)?;
+    let app_changes = check_app_changes(ms, opts, &project, say)?;
 
     // 2. Drift: nobody else may have changed the logic since the base.
     let mut kept_as_live = Vec::new();
@@ -337,10 +346,10 @@ pub(crate) fn push(ms: &dyn Miniserver, opts: &PushOptions, quiet: bool) -> Resu
                 // Users and access rights belong to Loxone Config and the app:
                 // whatever changed there since the base is kept, and named.
                 kept_as_live = drift.access.iter().map(|c| c.to_string()).collect();
-                if !quiet && !kept_as_live.is_empty() {
-                    eprintln!("Kept as live (users and access, base → live):");
+                if !kept_as_live.is_empty() {
+                    say("Kept as live (users and access, base → live):");
                     for line in &kept_as_live {
-                        eprintln!("  {line}");
+                        say(&format!("  {line}"));
                     }
                 }
             }
@@ -367,7 +376,7 @@ pub(crate) fn push(ms: &dyn Miniserver, opts: &PushOptions, quiet: bool) -> Resu
     }
     let mut compiled = compiled_doc.to_bytes();
     lock.save(&scratch_lock)?;
-    let (pending, kept_custom) = check_custom_changes(ms, opts, &live_xml, &mut compiled, &say)?;
+    let (pending, kept_custom) = check_custom_changes(ms, opts, &live_xml, &mut compiled, say)?;
     let compiled_path = file("push.Loxone");
     fs::write(&compiled_path, &compiled)?;
 
@@ -400,11 +409,9 @@ pub(crate) fn push(ms: &dyn Miniserver, opts: &PushOptions, quiet: bool) -> Resu
         return Ok(report);
     }
     report.changes = change_lines(&live_xml, &compiled)?;
-    if !quiet {
-        eprintln!("Changes (live → compiled):");
-        for line in &report.changes {
-            eprintln!("  {line}");
-        }
+    say("Changes (live → compiled):");
+    for line in &report.changes {
+        say(&format!("  {line}"));
     }
     report.compiled = Some(compiled_path.clone());
     let (live_doc, compiled_doc) = (parse(&live_xml)?, parse(&compiled)?);
@@ -477,7 +484,7 @@ pub(crate) fn push(ms: &dyn Miniserver, opts: &PushOptions, quiet: bool) -> Resu
     let staged_path = file("push.zip");
     fs::write(&staged_path, &staged)?;
     report.staged = Some(staged_path.clone());
-    report.user_changes_pending = user_changes(ms, &live_xml, opts, &say)?;
+    report.user_changes_pending = user_changes(ms, &live_xml, opts, say)?;
     if !opts.force {
         report.outcome = "staged";
         say(&format!(
@@ -536,7 +543,7 @@ pub(crate) fn push(ms: &dyn Miniserver, opts: &PushOptions, quiet: bool) -> Resu
             None => c.live.clone(),
         };
         report.app_catalogue_rebuilt =
-            check_served_catalogue(ms, &uploaded, c.content.is_some(), &say);
+            check_served_catalogue(ms, &uploaded, c.content.is_some(), say);
     }
 
     // 8. The verified state is the project's new base, with the lock of a
@@ -1314,6 +1321,25 @@ fn compile_project(
 ) -> Result<LoxoneDoc> {
     let module = loxone_config::cli::read_module(&project.module.display().to_string())
         .map_err(|e| anyhow!("{e}"))?;
+    compile_module(
+        project,
+        &module,
+        &parse(base)?,
+        lock,
+        opts.allow_removals,
+        opts.accept_version.clone(),
+    )
+}
+
+/// A module of the project compiled the way a push does it.
+pub(crate) fn compile_module(
+    project: &Project,
+    module: &loxone_config::logic::Module,
+    base: &LoxoneDoc,
+    lock: &mut Lockfile,
+    allow_removals: bool,
+    accept_version: Option<String>,
+) -> Result<LoxoneDoc> {
     let serial = project
         .serial
         .clone()
@@ -1321,15 +1347,15 @@ fn compile_project(
         .context("No serial in lox.toml and none recorded in the lockfile")?;
     let options = CompileOptions {
         machine: loxone_config::uuid::parse_serial(&serial)?,
-        accept_version: opts.accept_version.clone(),
+        accept_version,
         mint_time_unix: chrono::Utc::now().timestamp(),
         page_title: project.page.clone(),
-        allow_removals: opts.allow_removals,
+        allow_removals,
         // Re-laying out a page is a deliberate `lox logic compile --relayout`;
         // a push deploys the placement the project already has.
         relayout: Vec::new(),
     };
-    compile(&parse(base)?, &module, lock, &options).context("Compiling the module failed")
+    compile(base, module, lock, &options).context("Compiling the module failed")
 }
 
 /// What the staged ZIP carries as `permissions.bin`.
@@ -1417,8 +1443,8 @@ fn user_changes(
     live_xml: &[u8],
     opts: &PushOptions,
     say: &dyn Fn(&str),
-) -> Result<Vec<crate::commands::push_users::PendingUserChange>> {
-    use crate::commands::push_users::{UNREADABLE, UserChangesPending, pending_in};
+) -> Result<Vec<crate::push_users::PendingUserChange>> {
+    use crate::push_users::{UNREADABLE, UserChangesPending, pending_in};
     let refuse = opts.force && !opts.discard_custom_changes;
     let pending = match ms.live_users() {
         Ok(users) => pending_in(live_xml, &users)?,
@@ -1537,7 +1563,7 @@ fn set_base(src: &str, base: &str) -> Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::commands::push_users::{self, UserChangesPending};
+    use crate::push_users::{self, UserChangesPending};
     use std::cell::RefCell;
 
     /// A Miniserver in memory: serves its current config ZIP; an upload

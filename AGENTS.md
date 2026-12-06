@@ -123,8 +123,8 @@ language: "lxir" became Lox Logic, `.lxir` became `.loxl`). It came from github.
 | `src/main.rs` | Top-level `Cli`/`Cmd` (help template, global flags), dispatch, the JSON error envelope (`categorize_error`). `lox logic` hands its arguments to `loxone_config::cli` |
 | `src/commands/*.rs` | One module per command group, each with its clap enum next to its handler: `control` (on/off, blind, light, input, music, …), `inspect` (ls, get, stream, if, autopilot, …), `energy`, `system` (status, update, files, otel, …), `access` (user, access), `config_cmd` (setup, alias, scene, cache, token, config), `ctx`, `completions`, `schema` |
 | `src/commands/config_insight.rs` | Read-only `lox config diff/show/wiring/find/lint/history` |
-| `src/commands/config_push.rs` | `lox config push`: drift check, compile against the live download, byte-exact staging, upload, restart, verify, move `base`, the app-changes guard; `lox config sync`. A `Miniserver` trait with a fake for tests |
-| `src/commands/push_users.rs` | The push's user guard: live users against the program file's users |
+| `src/config_push.rs` | `lox config push`: drift check, compile against the live download, byte-exact staging, upload, restart, verify, move `base`, the app-changes guard; `lox config sync`. A `Miniserver` trait with a fake for tests |
+| `src/push_users.rs` | The push's user guard: live users against the program file's users |
 | `src/config.rs` | `Config`, `GlobalConfig`: flat or multi-context config, context resolution, project-local `.lox/` |
 | `src/util.rs` | Shared helpers: `xml_attr`/`json_val_str`, `http_status`, RGB→HSV, path encoding, terminal formatting |
 | `src/actions.rs` | Writes: per-control-type commands and risk levels (CLI, TUI, MCP) |
@@ -156,7 +156,7 @@ server (`mcp/`)
 and the OTel exporter (`otel.rs`) never import one another's modules. They call the shared layers:
 
 - loxone-client for anything about the Miniserver's API (`system_status()`, `diagnostics()`).
-- `actions.rs` for writes.
+- `actions.rs` for writes, `config_push.rs` for uploading a project.
 - `inventory.rs`, `logic.rs` and `energy.rs` for lox's reads.
 
 Fetch, then format. A read that a second front-end could use returns data from a shared layer, and the front-end

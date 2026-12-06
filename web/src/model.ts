@@ -166,7 +166,7 @@ const WARMTH: [number, number[]][] = [
   [6500, [214, 230, 255]],
 ]
 
-function kelvin(k: number): string {
+export function kelvin(k: number): string {
   let i = WARMTH.findIndex(([w]) => k <= w)
   if (i < 0) i = WARMTH.length - 1
   if (i === 0) i = 1

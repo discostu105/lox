@@ -186,7 +186,7 @@ reboot and update ask you to type the context name. All keys and flags:
 lox web serve           # open http://127.0.0.1:8480
 ```
 
-Rooms, live values, what switched and why, and the source behind every control, on the phone too. It only reads.
+Rooms, live values, what switched and why, and the source behind every control, on the phone too. Change the moods of your lights there.
 Password and other devices: [web guide](docs/guides/web.md).
 
 ---

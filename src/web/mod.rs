@@ -2,11 +2,18 @@
 //!
 //! The pages are a React app (`web/`), built into `src/web/dist/` and compiled
 //! into the binary. They read JSON from `/api/` and follow `/api/events`
-//! (server-sent events). Nothing here changes the house.
+//! (server-sent events). Edits collect in a draft; saving it pushes the project
+//! to the Miniserver.
 
 mod hub;
 mod journal;
+mod moods;
+mod save;
 mod source;
+mod workspace;
+
+#[cfg(test)]
+mod tests;
 
 use std::collections::{HashMap, HashSet};
 use std::net::{IpAddr, SocketAddr};
@@ -24,13 +31,15 @@ use axum::response::{IntoResponse, Json, Response};
 use axum::routing::{get, post};
 use clap::Subcommand;
 use loxone_config::project::Project;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
 use crate::config::Config;
+use crate::config_push::Miniserver;
 use crate::run_context::RunContext;
 use hub::Hub;
+use workspace::{Draft, Workspace};
 
 #[derive(Subcommand)]
 pub enum WebCmd {
@@ -69,19 +78,34 @@ pub fn cmd_web(ctx: &RunContext, action: WebCmd) -> Result<()> {
         );
     }
     let project = match project {
-        Some(dir) => Some(Project::load(&dir)?),
-        None => Project::find(std::path::Path::new("."))
-            .map(|f| Project::load(&f))
-            .transpose()?,
+        Some(dir) => {
+            Some(Project::find(&dir).with_context(|| format!("No lox.toml in {}", dir.display()))?)
+        }
+        None => Project::find(std::path::Path::new(".")),
     };
+    let project = project
+        .map(|f| -> Result<PathBuf> {
+            let f = std::fs::canonicalize(f)?;
+            Project::load(&f)?;
+            Ok(f)
+        })
+        .transpose()?;
     let cfg = Config::load()?;
     let mut client = cfg.client()?;
     let structure = client.get_structure()?.clone();
-    let journal = journal::Journal::open(cfg.data_dir.join("web").join("activity.jsonl"));
+    let data = cfg.data_dir.join("web");
+    let journal = journal::Journal::open(data.join("activity.jsonl"));
+    let draft_file = data.join("draft.json");
+    let ms = cfg.clone();
     let app = Arc::new(App {
         hub: Arc::new(Hub::new(cfg, client, &structure, journal)),
         login: password.map(|p| Login::new(&p)),
         project,
+        miniserver: Box::new(move || Box::new(crate::config_push::LiveMiniserver::new(ms.clone()))),
+        draft: Mutex::new(Draft::load(&draft_file)?),
+        busy: Arc::default(),
+        draft_file,
+        saving: Mutex::default(),
     });
 
     let rt = tokio::runtime::Runtime::new()?;
@@ -124,7 +148,32 @@ struct App {
     hub: Arc<Hub>,
     /// `None`: no password, on this computer only
     login: Option<Login>,
-    project: Option<Project>,
+    /// lox.toml
+    project: Option<PathBuf>,
+    /// The Miniserver to save to
+    miniserver: Box<dyn Fn() -> Box<dyn Miniserver> + Send + Sync>,
+    draft: Mutex<Draft>,
+    /// Locked while the draft changes or is saved
+    busy: Arc<tokio::sync::Mutex<()>>,
+    draft_file: PathBuf,
+    saving: Mutex<Saving>,
+}
+
+impl App {
+    fn project(&self) -> Result<PathBuf> {
+        self.project.clone().context(
+            "Changing things needs a Lox Logic project. Start `lox web serve` in its directory, or with --project.",
+        )
+    }
+}
+
+/// The last save, for the pages.
+#[derive(Default, Clone, Serialize)]
+struct Saving {
+    running: bool,
+    step: String,
+    error: Option<String>,
+    warning: Option<String>,
 }
 
 type S = State<Arc<App>>;
@@ -138,6 +187,11 @@ fn router(app: Arc<App>) -> Router {
         .route("/devices", get(devices))
         .route("/source", get(source))
         .route("/source/{*uuid}", get(source_of))
+        .route("/moods/{uuid}", get(get_moods).put(put_moods))
+        .route("/draft", get(get_draft).delete(discard))
+        .route("/save", get(save_state).post(save_draft))
+        .route("/saves", get(saves))
+        .route("/saves/{commit}/undo", post(undo))
         .layer(middleware::from_fn_with_state(app.clone(), require_login));
     let api = Router::new()
         .route("/session", get(session))
@@ -219,10 +273,31 @@ fn local_name(headers: &HeaderMap, uri: &Uri) -> bool {
     name == "localhost" || name.parse::<IpAddr>().is_ok_and(|ip| ip.is_loopback())
 }
 
+/// Whether a request that changes something comes from our own pages. Other
+/// websites can make the browser send one, and it would carry no password
+/// when there is none.
+fn same_site(headers: &HeaderMap) -> bool {
+    let text = |k: &str| headers.get(k).and_then(|v| v.to_str().ok());
+    if text("sec-fetch-site").is_some_and(|s| s != "same-origin") {
+        return false;
+    }
+    match text("origin") {
+        Some(o) => {
+            let host = o.split_once("://").map(|(_, h)| h);
+            host.is_some() && host == text("host")
+        }
+        // not a browser
+        None => true,
+    }
+}
+
 /// For every request: who may ask, and what the browser may do with the answer.
 async fn guard(State(app): S, req: Request, next: Next) -> Response {
     if app.login.is_none() && !local_name(req.headers(), req.uri()) {
         return (StatusCode::FORBIDDEN, "Open this page as localhost.").into_response();
+    }
+    if !req.method().is_safe() && !same_site(req.headers()) {
+        return (StatusCode::FORBIDDEN, "Another website sent this request.").into_response();
     }
     let api = req.uri().path().starts_with("/api/");
     let mut res = next.run(req).await;
@@ -326,21 +401,17 @@ async fn asset(uri: Uri, headers: HeaderMap) -> Response {
 
 // ── API ───────────────────────────────────────────────────────────────────────
 
-struct Failure(anyhow::Error);
+struct Failure(StatusCode, anyhow::Error);
 
 impl<E: Into<anyhow::Error>> From<E> for Failure {
     fn from(e: E) -> Self {
-        Failure(e.into())
+        Failure(StatusCode::BAD_GATEWAY, e.into())
     }
 }
 
 impl IntoResponse for Failure {
     fn into_response(self) -> Response {
-        (
-            StatusCode::BAD_GATEWAY,
-            Json(json!({"error": format!("{:#}", self.0)})),
-        )
-            .into_response()
+        (self.0, Json(json!({"error": format!("{:#}", self.1)}))).into_response()
     }
 }
 
@@ -434,7 +505,19 @@ async fn devices(State(app): S) -> Api {
 /// The source files, and whether they are a project's.
 async fn files(app: &App) -> Result<(bool, Vec<source::File>)> {
     if let Some(p) = app.project.clone() {
-        let files = tokio::task::spawn_blocking(move || source::project_files(&p)).await??;
+        let draft = app.draft.lock().unwrap().clone();
+        let files = tokio::task::spawn_blocking(move || {
+            // a draft that no longer fits is reported where it is edited
+            let ws =
+                Workspace::open(&p, &draft).or_else(|_| Workspace::open(&p, &Draft::default()))?;
+            anyhow::Ok(
+                ws.files
+                    .into_iter()
+                    .map(|(name, text)| source::File { name, text })
+                    .collect(),
+            )
+        })
+        .await??;
         return Ok((true, files));
     }
     let program = app.hub.program().await?;
@@ -456,8 +539,9 @@ async fn source(State(app): S) -> Api {
 async fn source_of(State(app): S, Path(uuid): Path<String>) -> Api {
     let (_, files) = files(&app).await?;
     let place = match &app.project {
-        Some(p) => std::fs::read(&p.lock)
+        Some(p) => Project::load(p)
             .ok()
+            .and_then(|p| std::fs::read(p.lock).ok())
             .and_then(|b| serde_json::from_slice(&b).ok())
             .and_then(|lock| source::lock_slug(&lock, &uuid))
             .and_then(|slug| source::locate(&files, &slug)),
@@ -469,8 +553,238 @@ async fn source_of(State(app): S, Path(uuid): Path<String>) -> Api {
     Ok(Json(json!({"place": place, "file": file})))
 }
 
+// ── Changing things ───────────────────────────────────────────────────────────
+
+/// A change that cannot be made as asked.
+fn refused(e: anyhow::Error) -> Failure {
+    Failure(StatusCode::UNPROCESSABLE_ENTITY, e)
+}
+
+/// The right to change the draft, which a running save has.
+fn idle(app: &App) -> std::result::Result<tokio::sync::OwnedMutexGuard<()>, Failure> {
+    app.busy.clone().try_lock_owned().map_err(|_| {
+        Failure(
+            StatusCode::CONFLICT,
+            anyhow::anyhow!("lox is busy saving. Try again in a moment."),
+        )
+    })
+}
+
+fn set_draft(app: &App, draft: Draft) -> Result<()> {
+    draft.store(&app.draft_file)?;
+    *app.draft.lock().unwrap() = draft;
+    app.hub.send("draft", &Value::Null);
+    Ok(())
+}
+
+/// Work on the project off the async workers.
+async fn blocking<T: Send + 'static>(
+    f: impl FnOnce() -> Result<T> + Send + 'static,
+) -> std::result::Result<T, Failure> {
+    tokio::task::spawn_blocking(f)
+        .await
+        .map_err(anyhow::Error::from)
+        .and_then(|r| r)
+        .map_err(refused)
+}
+
+fn control(app: &App, uuid: &str) -> Value {
+    app.hub.house().json["controls"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|c| c["uuid"] == uuid)
+        .cloned()
+        .unwrap_or_default()
+}
+
+/// What the app calls the controls.
+fn names(app: &App) -> HashMap<String, String> {
+    app.hub.house().json["controls"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|c| Some((c["uuid"].as_str()?.into(), c["name"].as_str()?.into())))
+        .collect()
+}
+
+async fn get_moods(State(app): S, Path(uuid): Path<String>) -> Api {
+    let project = app.project().map_err(refused)?;
+    let draft = app.draft.lock().unwrap().clone();
+    let structure = control(&app, &uuid);
+    let view = blocking(move || {
+        let ws = Workspace::open(&project, &draft)?;
+        let compiled = ws.compile()?;
+        moods::view(&ws, &compiled, &uuid, &structure)
+    })
+    .await?;
+    Ok(Json(json!(view)))
+}
+
+async fn put_moods(
+    State(app): S,
+    Path(uuid): Path<String>,
+    Json(edits): Json<Vec<moods::MoodEdit>>,
+) -> Api {
+    let project = app.project().map_err(refused)?;
+    let _busy = idle(&app)?;
+    let before = app.draft.lock().unwrap().clone();
+    let new = blocking(move || {
+        let mut ws = Workspace::open(&project, &before)?;
+        let compiled = ws.compile()?;
+        moods::edit(&mut ws, &compiled, &uuid, &edits)?;
+        // only what compiles gets into the draft
+        ws.compile()?;
+        Ok(ws.draft())
+    })
+    .await?;
+    set_draft(&app, new)?;
+    Ok(Json(json!({"ok": true})))
+}
+
+async fn get_draft(State(app): S) -> Api {
+    let Some(project) = app.project.clone() else {
+        return Ok(Json(json!({"files": {}, "changes": null, "error": null})));
+    };
+    let draft = app.draft.lock().unwrap().clone();
+    if draft.files.is_empty() {
+        return Ok(Json(json!({"files": {}, "changes": null, "error": null})));
+    }
+    let d = draft.clone();
+    let names = names(&app);
+    let changes = blocking(move || {
+        let compiled = Workspace::open(&project, &d)?.compile()?;
+        moods::changes(&compiled, &names)
+    })
+    .await;
+    let (changes, error) = match changes {
+        Ok(c) => (Some(c), None),
+        Err(e) => (None, Some(format!("{:#}", e.1))),
+    };
+    Ok(Json(
+        json!({"files": draft.files, "changes": changes, "error": error}),
+    ))
+}
+
+async fn discard(State(app): S) -> Api {
+    let _busy = idle(&app)?;
+    set_draft(&app, Draft::default())?;
+    Ok(Json(json!({"ok": true})))
+}
+
+async fn save_state(State(app): S) -> Json<Value> {
+    Json(json!(*app.saving.lock().unwrap()))
+}
+
+fn progress(app: &App, s: Saving) {
+    app.hub.send("save", &json!(s));
+    *app.saving.lock().unwrap() = s;
+}
+
+/// Save in the background; the pages follow the `save` events.
+fn start_save(
+    app: Arc<App>,
+    busy: tokio::sync::OwnedMutexGuard<()>,
+    draft: Draft,
+    subject: Option<String>,
+    undoes: Option<String>,
+) -> Api {
+    let project = app.project().map_err(refused)?;
+    if draft.files.is_empty() {
+        return Err(refused(anyhow::anyhow!("There is nothing to save.")));
+    }
+    let running = |step: &str| Saving {
+        running: true,
+        step: step.into(),
+        ..Saving::default()
+    };
+    progress(&app, running("Starting"));
+    tokio::spawn(async move {
+        let _busy = busy;
+        let a = app.clone();
+        let done = tokio::task::spawn_blocking(move || {
+            let subject = match subject {
+                Some(s) => s,
+                None => subject_of(&project, &draft, &names(&a))?,
+            };
+            let ms = (a.miniserver)();
+            let say = |step: &str| progress(&a, running(step));
+            save::save(&*ms, &project, &draft, &subject, undoes.as_deref(), &say)
+        })
+        .await
+        .map_err(anyhow::Error::from)
+        .and_then(|r| r);
+        let end = match done {
+            Ok(saved) => Saving {
+                step: "Saved".into(),
+                warning: set_draft(&app, Draft::default())
+                    .err()
+                    .map(|e| format!("{e:#}"))
+                    .or(saved.warning),
+                ..Saving::default()
+            },
+            Err(e) => Saving {
+                error: Some(format!("{e:#}")),
+                ..Saving::default()
+            },
+        };
+        progress(&app, end);
+    });
+    Ok(Json(json!({"ok": true})))
+}
+
+/// What a save's commit is called.
+fn subject_of(
+    project: &std::path::Path,
+    draft: &Draft,
+    names: &HashMap<String, String>,
+) -> Result<String> {
+    let compiled = Workspace::open(project, draft)?.compile()?;
+    let c = moods::changes(&compiled, names)?;
+    let lights: Vec<&str> = c.lights.iter().map(|l| l.title.as_str()).collect();
+    Ok(match lights[..] {
+        [] => "Change the config".to_string(),
+        [one] if c.other.is_empty() => format!("Moods of {one}"),
+        [a, b] if c.other.is_empty() => format!("Moods of {a} and {b}"),
+        [a, ..] if c.other.is_empty() => format!("Moods of {a} and {} more", lights.len() - 1),
+        [a, ..] => format!("Moods of {a} and more"),
+    })
+}
+
+async fn save_draft(State(app): S) -> Api {
+    let busy = idle(&app)?;
+    let draft = app.draft.lock().unwrap().clone();
+    start_save(app, busy, draft, None, None)
+}
+
+async fn saves(State(app): S) -> Api {
+    let Some(project) = app.project.clone() else {
+        return Ok(Json(json!([])));
+    };
+    let list = blocking(move || save::list(&Project::load(&project)?)).await?;
+    Ok(Json(json!(list)))
+}
+
+async fn undo(State(app): S, Path(commit): Path<String>) -> Api {
+    let project = app.project().map_err(refused)?;
+    let busy = idle(&app)?;
+    if !app.draft.lock().unwrap().files.is_empty() {
+        return Err(refused(anyhow::anyhow!(
+            "Save or discard your changes first."
+        )));
+    }
+    let c = commit.clone();
+    let (draft, subject) = blocking(move || {
+        let p = Project::load(&project)?;
+        Ok((save::undo(&p, &c)?, save::subject(&p, &c)?))
+    })
+    .await?;
+    let subject = format!("Undo: {subject}");
+    start_save(app, busy, draft, Some(subject), Some(commit))
+}
+
 #[cfg(test)]
-mod tests {
+mod access_tests {
     use super::*;
 
     /// A running server, and where it listens.
@@ -484,6 +798,11 @@ mod tests {
             hub: Arc::new(hub),
             login: password.map(Login::new),
             project: None,
+            miniserver: Box::new(|| unreachable!("nothing saves")),
+            draft: Mutex::default(),
+            busy: Arc::default(),
+            draft_file: dir.path().join("draft.json"),
+            saving: Mutex::default(),
         });
         let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let url = format!("http://{}", l.local_addr().unwrap());

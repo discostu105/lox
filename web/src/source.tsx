@@ -67,11 +67,11 @@ function Code({ text, first = 1 }: { text: string; first?: number }) {
 }
 
 /** The source of one control. */
-export function ControlSource({ uuid }: { uuid: string }) {
+export function ControlSource({ uuid, again }: { uuid: string; again: number }) {
   const { data, error } = useLoad<{
     place: { file: string; ranges: [number, number][] } | null
     file: SourceFile | null
-  }>(`source/${uuid}`)
+  }>(`source/${uuid}`, again)
   const [whole, setWhole] = useState(false)
   if (!data) return <Wait error={error} />
   if (!data.place || !data.file) return <p className="m">This control is not in the Lox Logic source.</p>

@@ -19,29 +19,22 @@ import {
   type House,
   type Why,
 } from './model'
+import { Moods } from './moods'
 import { ControlSource, Files } from './source'
+import { clock, day, when } from './time'
 import { BlindTile, ControlRow, Icon, Lamp, Link, Row, Section, Wait, Window, type IconName } from './ui'
 
 interface Page {
   house: House
   /** Changes with every new activity */
   fresh: number
+  /** Changes with the draft */
+  draft: number
+  /** A save is running */
+  busy: boolean
 }
 
 // ── Activity ──────────────────────────────────────────────────────────────────
-
-const clock = (ts: number) => new Date(ts * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-
-function day(ts: number): string {
-  const d = new Date(ts * 1000)
-  const today = new Date()
-  const days = Math.round((new Date(today).setHours(0, 0, 0, 0) - new Date(d).setHours(0, 0, 0, 0)) / 86_400_000)
-  if (days === 0) return 'Today'
-  if (days === 1) return 'Yesterday'
-  return d.toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long' })
-}
-
-const when = (ts: number) => (day(ts) === 'Today' ? clock(ts) : `${day(ts)}, ${clock(ts)}`)
 
 const causeIcon = (a: Activity): IconName =>
   a.triggerType === 'user' ? 'user' : a.triggerType === 'logic' || a.triggerType === 'rule' ? 'activity' : 'tap'
@@ -167,6 +160,7 @@ export function Home({ house }: Page) {
       <div className="card only-small">
         <Row to="/activity" lead={<Icon name="activity" />} title="Activity" sub="What switched, and why" />
         <Row to="/devices" lead={<Icon name="device" />} title="Devices" />
+        <Row to="/changes" lead={<Icon name="check" />} title="Changes" sub="What you changed, and undo" />
       </div>
     </>
   )
@@ -276,7 +270,7 @@ function Because({ a, why }: { a: Activity; why?: Why }) {
   )
 }
 
-export function ControlPage({ house, fresh, uuid, source }: Page & { uuid: string; source: boolean }) {
+export function ControlPage({ house, fresh, draft, busy, uuid, source }: Page & { uuid: string; source: boolean }) {
   const c = house.controls.find((c) => c.uuid === uuid)
   const activity = useLoad<Activity[]>(c?.history ? `activity?limit=20&control=${encodeURIComponent(uuid)}` : null, fresh)
   const why = useLoad<Why>(c && !source ? `why/${uuid}` : null, fresh)
@@ -298,7 +292,7 @@ export function ControlPage({ house, fresh, uuid, source }: Page & { uuid: strin
     return (
       <>
         {head}
-        <ControlSource uuid={uuid} />
+        <ControlSource uuid={uuid} again={draft} />
       </>
     )
   return (
@@ -317,6 +311,7 @@ export function ControlPage({ house, fresh, uuid, source }: Page & { uuid: strin
           {last && <span className="m">Last event {when(last.ts)}</span>}
         </div>
       </div>
+      {c.type === 'LightControllerV2' && <Moods uuid={uuid} draft={draft} busy={busy} />}
       {c.history && (
         <Section title="Why?">
           {last ? (

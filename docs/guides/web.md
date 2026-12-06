@@ -7,7 +7,7 @@ nav_order: 2
 
 # Web UI
 
-> **Status: view-only.** Changing the config in the browser is planned.
+> **Status: in progress.** You can change the moods of lights. Switches, blinds and automations are planned.
 
 ```bash
 lox web serve      # open http://127.0.0.1:8480
@@ -21,7 +21,23 @@ The web UI works on phone and desktop:
 - **Activity**: everything that switched, and what caused it.
 - **Devices**: which ones work and which do not.
 
-It only reads. It cannot switch anything or change the config.
+- **Changes**: what you changed and have not saved, and the last saves.
+
+## Changing moods
+
+Open a light to change its moods. This needs a Lox Logic project in a git repository (see [Source](#source)).
+
+1. Tap a mood and set its name, brightness and colors. Nothing happens in the house yet.
+2. Tap **Review** to see all your changes, in words and as source.
+3. Tap **Save**. lox uploads the project, as `lox config push` does, and restarts the program of the Miniserver.
+   Then it commits the change, and pushes it if the branch has a remote.
+
+**Undo** takes a save back, and is a save itself. It works until something else changes the same file.
+
+Unsaved changes are in `web/draft.json` in the data directory. They survive a restart of lox.
+
+Save refuses when `lox config push` would, for example after a change in Loxone Config, and when the project has
+uncommitted changes. If the upload fails, the source stays as it was and you keep your changes.
 
 ## Opening it from your phone
 

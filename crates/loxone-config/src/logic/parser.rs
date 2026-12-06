@@ -2145,8 +2145,16 @@ fn parse_mood_line(toks: &[Tok], comment: Option<String>, lineno: usize) -> Resu
     let err = |msg: String| Error::Parse { line: lineno, msg };
     let usage = "A mood is `\"<name>\": all <value>, AQ<n> <value>, …` with the values `on`, \
                  `off`, `<n>%`, `rgb(<r>, <g>, <b>)` or `temp(<n>%, <k>K)`.";
-    let [Tok::Str(name), Tok::Colon, rest @ ..] = toks else {
-        return Err(err(format!("expected a mood. {usage}")));
+    let (name, was, rest) = match toks {
+        [Tok::Str(name), Tok::Colon, rest @ ..] => (name, None, rest),
+        [
+            Tok::Str(name),
+            Tok::Ident(kw),
+            Tok::Str(was),
+            Tok::Colon,
+            rest @ ..,
+        ] if kw == "was" => (name, Some(was.clone()), rest),
+        _ => return Err(err(format!("expected a mood. {usage}"))),
     };
     if rest.is_empty() {
         return Err(err(format!(
@@ -2243,6 +2251,7 @@ fn parse_mood_line(toks: &[Tok], comment: Option<String>, lineno: usize) -> Resu
     }
     Ok(MoodLine {
         name: name.clone(),
+        was,
         settings,
         comment,
     })

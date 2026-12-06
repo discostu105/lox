@@ -1,6 +1,7 @@
 import { StrictMode, useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
 import { createRoot } from 'react-dom/client'
-import { load, useLive } from './api'
+import { load, useLive, useLoad } from './api'
+import { ChangesPage, DraftBar, type Draft } from './changes'
 import { color, isOn, kindOf, rooms, search, type House } from './model'
 import { ActivityPage, ControlPage, Devices, Home, RoomPage, SourcePage } from './pages'
 import { go, usePath } from './router'
@@ -117,6 +118,7 @@ const NAV: [string, IconName, string][] = [
   ['', 'room', 'Home'],
   ['activity', 'activity', 'Activity'],
   ['devices', 'device', 'Devices'],
+  ['changes', 'check', 'Changes'],
   ['source', 'code', 'Source'],
 ]
 
@@ -135,6 +137,7 @@ function App() {
   const [theme, setTheme] = useState(stored('theme') ?? 'dark')
   const [source, setSource] = useState(false)
   const live = useLive(open === true)
+  const draft = useLoad<Draft>(open && live.house ? 'draft' : null, live.draft).data
   const [page = '', id] = usePath()
   const house = live.house
 
@@ -165,7 +168,7 @@ function App() {
   if (open === undefined) return null
   if (!open) return <Login done={() => setOpen(true)} />
 
-  const props = house && { house, fresh: live.activity }
+  const props = house && { house, fresh: live.activity, draft: live.draft, busy: live.saving?.running ?? false }
   const back = page === 'control' && control?.room ? `/room/${control.room}` : page === 'activity' && id ? `/room/${id}` : '/'
   return (
     <div className="frame">
@@ -239,6 +242,8 @@ function App() {
           <ActivityPage {...props} room={id} />
         ) : page === 'devices' ? (
           <Devices />
+        ) : page === 'changes' ? (
+          <ChangesPage draft={draft} saving={live.saving} fresh={live.draft} />
         ) : page === 'source' ? (
           <SourcePage />
         ) : (
@@ -247,6 +252,7 @@ function App() {
       </main>
       {house && (
         <div className="dock">
+          {page !== 'changes' && <DraftBar draft={draft} saving={live.saving} />}
           <Search house={house} />
         </div>
       )}

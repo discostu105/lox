@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import type { Saving } from './changes'
 import type { Activity, House, Value } from './model'
 
 export class ApiError extends Error {
@@ -21,6 +22,13 @@ export async function load<T>(path: string, init?: RequestInit): Promise<T> {
   if (!res.ok) throw new ApiError(body?.error ?? `Error ${res.status}`, res.status)
   return body as T
 }
+
+/** Change something. */
+export const send = (method: string, path: string, body?: unknown) =>
+  load(path, {
+    method,
+    ...(body !== undefined && { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }),
+  })
 
 export interface Loaded<T> {
   data?: T
@@ -49,6 +57,9 @@ export interface Live {
   house?: House
   /** Counts up with every new activity */
   activity: number
+  /** Counts up with every change of the draft */
+  draft: number
+  saving?: Saving
   error?: string
   /** The session ended */
   locked: boolean
@@ -56,7 +67,7 @@ export interface Live {
 
 /** The house, kept current by the server's events. */
 export function useLive(open: boolean): Live {
-  const [live, set] = useState<Live>({ activity: 0, locked: false })
+  const [live, set] = useState<Live>({ activity: 0, draft: 0, locked: false })
   useEffect(() => {
     if (!open) return
     let gone = false
@@ -68,15 +79,21 @@ export function useLive(open: boolean): Live {
       return load<House>('house')
         .then((got) => ({ ...got, values: { ...got.values, ...late } }))
         .then(
-        (house) => gone || set((l) => ({ ...l, house, error: undefined, locked: false, activity: l.activity + 1 })),
-        (e: ApiError) => gone || set((l) => ({ ...l, error: e.message, locked: e.status === 401 })),
-      )
+          (house) => gone || set((l) => ({ ...l, house, error: undefined, locked: false, activity: l.activity + 1 })),
+          (e: ApiError) => gone || set((l) => ({ ...l, error: e.message, locked: e.status === 401 })),
+        )
     }
     const patch = (f: (h: House) => House) => set((l) => (l.house ? { ...l, house: f(l.house) } : l))
     const connect = () => {
       es = new EventSource('/api/events')
       // also after a reconnect, when changes were missed
-      es.onopen = fetchHouse
+      es.onopen = () => {
+        fetchHouse()
+        load<Saving>('save').then(
+          (saving) => gone || set((l) => ({ ...l, saving, draft: l.draft + 1 })),
+          () => {},
+        )
+      }
       es.onerror = () => {
         if (gone) return
         set((l) => ({ ...l, error: 'Not connected. Trying again.' }))
@@ -94,6 +111,8 @@ export function useLive(open: boolean): Live {
       on<boolean>('online', (online) => patch((h) => ({ ...h, online })))
       on<Activity[]>('activity', () => set((l) => ({ ...l, activity: l.activity + 1 })))
       on('house', fetchHouse)
+      on('draft', () => set((l) => ({ ...l, draft: l.draft + 1 })))
+      on<Saving>('save', (saving) => set((l) => ({ ...l, saving })))
     }
     connect()
     return () => {

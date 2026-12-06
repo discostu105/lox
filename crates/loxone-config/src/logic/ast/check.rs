@@ -1914,6 +1914,17 @@ fn check_moods(t: &MoodsDecl) -> Result<()> {
                 "{ctx}: listed twice. A controller's mood names are unique"
             ));
         }
+        if let Some(was) = &m.was {
+            if t.moods().any(|o| &o.name == was) {
+                return compile_err(format!(
+                    "{ctx}: `was {}` names a mood of the set. It is for a name the set no longer has",
+                    quote(was)
+                ));
+            }
+            if t.moods().filter(|o| o.was.as_ref() == Some(was)).count() > 1 {
+                return compile_err(format!("{ctx}: two moods were {}", quote(was)));
+            }
+        }
         let mut circuits: BTreeSet<Option<u8>> = BTreeSet::new();
         for (i, setting) in m.settings.iter().enumerate() {
             if setting.circuit.is_none() && i != 0 {

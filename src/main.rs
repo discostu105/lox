@@ -16,6 +16,7 @@ mod app_catalogue;
 mod blind;
 mod commands;
 mod config;
+mod config_push;
 #[cfg(feature = "web")]
 mod control_history;
 mod custom_changes;
@@ -29,6 +30,7 @@ mod loxone_xml;
 mod mcp;
 mod nfc_learn;
 mod otel;
+mod push_users;
 mod run_context;
 mod scene;
 mod snapshot;
@@ -749,10 +751,7 @@ pub(crate) fn categorize_error(e: &anyhow::Error) -> &'static str {
         "ambiguous_control"
     } else if lower.contains("config not found") {
         "config_not_found"
-    } else if e
-        .downcast_ref::<commands::push_users::UserChangesPending>()
-        .is_some()
-    {
+    } else if e.downcast_ref::<push_users::UserChangesPending>().is_some() {
         "user_changes_pending"
     } else if lower.contains("requires --yes") {
         "confirmation_required"

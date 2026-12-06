@@ -22,6 +22,15 @@ pub struct Place {
     pub ranges: Vec<(usize, usize)>,
 }
 
+/// The directory a project's files are named from.
+pub fn module_dir(p: &Project) -> PathBuf {
+    if p.module.is_dir() {
+        p.module.clone()
+    } else {
+        p.module.parent().unwrap_or(Path::new("")).to_path_buf()
+    }
+}
+
 /// The `.loxl` files of a project, by path below its module directory.
 pub fn project_files(p: &Project) -> Result<Vec<File>> {
     fn walk(dir: &Path, out: &mut Vec<PathBuf>) -> Result<()> {
@@ -44,17 +53,13 @@ pub fn project_files(p: &Project) -> Result<Vec<File>> {
         paths.push(p.module.clone());
     }
     paths.sort();
-    let base = if p.module.is_dir() {
-        p.module.as_path()
-    } else {
-        p.module.parent().unwrap_or(Path::new(""))
-    };
+    let base = module_dir(p);
     paths
         .iter()
         .map(|f| {
             Ok(File {
                 name: f
-                    .strip_prefix(base)
+                    .strip_prefix(&base)
                     .unwrap_or(f)
                     .to_string_lossy()
                     .replace('\\', "/"),

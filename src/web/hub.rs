@@ -184,7 +184,7 @@ impl Hub {
         tokio::task::spawn_blocking(move || f(&client)).await?
     }
 
-    fn send(&self, event: &'static str, v: &Value) {
+    pub fn send(&self, event: &'static str, v: &Value) {
         // an error only means that no page is open
         let _ = self.tx.send((event, v.to_string()));
     }
@@ -403,6 +403,10 @@ pub mod tests {
     }
 
     pub fn hub(dir: &std::path::Path) -> Hub {
+        hub_of(dir, &structure())
+    }
+
+    pub fn hub_of(dir: &std::path::Path, structure: &Value) -> Hub {
         let cfg = Config {
             host: "http://127.0.0.1:9".into(),
             user: "u".into(),
@@ -414,7 +418,7 @@ pub mod tests {
         Hub::new(
             cfg,
             client,
-            &structure(),
+            structure,
             Journal::open(dir.join("activity.jsonl")),
         )
     }
