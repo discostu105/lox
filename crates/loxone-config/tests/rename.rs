@@ -193,3 +193,40 @@ fn rename_refusals_leave_everything_untouched() {
         "stale lock",
     );
 }
+
+/// A template called from another file than its own: rename must see the
+/// call as an instance, as the compile does, or a setting on one of its
+/// blocks (`heiss.f.Formula = …`) fails as "not a template instance" and
+/// nothing in the module can be renamed.
+#[test]
+fn rename_keeps_settings_on_instance_blocks() {
+    let dir = make_project("rename-instance-setting");
+    // The template and its call in different files, as in a real module.
+    std::fs::write(
+        dir.join("src/_vorlage.loxl"),
+        "template Rechnen(eingang: input) -> (AQ: f.AQ1)\n\tf = Formula(In1: eingang)\nend\n",
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("src/rechnen.loxl"),
+        "heiss = Rechnen(eingang: aussentemp.Q)\n\nheiss.f.Formula = \"I1 * 2\"\n",
+    )
+    .unwrap();
+    assert_ok(&loxl(&dir, &["compile"]), "baseline compile");
+    let out_before = std::fs::read(dir.join("out.Loxone")).unwrap();
+
+    let stdout = assert_ok(
+        &loxl(&dir, &["rename", "sonne", "sonnenschein"]),
+        "rename next to an instance setting",
+    );
+    assert!(stdout.contains("byte-identical"), "stdout: {stdout}");
+    assert_eq!(out_before, std::fs::read(dir.join("out.Loxone")).unwrap());
+
+    assert_ok(
+        &loxl(&dir, &["rename", "heiss", "doppelt"]),
+        "rename the instance itself",
+    );
+    let src = std::fs::read_to_string(dir.join("src/rechnen.loxl")).unwrap();
+    assert!(src.contains("doppelt.f.Formula = \"I1 * 2\""), "{src}");
+    assert_ok(&loxl(&dir, &["check"]), "check after renames");
+}
