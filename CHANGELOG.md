@@ -10,6 +10,14 @@ when it is released.
 
 ## [Unreleased]
 
+## [0.91.0] — 2026-12-06
+
+### Added
+- **`lox logic compile`** renames a page from source: `page "EG Büro" (was: "EG Küche")`. Blocks stay on the page, and new ones go on it under the new title. Several renames happen at once, so a page can take the title another gives up. Drop `was:` once the Miniserver has the new title.
+
+### Fixed
+- **`lox logic rename`** works in a module whose templates are called from another file than their own. It stopped with "is not a template instance" on every setting of an instance's block (`licht.lc.Desc = …`)
+
 ## [0.90.0] — 2026-12-06
 
 ### Added

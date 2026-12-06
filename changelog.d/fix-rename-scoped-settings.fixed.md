@@ -1,1 +1,0 @@
-- **`lox logic rename`** works in a module whose templates are called from another file than their own. It stopped with "is not a template instance" on every setting of an instance's block (`licht.lc.Desc = …`)

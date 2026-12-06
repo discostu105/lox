@@ -1,1 +1,0 @@
-- **`lox logic compile`** renames a page from source: `page "EG Büro" (was: "EG Küche")`. Blocks stay on the page, and new ones go on it under the new title. Several renames happen at once, so a page can take the title another gives up. Drop `was:` once the Miniserver has the new title.
