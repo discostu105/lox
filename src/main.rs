@@ -225,7 +225,7 @@ pub(crate) enum Cmd {
     /// Actions, and the command each one sends to the Jalousie:
     ///   up, open, full-up        all the way up            FullUp
     ///   down, close, full-down   all the way down          FullDown
-    ///   stop                     stop moving               off
+    ///   stop                     stop moving               stop
     ///   shade, auto              automatic shading         AutomaticDown
     ///   shade <0-100>            slat angle                manualLamella/<n>
     ///   pos <0-100>, <0-100>     to a position             manualPosition/<n>

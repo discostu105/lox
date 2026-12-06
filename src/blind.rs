@@ -517,6 +517,22 @@ mod sim_tests {
     }
 
     #[test]
+    fn the_simulator_stops_on_stop_and_ignores_off() {
+        let mut io = SimIo::new();
+        io.sim.command(&io.uuid, "FullDown").unwrap();
+        io.run(0.5);
+        io.sim.command(&io.uuid, "off").unwrap();
+        io.run(0.5);
+        assert_eq!(
+            io.state().moving(),
+            Some(Direction::Down),
+            "off: still moving"
+        );
+        io.sim.command(&io.uuid, "stop").unwrap();
+        assert_eq!(io.state().moving(), None);
+    }
+
+    #[test]
     fn down_from_still_sends_once_and_moves() {
         let mut io = SimIo::new();
         let t = full_travel(&mut io, Direction::Down).unwrap();
@@ -533,7 +549,7 @@ mod sim_tests {
         let t = full_travel(&mut io, Direction::Up).unwrap();
         assert!(t.ok, "{t:?}");
         assert!(!t.retried);
-        assert_eq!(t.commands, ["off", "FullUp"]);
+        assert_eq!(t.commands, ["stop", "FullUp"]);
         assert_eq!(io.state().moving(), Some(Direction::Up));
     }
 

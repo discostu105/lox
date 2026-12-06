@@ -1186,7 +1186,9 @@ impl Sim {
                         self.put(&st("shadePosition"), p / 100.0);
                         None
                     }
-                    ("off", _) | ("stop", _) => {
+                    // seen live: a Jalousie answers `off` with 200 and keeps moving
+                    ("off", _) => return Ok(ok_reply(uuid, cmd)),
+                    ("stop", _) => {
                         self.moving.remove(uuid);
                         self.put(&st("up"), 0.0);
                         self.put(&st("down"), 0.0);

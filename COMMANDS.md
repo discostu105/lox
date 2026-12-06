@@ -193,7 +193,7 @@ lox light color "LED Strip" "temp(80,2700)"     # white: brightness %, color tem
 ```bash
 lox blind "Beschattung Süd" up          # all the way up (FullUp); also: open, full-up
 lox blind "Beschattung Süd" down        # all the way down (FullDown); also: close, full-down
-lox blind "Beschattung Süd" stop        # stop moving (off)
+lox blind "Beschattung Süd" stop        # stop moving (stop)
 lox blind "Beschattung Süd" pos 50      # to a position, 0 = open, 100 = closed (manualPosition/50)
 lox blind "Beschattung Süd" 50          # same as pos 50
 lox blind "Beschattung Süd" shade       # automatic shading (AutomaticDown); also: auto

@@ -604,7 +604,7 @@ async fn a_blind_that_does_not_move_is_sent_again_and_reported() {
 async fn blind_stop_returns_the_state() {
     let ms = miniserver().await;
     blind_state(&ms, r#"StatePos="0.355" StateUp="0" StateDown="0""#).await;
-    let stop = command(&ms, BLIND, "off").await;
+    let stop = command(&ms, BLIND, "stop").await;
     let client = session(&ms, ServerOptions::default(), Lifecycle::Modern).await;
     let (out, err) = call(
         &client,
@@ -613,7 +613,7 @@ async fn blind_stop_returns_the_state() {
     )
     .await;
     assert!(!err, "{}", out);
-    assert_eq!(out["commands"], json!(["off"]));
+    assert_eq!(out["commands"], json!(["stop"]));
     assert_eq!(out["position_percent"], 36);
     assert_eq!(out["moving"], Value::Null);
     stop.assert_calls_async(1).await;
