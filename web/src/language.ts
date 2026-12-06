@@ -54,11 +54,6 @@ export async function loadFiles(): Promise<Files | undefined> {
   return files
 }
 
-/** lox starts counting anew. */
-export const reset = () => {
-  revision = 0
-}
-
 async function put(file: string, before: string, after: string): Promise<Sent> {
   let res: Response
   try {

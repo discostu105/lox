@@ -36,7 +36,9 @@ pub fn routes() -> Router<Arc<App>> {
 // ── The files ─────────────────────────────────────────────────────────────────
 
 /// Counts the drafts, so that a page can tell an old answer from a new one.
-static REVISION: AtomicU64 = AtomicU64::new(1);
+/// It begins with the time: lox may have started again since.
+static REVISION: LazyLock<AtomicU64> =
+    LazyLock::new(|| AtomicU64::new(chrono::Utc::now().timestamp_millis() as u64));
 
 pub fn revision() -> u64 {
     REVISION.load(Ordering::SeqCst)

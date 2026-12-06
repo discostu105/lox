@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from '
 import type { Loaded } from './api'
 import type { Buffer } from './buffer'
 import { unpaired } from './files'
-import { ask, loadFiles, reset, type Files, type Problem } from './language'
+import { ask, loadFiles, type Files, type Problem } from './language'
 import { isC } from './source'
 
 /** The source files, loaded again when `again` changes. */
@@ -12,11 +12,7 @@ export function useFiles(again: unknown): Loaded<Files> {
     let gone = false
     loadFiles().then(
       (data) => gone || !data || set({ data }),
-      (e: Error) => {
-        // it may come back as another process
-        reset()
-        if (!gone) set((g) => ({ ...g, error: e.message }))
-      },
+      (e: Error) => gone || set((g) => ({ ...g, error: e.message })),
     )
     return () => {
       gone = true
