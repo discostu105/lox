@@ -503,6 +503,122 @@ async fn get_control_returns_live_state() {
     assert_eq!(out["room"], "Wohnzimmer");
 }
 
+/// Mock a blind's `/all` answer.
+async fn blind_state<'a>(ms: &'a MockServer, attrs: &str) -> httpmock::Mock<'a> {
+    let body = format!(
+        r#"<LL control="dev/sps/io/{}/all" value="0" Code="200" {}/>"#,
+        BLIND, attrs
+    );
+    ms.mock_async(|when, then| {
+        when.method(GET).path(format!("/dev/sps/io/{}/all", BLIND));
+        then.status(200).body(body);
+    })
+    .await
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn get_control_interprets_a_blind() {
+    let ms = miniserver().await;
+    blind_state(
+        &ms,
+        r#"StatePos="0.012" StateUp="0" StateDown="1" StateShade="1""#,
+    )
+    .await;
+    let client = session(&ms, ServerOptions::default(), Lifecycle::Modern).await;
+    let (out, err) = call(&client, "get_control", json!({ "name": "Beschattung" })).await;
+    assert!(!err, "{}", out);
+    assert_eq!(out["position_percent"], 1);
+    assert_eq!(out["moving"], "down");
+    assert_eq!(out["shade_position_percent"], 100);
+    assert_eq!(out["states"]["StateDown"], 1, "raw states stay");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn blind_down_while_moving_down_sends_nothing() {
+    let ms = miniserver().await;
+    blind_state(&ms, r#"StatePos="0.4" StateUp="0" StateDown="1""#).await;
+    let any = any_command(&ms).await;
+    let client = session(&ms, ServerOptions::default(), Lifecycle::Modern).await;
+    let (out, err) = call(
+        &client,
+        "blind",
+        json!({ "name": "Beschattung", "action": "down" }),
+    )
+    .await;
+    assert!(!err, "{}", out);
+    assert_eq!(out["ok"], true);
+    assert_eq!(out["commands"], json!([]));
+    assert_eq!(out["moving"], "down");
+    assert_eq!(out["position_percent"], 40);
+    any.assert_calls_async(0).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn blind_down_at_the_bottom_is_ok() {
+    let ms = miniserver().await;
+    blind_state(&ms, r#"StatePos="1" StateUp="0" StateDown="0""#).await;
+    let down = command(&ms, BLIND, "FullDown").await;
+    let client = session(&ms, ServerOptions::default(), Lifecycle::Modern).await;
+    let (out, err) = call(
+        &client,
+        "blind",
+        json!({ "name": "Beschattung", "action": "down" }),
+    )
+    .await;
+    assert!(!err, "{}", out);
+    assert_eq!(out["ok"], true);
+    assert_eq!(out["moving"], Value::Null);
+    assert_eq!(out["position_percent"], 100);
+    assert!(out.get("retried").is_none(), "{}", out);
+    down.assert_calls_async(1).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_blind_that_does_not_move_is_sent_again_and_reported() {
+    let ms = miniserver().await;
+    blind_state(&ms, r#"StatePos="0" StateUp="0" StateDown="0""#).await;
+    let down = command(&ms, BLIND, "FullDown").await;
+    let client = session(&ms, ServerOptions::default(), Lifecycle::Modern).await;
+    let (out, err) = call(
+        &client,
+        "blind",
+        json!({ "name": "Beschattung", "action": "down" }),
+    )
+    .await;
+    assert!(err, "flagged as an error: {}", out);
+    assert_eq!(out["ok"], false);
+    assert_eq!(out["retried"], true);
+    assert_eq!(out["commands"], json!(["FullDown", "FullDown"]));
+    assert!(
+        out["message"]
+            .as_str()
+            .unwrap()
+            .contains("did not start moving down"),
+        "{}",
+        out
+    );
+    down.assert_calls_async(2).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn blind_stop_returns_the_state() {
+    let ms = miniserver().await;
+    blind_state(&ms, r#"StatePos="0.355" StateUp="0" StateDown="0""#).await;
+    let stop = command(&ms, BLIND, "off").await;
+    let client = session(&ms, ServerOptions::default(), Lifecycle::Modern).await;
+    let (out, err) = call(
+        &client,
+        "blind",
+        json!({ "name": "Beschattung", "action": "stop" }),
+    )
+    .await;
+    assert!(!err, "{}", out);
+    assert_eq!(out["commands"], json!(["off"]));
+    assert_eq!(out["position_percent"], 36);
+    assert_eq!(out["moving"], Value::Null);
+    stop.assert_calls_async(1).await;
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn ambiguous_and_unknown_names_are_tool_errors_with_codes() {
     let ms = miniserver().await;

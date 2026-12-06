@@ -155,7 +155,20 @@ fn get_json(ctrl: &Control, xml: &str) -> Value {
             result[attr] = Value::String(v.to_string());
         }
     }
+    if let Some(info) = blind_info(ctrl, xml)
+        && let Ok(Value::Object(info)) = serde_json::to_value(info)
+    {
+        result.as_object_mut().expect("an object").extend(info);
+    }
     result
+}
+
+/// A blind's states in plain terms (`position_percent`, `moving`, …).
+fn blind_info(ctrl: &Control, xml: &str) -> Option<crate::blind::BlindInfo> {
+    if !crate::blind::is_blind_type(&ctrl.typ) {
+        return None;
+    }
+    crate::blind::BlindState::from_all_xml(xml).map(|s| s.info())
 }
 
 /// `lox get`: the control, its value and code, blind states and the named
@@ -182,6 +195,15 @@ fn get_text(ctrl: &Control, xml: &str) -> String {
         if let Some(v) = xml_attr(xml, attr) {
             let _ = writeln!(out, "  {:<12} {}", attr.trim_start_matches("State"), v);
         }
+    }
+    if let Some(b) = blind_info(ctrl, xml) {
+        let pos = b
+            .position_percent
+            .map_or("?".to_string(), |p| format!("{} % closed", p));
+        let moving = b
+            .moving
+            .map_or("standing still".to_string(), |m| format!("moving {}", m));
+        let _ = writeln!(out, "  {:<12} {}, {}", "Blind", pos, moving);
     }
     let mut i = 1;
     while let Some(n) = xml_attr(xml, &format!("n{}", i)) {

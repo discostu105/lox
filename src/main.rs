@@ -13,6 +13,7 @@ macro_rules! println {
 
 mod actions;
 mod app_catalogue;
+mod blind;
 mod commands;
 mod config;
 mod custom_changes;
@@ -232,6 +233,10 @@ pub(crate) enum Cmd {
     /// up and down are full moves: the blind runs to its end position unless it
     /// is stopped. They are not jog steps; for those send the raw commands, e.g.
     /// `lox send <blind> up` and then `lox send <blind> UpOff`.
+    /// up and down check that the blind moves: one moving the other way is
+    /// stopped first (Loxone takes FullUp during a FullDown as a stop), one
+    /// already moving that way gets nothing, and if the motor has not started
+    /// within 2 s the command is sent once more. Still nothing: exit code 1.
     /// Positions: 0 = open, 100 = closed. Slats: 0 = horizontal, 100 = vertical.
     #[command(verbatim_doc_comment)]
     Blind {

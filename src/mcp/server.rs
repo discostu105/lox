@@ -840,13 +840,22 @@ impl LoxMcp {
                 Err(e) => return fail(e),
             }
         }
-        respond(
-            self.blocking(move |lox| {
+        let sent = self
+            .blocking(move |lox| {
                 ops::send(lox, &ctrl, &action, &mut out)?;
                 Ok(out)
             })
-            .await,
-        )
+            .await;
+        match sent {
+            // sent, but it did not work (a blind that does not move): the
+            // result says why, flagged as an error so the model does not miss it
+            Ok(out) if !out.ok => {
+                let value = serde_json::to_value(out)
+                    .map_err(|e| ErrorData::internal_error(e.to_string(), None))?;
+                Ok(CallToolResult::structured_error(value).into())
+            }
+            sent => respond(sent),
+        }
     }
 
     /// Ask the user to confirm a risky action.
@@ -1125,7 +1134,7 @@ impl LoxMcp {
 
     #[tool(
         title = "Get control state",
-        description = "Read the live state of one control: main value, state attributes such as blind position, and named outputs.",
+        description = "Read the live state of one control: main value, raw state attributes and named outputs. For a blind: position_percent (0 = fully up/open, 100 = fully down/closed; while moving, where it is now) and moving (\"up\", \"down\", or null when standing still). A blind is only at an end position when moving is null and position_percent is 0 or 100.",
         output_schema = schema_for_output::<ops::ControlState>(),
         annotations(read_only_hint = true, open_world_hint = false)
     )]
@@ -1555,7 +1564,7 @@ impl LoxMcp {
 
     #[tool(
         title = "Move blinds",
-        description = "Move a blind/shade (Jalousie). 'up'/'down' travel all the way to the end position (FullUp/FullDown), 'stop' stops it. Position and slats are 0-100 where 100 is fully closed/down. 'shade' starts automatic shading.",
+        description = "Move a blind/shade (Jalousie). 'up'/'down' travel all the way to the end position (FullUp/FullDown); a blind moving the other way is stopped first, and the result is checked: the blind must start moving within about 2 s, else the command is sent again (retried=true), and ok=false with a message if it still does not move. Do not call up/down again while it moves that way: that could stop it. 'stop' stops it. Position and slats are 0-100 where 100 is fully closed/down. 'shade' starts automatic shading. The result has position_percent (0 = up/open, 100 = down/closed) and moving (\"up\"/\"down\" or null); travel takes up to a minute, so 'moving: down' means it is on its way, not there yet.",
         output_schema = schema_for_output::<ActionResult>(),
         annotations(
             read_only_hint = false,

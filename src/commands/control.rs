@@ -7,6 +7,7 @@ use std::thread;
 use std::time::Duration;
 
 use crate::actions::{self, Action, ThermoCmd};
+use crate::blind;
 use crate::commands::RunContext;
 use crate::config::Config;
 use crate::inventory::{fetch_mood_list_json, resolve_mood_list};
@@ -206,46 +207,150 @@ pub fn cmd_blind(
 ) -> Result<()> {
     let mut lox = Config::load()?.client()?;
     let act = actions::parse_blind(&action, pos)?;
+    if let Some(dir) = blind::travel_direction(&act) {
+        return blind_travel(ctx, &mut lox, &name_or_uuid, room.as_deref(), &act, dir);
+    }
     let (ctrl, resp) = run_action(ctx, &mut lox, &name_or_uuid, room.as_deref(), &act)?;
     let Some(resp) = resp else { return Ok(()) };
     let cmd = act.main_command();
-    print_resp(&resp, ctx.json, ctx.quiet, &ctrl.name, &cmd)?;
-    if !ctx.json {
-        if cmd.starts_with("manualLamella") {
-            thread::sleep(Duration::from_millis(800));
-            let xml = lox.get_all(&ctrl.uuid)?;
-            if let Some(p) = xml_attr(&xml, "StatePos").and_then(|v| v.parse::<f64>().ok()) {
-                println!("   Position: {:.0}%  {}", p * 100.0, bar(p, 1.0));
-            }
-            if let Some(s) = xml_attr(&xml, "StateShade").and_then(|v| v.parse::<f64>().ok()) {
-                println!("   Shade:    {:.0}%  {}", s * 100.0, bar(s, 1.0));
-            }
-        } else {
-            let deadline = std::time::Instant::now() + Duration::from_secs(30);
-            let mut prev_pos: Option<f64> = None;
-            loop {
-                thread::sleep(Duration::from_millis(500));
-                let xml = lox.get_all(&ctrl.uuid)?;
-                let cur_pos = xml_attr(&xml, "StatePos").and_then(|v| v.parse::<f64>().ok());
-                let timed_out = std::time::Instant::now() >= deadline;
-                let stable =
-                    matches!((prev_pos, cur_pos), (Some(a), Some(b)) if (a - b).abs() < 0.005);
-                if stable || timed_out {
-                    if let Some(p) = cur_pos {
-                        let suffix = if timed_out && !stable {
-                            "  (moving…)"
-                        } else {
-                            ""
-                        };
-                        println!("   Position: {:.0}%  {}{}", p * 100.0, bar(p, 1.0), suffix);
-                    }
-                    break;
-                }
-                prev_pos = cur_pos;
-            }
+    if ctx.json {
+        print_resp(&resp, false, true, &ctrl.name, &cmd)?;
+        let io = &mut blind::ClientIo {
+            lox: &lox,
+            uuid: &ctrl.uuid,
+        };
+        let state = blind::settled_state(io).ok().flatten();
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&blind_json(resp, state))?
+        );
+        return Ok(());
+    }
+    print_resp(&resp, false, ctx.quiet, &ctrl.name, &cmd)?;
+    if cmd.starts_with("manualLamella") {
+        thread::sleep(Duration::from_millis(800));
+        let xml = lox.get_all(&ctrl.uuid)?;
+        if let Some(p) = xml_attr(&xml, "StatePos").and_then(|v| v.parse::<f64>().ok()) {
+            println!("   Position: {:.0}%  {}", p * 100.0, bar(p, 1.0));
         }
+        if let Some(s) = xml_attr(&xml, "StateShade").and_then(|v| v.parse::<f64>().ok()) {
+            println!("   Shade:    {:.0}%  {}", s * 100.0, bar(s, 1.0));
+        }
+    } else {
+        wait_for_position(&lox, &ctrl.uuid)?;
     }
     Ok(())
+}
+
+/// `lox blind up|down`: full travel that checks the blind moves (see
+/// [`blind::full_travel`]).
+fn blind_travel(
+    ctx: &RunContext,
+    lox: &mut LoxClient,
+    name_or_uuid: &str,
+    room: Option<&str>,
+    act: &Action,
+    dir: blind::Direction,
+) -> Result<()> {
+    let uuid = lox.resolve_with_room(name_or_uuid, room)?;
+    let ctrl = lox.find_control(&uuid)?;
+    act.check_type(&ctrl.name, &ctrl.typ)?;
+    if ctx.dry_run {
+        let cmd = act.main_command();
+        print_dry_run(
+            ctx.json,
+            ctx.quiet,
+            &ctrl.uuid,
+            &cmd,
+            &ctrl.name,
+            ctrl.room.as_deref(),
+        );
+        return Ok(());
+    }
+    let t = blind::full_travel(
+        &mut blind::ClientIo {
+            lox,
+            uuid: &ctrl.uuid,
+        },
+        dir,
+    )?;
+    if let Some(code) = code_of(&t.last).filter(|code| *code != 200) {
+        return Err(crate::usermgmt::LlCodeError {
+            code: code.to_string(),
+            control: format!("{} → {}", ctrl.name, t.commands.join(", ")),
+        }
+        .into());
+    }
+    if !t.ok {
+        bail!("{}", t.failure(&ctrl.name, dir));
+    }
+    if ctx.json {
+        let mut out = blind_json(t.last.clone(), t.state);
+        out["commands"] = serde_json::json!(t.commands);
+        out["retried"] = Value::Bool(t.retried);
+        println!("{}", serde_json::to_string_pretty(&out)?);
+        return Ok(());
+    }
+    if ctx.quiet {
+        return Ok(());
+    }
+    if t.commands.is_empty() {
+        println!(
+            "✓  {} is already moving {}: nothing sent",
+            ctrl.name,
+            dir.as_str()
+        );
+    } else {
+        let again = if t.retried {
+            "  (sent again: it did not move)"
+        } else {
+            ""
+        };
+        println!("✓  {} → {}{}", ctrl.name, t.commands.join(", "), again);
+    }
+    wait_for_position(lox, &ctrl.uuid)
+}
+
+/// A blind command's JSON answer: the Miniserver's (`{"LL": …}`, if a
+/// command was sent) with the blind's state in plain terms.
+fn blind_json(resp: Value, state: Option<blind::BlindState>) -> Value {
+    let mut out = match resp {
+        Value::Object(_) => resp,
+        _ => serde_json::json!({}),
+    };
+    if let Some(s) = state
+        && let Value::Object(info) = serde_json::to_value(s.info()).unwrap_or_default()
+        && let Some(obj) = out.as_object_mut()
+    {
+        obj.extend(info);
+    }
+    out
+}
+
+/// Print where a blind ends up: poll until its position holds still, for up
+/// to 30 s.
+fn wait_for_position(lox: &LoxClient, uuid: &str) -> Result<()> {
+    let deadline = std::time::Instant::now() + Duration::from_secs(30);
+    let mut prev_pos: Option<f64> = None;
+    loop {
+        thread::sleep(Duration::from_millis(500));
+        let xml = lox.get_all(uuid)?;
+        let cur_pos = xml_attr(&xml, "StatePos").and_then(|v| v.parse::<f64>().ok());
+        let timed_out = std::time::Instant::now() >= deadline;
+        let stable = matches!((prev_pos, cur_pos), (Some(a), Some(b)) if (a - b).abs() < 0.005);
+        if stable || timed_out {
+            if let Some(p) = cur_pos {
+                let suffix = if timed_out && !stable {
+                    "  (moving…)"
+                } else {
+                    ""
+                };
+                println!("   Position: {:.0}%  {}{}", p * 100.0, bar(p, 1.0), suffix);
+            }
+            return Ok(());
+        }
+        prev_pos = cur_pos;
+    }
 }
 
 /// Resolve a control, check that the action fits its type, and send the action's

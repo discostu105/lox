@@ -1,0 +1,2 @@
+- **`lox blind up/down`** and the MCP `blind` tool check that the blind moves. A blind moving the other way is stopped first (Loxone took `FullUp` during a `FullDown` as a stop), one already moving that way is left alone, and a command the blind ignored is sent once more; if it still does not move, the result says so (`ok: false`, exit code 1)
+- **`lox get`, MCP `get_control` and `blind`** report a blind's state in plain terms: `position_percent` (0 = up, 100 = down), `moving` (`up`, `down` or `null`) and `shade_position_percent`, next to the raw states
