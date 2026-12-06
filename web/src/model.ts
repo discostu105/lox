@@ -30,6 +30,8 @@ export interface House {
   controls: Control[]
   values: Record<string, Value>
   online: boolean
+  /** After a save */
+  restarting?: boolean
 }
 
 export interface Activity {

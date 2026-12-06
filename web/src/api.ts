@@ -111,6 +111,7 @@ export function useLive(open: boolean): Live {
         patch((h) => ({ ...h, values: { ...h.values, ...v } }))
       })
       on<boolean>('online', (online) => patch((h) => ({ ...h, online })))
+      on<boolean>('restarting', (restarting) => patch((h) => ({ ...h, restarting })))
       on<Activity[]>('activity', () => set((l) => ({ ...l, activity: l.activity + 1 })))
       on('house', fetchHouse)
       on('draft', () => set((l) => ({ ...l, draft: l.draft + 1 })))

@@ -141,6 +141,8 @@ pub struct Hub {
     house: RwLock<Arc<House>>,
     values: RwLock<HashMap<String, Value>>,
     online: RwLock<bool>,
+    /// A save restarts the program: offline for a minute, as planned
+    restarting: RwLock<bool>,
     pub journal: Mutex<Journal>,
     program: tokio::sync::Mutex<Option<Arc<Program>>>,
     /// Messages for the open pages: (event, JSON)
@@ -189,6 +191,7 @@ impl Hub {
             house: RwLock::new(Arc::new(House::new(structure))),
             values: RwLock::default(),
             online: RwLock::new(false),
+            restarting: RwLock::new(false),
             journal: Mutex::new(journal),
             program: tokio::sync::Mutex::new(None),
             tx: broadcast::channel(256).0,
@@ -209,12 +212,14 @@ impl Hub {
         let mut v = self.house().json.clone();
         v["values"] = json!(*self.values.read().unwrap());
         v["online"] = (*self.online.read().unwrap()).into();
+        v["restarting"] = (*self.restarting.read().unwrap()).into();
         v
     }
 
     /// Disconnect from the Miniserver until the result is dropped.
     pub fn pause(self: &Arc<Self>) -> Pause {
         self.paused.send_replace(true);
+        self.set_restarting(true);
         Pause(self.clone())
     }
 
@@ -241,7 +246,16 @@ impl Hub {
         let _ = self.tx.send((event, v.to_string()));
     }
 
+    fn set_restarting(&self, yes: bool) {
+        if std::mem::replace(&mut *self.restarting.write().unwrap(), yes) != yes {
+            self.send("restarting", &yes.into());
+        }
+    }
+
     fn set_online(&self, online: bool) {
+        if online && !*self.paused.borrow() {
+            self.set_restarting(false);
+        }
         if std::mem::replace(&mut *self.online.write().unwrap(), online) != online {
             self.send("online", &online.into());
         }
@@ -518,8 +532,14 @@ pub mod tests {
         let pause = hub.pause();
         assert!(session.has_changed().unwrap());
         assert!(*session.borrow());
+        hub.set_online(false);
+        assert_eq!(hub.snapshot()["restarting"], true);
         drop(pause);
         assert!(!*hub.paused.borrow());
+        // until it is connected again
+        assert_eq!(hub.snapshot()["restarting"], true);
+        hub.set_online(true);
+        assert_eq!(hub.snapshot()["restarting"], false);
     }
 
     fn value(uuid: &str, value: f64) -> StateEvent {

@@ -273,7 +273,10 @@ function App() {
         )}
         {house && (live.error || !house.online) && (
           <p className="note" role="status">
-            {live.error ?? 'The Miniserver is not connected. Values may be old.'}
+            {live.error ??
+              (house.restarting
+                ? 'The Miniserver restarts its program. Live values come back in about a minute.'
+                : 'The Miniserver is not connected. Values may be old.')}
           </p>
         )}
         {!props ? (
