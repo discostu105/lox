@@ -614,7 +614,8 @@ Rules:
   block links its inputs (an `Or` ORs them, an `And` ANDs them; the simulator table says which). A
   repeated key (`In1: a, In1: b`) means the same and `fmt` writes the list.
 - A port takes a value or wires, never both: a wired input ignores its value, so
-  `In1: 2, In1: x.AQ` is an error.
+  `In1: 2, In1: x.AQ` is an error. A physical output (`Actor`) takes no value at all: the
+  Miniserver ignores a constant there (see *Hardware*).
 - Loxone Config keeps a constant under a wire, and it comes back when the wire is removed. Source does
   not write it. Decompile and adopt show it as a comment on the wire
   (`In1: x.AQ, # stale constant 2 kept under the wire`), and the compile carries it from the base
@@ -762,7 +763,9 @@ states. They are written on every compile.
   digital input or output, `11` on an analog sensor (TreeAsensor,
   LoxAIRAsensor). `off` removes it. Left out, the statistics stay as
   Loxone Config set them.
-- **Ports** are bound in the argument list (`I: klingel.Q`, `I: 30`).
+- **Ports** are bound in the argument list (`I: klingel.Q`). An output
+  refuses a constant (`I: on`), because the Miniserver ignores it: feed
+  it from a block, such as a `Not` without an input, which outputs 1.
   An output driven from several places takes a list,
   `I: [alarm.Silent, brandmelder.PreAlarmSignal]`, which Loxone Config
   ORs like any fan-in. `x.Port <- …`, `x.Port = …` and `x.title = …` on

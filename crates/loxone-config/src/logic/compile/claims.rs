@@ -144,6 +144,17 @@ pub(super) fn apply_sets(doc: &mut LoxoneDoc, lock: &mut Lockfile, cx: &Rebuild)
         let value = module
             .resolve_value_for(&s.value, extern_type, &s.target.slug, &s.target.port)?
             .into_owned();
+        // Live, firmware 17.3: a relay with `Def="1"` on its `I` and no
+        // wire stayed off; fed from an unwired `Not` it switched on. No
+        // real config carries a constant on an `Actor` port.
+        if extern_type == "Actor" && !crate::connectors::is_zero(&value) {
+            return Err(Error::Compile(format!(
+                "`{}.{}`: the Miniserver ignores a constant on an output. Feed it \
+                 from a block instead: `dauer = Not(\"Dauerstrom\")` outputs 1 \
+                 without an input, then `{}: dauer.Q`.",
+                s.target.slug, s.target.port, s.target.port
+            )));
+        }
         let original = apply_def(doc, &target.owner_uuid, &target.port_uuid, &value)?;
         lock.set_originals
             .entry(target.port_uuid)

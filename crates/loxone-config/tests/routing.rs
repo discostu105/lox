@@ -551,3 +551,26 @@ fn a_value_on_a_port_the_gui_wired_is_refused() {
         "{err}"
     );
 }
+
+#[test]
+fn a_value_on_a_physical_output_is_refused() {
+    // Live: the Miniserver ignores a constant on an output's `I`.
+    let dir = make_project(
+        "routing-actor-value",
+        "Beschattung",
+        "page \"Probe\"\n\
+         extern relais = Actor(iname: \"Q2\")\n\
+         relais.I = 1\n",
+        Some(Path::new(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/examples/library/lighting/lighting.Loxone"
+        ))),
+    );
+    let out = loxl(&dir, &["compile"]);
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(!out.status.success());
+    assert!(
+        err.contains("`relais.I`") && err.contains("ignores a constant on an output"),
+        "{err}"
+    );
+}
