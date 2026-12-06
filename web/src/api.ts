@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { Saving } from './changes'
+import type { News } from './chat'
 import type { Activity, House, Value } from './model'
 
 export class ApiError extends Error {
@@ -62,6 +63,10 @@ export interface Live {
   /** Counts up with every check for changes from outside */
   outside: number
   saving?: Saving
+  /** The assistant's */
+  news?: News
+  /** Counts up after a connection, when events may be missing */
+  again: number
   error?: string
   /** The session ended */
   locked: boolean
@@ -69,7 +74,7 @@ export interface Live {
 
 /** The house, kept current by the server's events. */
 export function useLive(open: boolean): Live {
-  const [live, set] = useState<Live>({ activity: 0, draft: 0, outside: 0, locked: false })
+  const [live, set] = useState<Live>({ activity: 0, draft: 0, outside: 0, again: 0, locked: false })
   useEffect(() => {
     if (!open) return
     let gone = false
@@ -92,7 +97,7 @@ export function useLive(open: boolean): Live {
       es.onopen = () => {
         fetchHouse()
         load<Saving>('save').then(
-          (saving) => gone || set((l) => ({ ...l, saving, draft: l.draft + 1, outside: l.outside + 1 })),
+          (saving) => gone || set((l) => ({ ...l, saving, draft: l.draft + 1, outside: l.outside + 1, again: l.again + 1 })),
           () => {},
         )
       }
@@ -113,7 +118,11 @@ export function useLive(open: boolean): Live {
       on<boolean>('online', (online) => patch((h) => ({ ...h, online })))
       on<boolean>('restarting', (restarting) => patch((h) => ({ ...h, restarting })))
       on<Activity[]>('activity', () => set((l) => ({ ...l, activity: l.activity + 1 })))
-      on('house', fetchHouse)
+      on('house', () => {
+        fetchHouse()
+        set((l) => ({ ...l, again: l.again + 1 }))
+      })
+      on<News>('ai', (news) => set((l) => ({ ...l, news })))
       on('draft', () => set((l) => ({ ...l, draft: l.draft + 1 })))
       on('outside', () => set((l) => ({ ...l, outside: l.outside + 1 })))
       on<Saving>('save', (saving) => set((l) => ({ ...l, saving })))

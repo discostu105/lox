@@ -5,7 +5,7 @@ use super::*;
 const PROGRAM: &str = "int a = 1;\n";
 
 impl House {
-    async fn edit(&self, file: &str, before: &str, after: &str) -> (u16, Value) {
+    pub(super) async fn edit(&self, file: &str, before: &str, after: &str) -> (u16, Value) {
         let body = json!({"file": file, "before": before, "after": after});
         self.send("PUT", "edit", Some(body)).await
     }
@@ -157,6 +157,19 @@ async fn something_delicate_needs_a_confirmation() {
     h.draft("Buch").await;
     assert_eq!(h.get("draft").await["delicate"], json!([]));
     assert_eq!(h.save().await["error"], Value::Null);
+}
+
+#[tokio::test]
+async fn a_c_program_is_delicate_among_other_changes() {
+    let h = start().await;
+    h.with_program().await;
+    h.draft("Lesen hell").await;
+    assert_eq!(h.get("draft").await["delicate"], json!([]));
+    h.edit("prog.c", PROGRAM, "int a = 2;\n").await;
+    let d = h.get("draft").await;
+    assert!(d["files"]["licht.loxl"].is_object(), "{d}");
+    let lines = d["delicate"].to_string();
+    assert!(lines.contains("Prog"), "{lines}");
 }
 
 #[tokio::test]
@@ -338,6 +351,7 @@ async fn demo() {
         saving: Mutex::default(),
         outside: Mutex::default(),
         kept: Mutex::default(),
+        ai: None,
     });
     let l = tokio::net::TcpListener::bind(listen).await.unwrap();
     axum::serve(l, router(app)).await.unwrap();

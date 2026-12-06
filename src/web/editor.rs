@@ -21,9 +21,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
-use super::outside;
 use super::source::{is_program, module_dir};
-use super::workspace::{self, Changed, Compiled, Draft, Workspace};
+use super::workspace::{self, Changed, Draft, Workspace};
 use super::{Api, App, Failure, S, blocking, refused, set_draft};
 
 pub fn routes() -> Router<Arc<App>> {
@@ -373,16 +372,6 @@ impl Desk {
             })
             .collect())
     }
-}
-
-/// What a draft changes about doors, alarms, heating and the like.
-pub fn delicate(c: &Compiled) -> Result<Vec<String>> {
-    let lines = crate::logic::diff_lines(&c.base.to_bytes(), &c.doc.to_bytes())?;
-    Ok(lines
-        .iter()
-        .map(|l| outside::plain(l))
-        .filter(|l| outside::careful(l))
-        .collect())
 }
 
 /// Why a draft does not compile, without how lox found out.

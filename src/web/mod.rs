@@ -5,6 +5,7 @@
 //! (server-sent events). Edits collect in a draft; saving it pushes the project
 //! to the Miniserver.
 
+mod ai;
 mod editor;
 mod hub;
 mod journal;
@@ -68,6 +69,15 @@ pub enum WebCmd {
         /// Lox Logic project whose source to show (default: lox.toml here, else the Miniserver's program)
         #[arg(long, value_name = "DIR")]
         project: Option<PathBuf>,
+        /// OpenAI-compatible API for the assistant, up to /chat/completions. The key comes from LOX_WEB_AI_KEY
+        #[arg(long, env = "LOX_WEB_AI_URL", value_name = "URL")]
+        ai_url: Option<String>,
+        /// Language model of the assistant
+        #[arg(long, env = "LOX_WEB_AI_MODEL", value_name = "MODEL")]
+        ai_model: Option<String>,
+        /// How to send the key of the assistant
+        #[arg(long, env = "LOX_WEB_AI_AUTH", value_enum, default_value = "bifrost")]
+        ai_auth: ai::llm::Auth,
     },
 }
 
@@ -76,7 +86,16 @@ pub fn cmd_web(ctx: &RunContext, action: WebCmd) -> Result<()> {
         listen,
         password,
         project,
+        ai_url,
+        ai_model,
+        ai_auth,
     } = action;
+    let ai = ai::llm::Settings::new(
+        ai_url,
+        ai_model,
+        std::env::var("LOX_WEB_AI_KEY").ok(),
+        ai_auth,
+    )?;
     let password = password.filter(|p| !p.is_empty());
     if password.is_none() && !listen.ip().is_loopback() {
         bail!(
@@ -115,6 +134,9 @@ pub fn cmd_web(ctx: &RunContext, action: WebCmd) -> Result<()> {
         saving: Mutex::default(),
         outside: Mutex::default(),
         kept: Mutex::new(load_kept(&data.join(KEPT_FILE))?),
+        ai: ai
+            .map(|s| ai::Assistant::new(s, data.join("chats"), ai::Limits::default()))
+            .transpose()?,
     });
 
     let rt = tokio::runtime::Runtime::new()?;
@@ -170,6 +192,8 @@ struct App {
     outside: Mutex<Outside>,
     /// What the next save overwrites on the Miniserver, as somebody chose
     kept: Mutex<Vec<String>>,
+    /// `None`: not set up
+    ai: Option<ai::Assistant>,
 }
 
 impl App {
@@ -213,6 +237,7 @@ fn router(app: Arc<App>) -> Router {
         .route("/session", get(session))
         .route("/login", post(login))
         .merge(private)
+        .merge(ai::routes(&app))
         .fallback(|| async { (StatusCode::NOT_FOUND, Json(json!({"error": "not found"}))) });
     Router::new()
         .nest("/api", api)
@@ -582,7 +607,9 @@ fn idle(app: &App) -> std::result::Result<tokio::sync::OwnedMutexGuard<()>, Fail
     app.busy.clone().try_lock_owned().map_err(|_| {
         Failure(
             StatusCode::CONFLICT,
-            anyhow::anyhow!("lox is busy saving. Try again in a moment."),
+            anyhow::anyhow!(
+                "lox or its assistant is busy with your changes. Try again in a moment."
+            ),
         )
     })
 }
@@ -674,7 +701,7 @@ async fn get_draft(State(app): S) -> Api {
         let compiled = Workspace::open(&p, &d)?.compile()?;
         Ok((
             moods::changes(&compiled, &names)?,
-            editor::delicate(&compiled)?,
+            outside::delicate(&compiled.base, &compiled.doc)?,
         ))
     })
     .await;
@@ -830,7 +857,7 @@ async fn confirm(
         && blocking(move || {
             // the save tells what does not compile
             match Workspace::open(&p, &d).and_then(|ws| ws.compile()) {
-                Ok(c) => Ok(!editor::delicate(&c)?.is_empty()),
+                Ok(c) => Ok(!outside::delicate(&c.base, &c.doc)?.is_empty()),
                 Err(_) => Ok(false),
             }
         })
@@ -1020,6 +1047,7 @@ mod access_tests {
             saving: Mutex::default(),
             outside: Mutex::default(),
             kept: Mutex::default(),
+            ai: None,
         });
         let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let url = format!("http://{}", l.local_addr().unwrap());
