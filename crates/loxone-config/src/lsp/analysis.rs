@@ -19,10 +19,9 @@ use crate::logic::{
 };
 use crate::port_meta::port_meta;
 use crate::{Error, Lockfile, MAX_ERRORS, Project};
-use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::rc::Rc;
+use std::sync::{Arc, Mutex};
 use std::time::SystemTime;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -162,25 +161,44 @@ const RENAMEABLE: &[&str] = &["extern", "block", "signal", "instance", "let", "t
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Completion {
     pub label: String,
-    /// `port`, `type`, `template`, or a [`Decl::kind`]
+    /// `port`, `type`, `template`, `keyword`, `value`, or a [`Decl::kind`]
     pub kind: &'static str,
     pub detail: Option<String>,
 }
 
-type BaseCache = Option<(PathBuf, SystemTime, Rc<LoxoneDoc>)>;
+type BaseCache = Option<(PathBuf, SystemTime, Arc<LoxoneDoc>)>;
+
+/// What analyses of the same files can share, because it takes long to find.
+#[derive(Clone, Default)]
+pub struct Cache(Arc<Cached>);
+
+#[derive(Default)]
+struct Cached {
+    base: Mutex<BaseCache>,
+    /// Per module path: the extern UUIDs of the last module that resolved,
+    /// so hover still knows them while the text does not parse.
+    resolved: Mutex<BTreeMap<PathBuf, BTreeMap<String, String>>>,
+}
+
+/// Compiles a module against the base config.
+pub type Compiler<'a> = &'a dyn Fn(&LoxoneDoc, &Module, &Lockfile) -> crate::Result<LoxoneDoc>;
 
 /// The open documents (their unsaved text wins over the disk) and what
 /// the last analysis resolved.
 #[derive(Default)]
 pub struct Workspace {
     open: BTreeMap<PathBuf, String>,
-    base: RefCell<BaseCache>,
-    /// Per module path: the extern UUIDs of the last module that resolved,
-    /// so hover still knows them while the text does not parse.
-    resolved: RefCell<BTreeMap<PathBuf, BTreeMap<String, String>>>,
+    cache: Cache,
 }
 
 impl Workspace {
+    pub fn new(cache: Cache) -> Workspace {
+        Workspace {
+            open: BTreeMap::new(),
+            cache,
+        }
+    }
+
     pub fn open(&mut self, path: PathBuf, text: String) {
         self.open.insert(path, text);
     }
@@ -276,34 +294,79 @@ impl Workspace {
     /// extern resolution, the lockfile, dead outputs — without writing
     /// anything.
     pub fn diagnostics(&self, unit: &Unit, deep: bool) -> BTreeMap<PathBuf, Vec<Diagnostic>> {
-        let mut out = self.diagnostics_unsorted(unit, deep);
+        let machine = |lock: &Lockfile| {
+            let project = unit.project.as_ref();
+            project
+                .and_then(|p| p.serial.clone())
+                .or_else(|| lock.target.miniserver_serial.clone())
+                .and_then(|s| crate::uuid::parse_serial(&s).ok())
+                .unwrap_or_default()
+        };
+        let compiler = |base: &LoxoneDoc, module: &Module, lock: &Lockfile| {
+            let opts = CompileOptions {
+                machine: machine(lock),
+                mint_time_unix: 0,
+                page_title: unit.project.as_ref().and_then(|p| p.page.clone()),
+                allow_removals: false,
+                accept_version: None,
+                relayout: Vec::new(),
+            };
+            compile(base, module, &mut lock.clone(), &opts)
+        };
+        self.diagnostics_with(unit, deep.then_some(&compiler as Compiler))
+    }
+
+    /// [`Self::diagnostics`], deep with the compiler of the caller, who may
+    /// have the result at hand.
+    pub fn diagnostics_with(
+        &self,
+        unit: &Unit,
+        compiler: Option<Compiler>,
+    ) -> BTreeMap<PathBuf, Vec<Diagnostic>> {
+        let mut out = self.diagnostics_unsorted(unit, compiler);
         for list in out.values_mut() {
             list.sort_by_key(|d| (d.line, d.start));
         }
         out
     }
 
+    /// Where an error message points, by the names it quotes.
+    pub fn place_of(&self, unit: &Unit, message: &str) -> Option<Span> {
+        self.try_locate(message, &self.decls(unit), unit)
+    }
+
+    /// The errors `e` stands for, each at its place (the first
+    /// [`MAX_ERRORS`]). `file` is where a parse error is.
+    fn errors_at(&self, unit: &Unit, decls: &[Decl], e: Error, file: &Path) -> Vec<(Span, String)> {
+        e.into_list()
+            .into_iter()
+            .take(MAX_ERRORS)
+            .map(|e| match &e {
+                Error::Parse { line, msg } => {
+                    let n = line.saturating_sub(1);
+                    let text = self.text(file).unwrap_or_default();
+                    let len = super::text::line(&text, n).len();
+                    (span(file, n, 0, len), msg.clone())
+                }
+                _ => (
+                    self.locate(&e.to_string(), decls, unit, file),
+                    message_of(&e),
+                ),
+            })
+            .collect()
+    }
+
     /// [`Self::diagnostics`] in the order the checks find them.
-    fn diagnostics_unsorted(&self, unit: &Unit, deep: bool) -> BTreeMap<PathBuf, Vec<Diagnostic>> {
+    fn diagnostics_unsorted(
+        &self,
+        unit: &Unit,
+        compiler: Option<Compiler>,
+    ) -> BTreeMap<PathBuf, Vec<Diagnostic>> {
         let mut out: BTreeMap<PathBuf, Vec<Diagnostic>> =
             unit.files.iter().map(|f| (f.clone(), Vec::new())).collect();
         let decls = self.decls(unit);
-        // Every error `e` stands for, each at its place (the first
-        // [`MAX_ERRORS`]).
         let report = |e: Error, file: &Path, out: &mut BTreeMap<PathBuf, Vec<Diagnostic>>| {
-            for e in e.into_list().into_iter().take(MAX_ERRORS) {
-                let (span, message) = match &e {
-                    Error::Parse { line, msg } => {
-                        let n = line.saturating_sub(1);
-                        let text = self.text(file).unwrap_or_default();
-                        let len = super::text::line(&text, n).len();
-                        (span(file, n, 0, len), msg.clone())
-                    }
-                    _ => (
-                        self.locate(&e.to_string(), &decls, unit, file),
-                        message_of(&e),
-                    ),
-                };
+            for (span, message) in self.errors_at(unit, &decls, e, file) {
                 push(out, span, Severity::Error, message);
             }
         };
@@ -313,7 +376,13 @@ impl Workspace {
         for f in &unit.files {
             let text = self.text(f).unwrap_or_default();
             match Module::parse_fragment(&text).and_then(|mut m| {
-                m.load_files(f.parent().unwrap_or(Path::new(".")))?;
+                m.load_files_with(
+                    f.parent().unwrap_or(Path::new(".")),
+                    &|p| match self.open.get(p) {
+                        Some(t) => Ok(t.clone()),
+                        None => std::fs::read_to_string(p),
+                    },
+                )?;
                 Ok(m)
             }) {
                 Ok(m) => fragments.push(m),
@@ -351,23 +420,11 @@ impl Workspace {
             };
             if let Some(lock) = lock {
                 if let Ok(r) = resolve_extern_uuids(&base, &module, &lock) {
-                    self.resolved.borrow_mut().insert(project.module.clone(), r);
+                    let mut all = self.cache.0.resolved.lock().unwrap();
+                    all.insert(project.module.clone(), r);
                 }
-                if deep {
-                    let opts = CompileOptions {
-                        machine: project
-                            .serial
-                            .clone()
-                            .or_else(|| lock.target.miniserver_serial.clone())
-                            .and_then(|s| crate::uuid::parse_serial(&s).ok())
-                            .unwrap_or_default(),
-                        mint_time_unix: 0,
-                        page_title: project.page.clone(),
-                        allow_removals: false,
-                        accept_version: None,
-                        relayout: Vec::new(),
-                    };
-                    match compile(&base, &module, &mut lock.clone(), &opts) {
+                if let Some(compiler) = compiler {
+                    match compiler(&base, &module, &lock) {
                         Ok(compiled) => {
                             findings.extend(
                                 lint_dead_outputs(&module, &lock, &compiled).unwrap_or_default(),
@@ -404,16 +461,17 @@ impl Workspace {
     }
 
     /// The base config of a project, parsed once per modification time.
-    fn base_doc(&self, path: &Path) -> Option<Rc<LoxoneDoc>> {
+    fn base_doc(&self, path: &Path) -> Option<Arc<LoxoneDoc>> {
         let mtime = std::fs::metadata(path).and_then(|m| m.modified()).ok()?;
-        if let Some((p, t, doc)) = &*self.base.borrow()
+        let mut cached = self.cache.0.base.lock().unwrap();
+        if let Some((p, t, doc)) = &*cached
             && p == path
             && *t == mtime
         {
             return Some(doc.clone());
         }
-        let doc = Rc::new(LoxoneDoc::parse(&std::fs::read(path).ok()?).ok()?);
-        *self.base.borrow_mut() = Some((path.to_path_buf(), mtime, doc.clone()));
+        let doc = Arc::new(LoxoneDoc::parse(&std::fs::read(path).ok()?).ok()?);
+        *cached = Some((path.to_path_buf(), mtime, doc.clone()));
         Some(doc)
     }
 
@@ -981,8 +1039,11 @@ impl Workspace {
         let project = unit.project.as_ref()?;
         let uuid = match decl.kind {
             "extern" => self
+                .cache
+                .0
                 .resolved
-                .borrow()
+                .lock()
+                .unwrap()
                 .get(&project.module)?
                 .get(&decl.slug)?
                 .clone(),
@@ -1040,8 +1101,11 @@ impl Workspace {
     fn base_ports(&self, unit: &Unit, decl: &Decl) -> Option<Vec<String>> {
         let project = unit.project.as_ref()?;
         let uuid = self
+            .cache
+            .0
             .resolved
-            .borrow()
+            .lock()
+            .unwrap()
             .get(&project.module)?
             .get(&decl.slug)?
             .clone();
@@ -1072,8 +1136,14 @@ impl Workspace {
                 .take_while(|c| is_ident(*c))
                 .map(char::len_utf8)
                 .sum::<usize>();
+        if code(before).len() < before.len() {
+            return Vec::new(); // a comment
+        }
         let unit = self.unit(path);
         let decls = self.decls(&unit);
+        if let Some(quote) = open_quote(before) {
+            return self.text_completions(&unit, &text, line, &before[..quote]);
+        }
         if before[..partial].ends_with('.') {
             let slug_end = partial - 1;
             // `slug.` or `inst.block.`
@@ -1107,7 +1177,7 @@ impl Workspace {
                 .map(|t| Completion {
                     label: t.to_string(),
                     kind: "type",
-                    detail: None,
+                    detail: crate::blockdoc::summary(t).map(str::to_string),
                 })
                 .collect();
             out.extend(
@@ -1122,16 +1192,116 @@ impl Workspace {
             );
             return out;
         }
+        let mut out = Vec::new();
+        if partial == 0 {
+            out.extend(KEYWORDS.iter().map(|(word, what)| Completion {
+                label: word.to_string(),
+                kind: "keyword",
+                detail: Some(what.to_string()),
+            }));
+        }
+        if let Some((key, ty)) = value_position(&text, line, &before[..partial])
+            && bool_params(&ty).contains(&key.as_str())
+        {
+            out.extend(["on", "off"].map(|word| Completion {
+                label: word.to_string(),
+                kind: "value",
+                detail: None,
+            }));
+        }
+        // What the template around it declares, then every name: not the
+        // insides of other templates.
+        let bodies = template_bodies(&text);
+        let here = bodies.iter().find(|(lines, _)| lines.contains(&line));
+        for name in here.iter().flat_map(|(_, locals)| locals) {
+            if !decls.iter().any(|d| d.slug == *name) {
+                out.push(Completion {
+                    label: name.clone(),
+                    kind: "let",
+                    detail: Some("parameter".to_string()),
+                });
+            }
+        }
+        let mut inner: BTreeMap<&Path, Vec<std::ops::Range<usize>>> = BTreeMap::new();
+        for f in &unit.files {
+            let t = if f == path {
+                text.clone()
+            } else {
+                self.text(f).unwrap_or_default()
+            };
+            let lines = template_bodies(&t).into_iter().map(|(lines, _)| lines);
+            inner.insert(f, lines.collect());
+        }
+        let visible = |d: &Decl| {
+            let body = inner
+                .get(d.span.file.as_path())
+                .and_then(|all| all.iter().find(|l| l.contains(&d.span.line)));
+            body.is_none_or(|l| l.start == d.span.line || d.span.file == path && l.contains(&line))
+        };
         let mut seen = std::collections::BTreeSet::new();
-        decls
-            .iter()
-            .filter(|d| d.kind != "template" && seen.insert(d.slug.clone()))
-            .map(|d| Completion {
-                label: d.slug.clone(),
-                kind: d.kind,
-                detail: d.ty.clone(),
-            })
-            .collect()
+        out.extend(
+            decls
+                .iter()
+                .filter(|d| d.kind != "template" && visible(d) && seen.insert(d.slug.clone()))
+                .map(|d| Completion {
+                    label: d.slug.clone(),
+                    kind: d.kind,
+                    detail: d.ty.clone(),
+                }),
+        );
+        out
+    }
+
+    /// Inside a string: the rooms or categories after `room`, the words a
+    /// setting takes. `before` ends at the quote.
+    fn text_completions(
+        &self,
+        unit: &Unit,
+        text: &str,
+        line: usize,
+        before: &str,
+    ) -> Vec<Completion> {
+        let value = |label: String| Completion {
+            label,
+            kind: "value",
+            detail: None,
+        };
+        let key = before.trim_end().trim_end_matches([':', '=']).trim_end();
+        let word = &key[key.len() - key.chars().rev().take_while(|c| is_ident(*c)).count()..];
+        let ty = match word {
+            "room" => "Place",
+            "category" => "Category",
+            _ => {
+                return value_position(text, line, before)
+                    .and_then(|(key, ty)| choice_values(&ty, &key))
+                    .unwrap_or_default()
+                    .iter()
+                    .map(|(word, _)| value(word.to_string()))
+                    .collect();
+            }
+        };
+        let Some(base) = unit.project.as_ref().and_then(|p| self.base_doc(&p.base)) else {
+            return Vec::new();
+        };
+        let titles: std::collections::BTreeSet<String> = base
+            .objects()
+            .into_iter()
+            .filter(|o| o.block_type == ty)
+            .filter_map(|o| o.title)
+            .collect();
+        titles.into_iter().map(value).collect()
+    }
+
+    /// Where the word or text that [`Self::completion`] completes begins.
+    pub fn completion_start(line: &str, byte: usize) -> usize {
+        let before = &line[..byte.min(line.len())];
+        match open_quote(before) {
+            Some(quote) => quote + 1,
+            None => {
+                let word = before.chars().rev().take_while(|c| is_ident(*c));
+                before.len() - word.count()
+            }
+        }
     }
 
     /// The argument keys a call takes: a `defaults` statement its type's
@@ -1140,8 +1310,11 @@ impl Workspace {
     fn key_completions(&self, unit: &Unit, decls: &[Decl], callee: &Callee) -> Vec<Completion> {
         let (ty, dirs): (&str, &[PortDir]) = match callee {
             Callee::Defaults(ty) => (ty, &[PortDir::Param]),
-            Callee::Block(ty) => (ty, &[PortDir::Input, PortDir::Param]),
-            Callee::Template(name) => {
+            Callee::Block(ty) if builtin(ty).is_some() || !attr_params(ty).is_empty() => {
+                (ty, &[PortDir::Input, PortDir::Param])
+            }
+            // a template is named like a type
+            Callee::Block(name) | Callee::Template(name) => {
                 let Some(t) = self.template(decls, name) else {
                     return Vec::new();
                 };
@@ -1705,6 +1878,34 @@ fn key_position(text: &str, line: usize, before: &str) -> Option<(Callee, (usize
     None
 }
 
+/// The key and block type whose value goes at the end of `before`:
+/// `Key: ` inside the argument list of a block.
+fn value_position(text: &str, line: usize, before: &str) -> Option<(String, String)> {
+    let head = before.trim_end().strip_suffix(':')?;
+    let start = head.len() - head.chars().rev().take_while(|c| is_ident(*c)).count();
+    match key_position(text, line, &head[..start])?.0 {
+        Callee::Block(ty) | Callee::Defaults(ty) => Some((head[start..].to_string(), ty)),
+        Callee::Template(_) => None,
+    }
+}
+
+/// Where the string is opened that `before` ends in.
+fn open_quote(before: &str) -> Option<usize> {
+    let mut open = None;
+    let mut escaped = false;
+    for (i, c) in before.char_indices() {
+        match c {
+            _ if escaped => escaped = false,
+            '\\' if open.is_some() => escaped = true,
+            '"' if open.is_some() => open = None,
+            '"' => open = Some(i),
+            '#' if open.is_none() => return None,
+            _ => {}
+        }
+    }
+    open
+}
+
 /// The keys bound in the argument list opened at `open` (line, byte of the
 /// `(`), up to its `)`, except one that starts at `typing` (the word being
 /// completed).
@@ -1795,6 +1996,27 @@ fn is_type_position(before: &str) -> bool {
         && rest.trim().is_empty()
         && !rest.starts_with('=')
 }
+
+/// The words a statement begins with, and what it is for.
+const KEYWORDS: &[(&str, &str)] = &[
+    ("access", "Who may use something"),
+    ("defaults", "What every block of a type starts with"),
+    ("extern", "Something the config already has"),
+    ("let", "A name for a value"),
+    ("moods", "The moods of a light"),
+    (
+        "moved",
+        "Another name for a block, which stays the same block",
+    ),
+    ("page", "The page this file's blocks are on"),
+    ("recipients", "Who gets a notification"),
+    ("removed", "Deletes a block that is gone from the source"),
+    ("rule", "An automatic rule"),
+    ("schedule", "The times of a schedule"),
+    ("template", "Blocks to use several times"),
+    ("test", "Checks what the logic does"),
+    ("tiles", "The tiles of a Touch Pure Flex"),
+];
 
 const KEYWORD_DECLS: &[&str] = &[
     "extern",
@@ -1977,6 +2199,44 @@ x = heizen.Q == 1
         let in_n = labels(5, 23);
         assert!(!in_n.iter().any(|l| l == "Time"), "{in_n:?}");
         assert!(in_n.iter().any(|l| l == "Reset"), "{in_n:?}");
+    }
+
+    fn complete(src: &str) -> Vec<String> {
+        let path = Path::new("/nowhere/a.loxl");
+        let at = src.find('|').unwrap();
+        let (line, byte) = (
+            src[..at].matches('\n').count(),
+            at - src[..at].rfind('\n').map_or(0, |i| i + 1),
+        );
+        let mut ws = Workspace::default();
+        ws.open(path.to_path_buf(), src.replacen('|', "", 1));
+        let all = ws.completion(path, line, byte).into_iter();
+        all.map(|c| c.label).collect()
+    }
+
+    #[test]
+    fn completes_by_place() {
+        let has = |src: &str, label: &str| complete(src).iter().any(|l| l == label);
+        assert!(has("|", "extern"));
+        assert!(has("ex|", "extern"));
+        assert!(!has("a = And(\n\t|\n)\n", "extern"));
+        assert!(has("m = Memory(Type: \"|\")\n", "analog"));
+        assert!(has("v = VirtualIn(Analog: |)\n", "off"));
+        assert!(!has("v = Not(I: |)\n", "off"));
+        // nothing in a comment or an ordinary text
+        assert!(complete("a = Not()\n# a|").is_empty());
+        assert!(complete("a = Not(\"a|\")\n").is_empty());
+
+        let t = "template Licht(taste: any, n: number = 2) -> (Q: g.Q)\n\tg = Or(In1: |)\nend\n\
+                 x = Licht()\n";
+        let inside = complete(t);
+        for name in ["taste", "n", "g", "x"] {
+            assert!(inside.iter().any(|l| l == name), "{name}: {inside:?}");
+        }
+        let t = t.replace('|', "taste");
+        // a block of a template is the template's own
+        assert!(!has(&format!("{t}y = Not(I: |)\n"), "g"));
+        assert_eq!(complete(&format!("{t}y = Licht(|)\n")), ["taste", "n"]);
     }
 
     #[test]

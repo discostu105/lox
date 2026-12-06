@@ -185,13 +185,11 @@ async fn a_door_needs_a_yes() {
         .await;
     let s = h.saved().await;
     assert_eq!(s["error"], Value::Null, "{s}");
-    // so does its undo, and nobody asked in advance
+    // so does its undo
     let commit = h.get("saves").await[0]["commit"].clone();
     let path = format!("saves/{}/undo", commit.as_str().unwrap());
-    h.send("POST", &path, None).await;
-    let s = h.saved().await;
-    assert_eq!(s["error"], "This needs a confirmation.");
-    assert!(s["ask"].to_string().contains("Türöffner"), "{s}");
+    let (status, e) = h.send("POST", &path, None).await;
+    assert_eq!(status, 422, "{e}");
 }
 
 #[test]

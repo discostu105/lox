@@ -98,9 +98,12 @@ function Choice({ label, value, set, take, keep }: { label: string; value?: Side
 }
 
 /** Something to say yes to. */
+// outside of Confirm: it scrolls once, when the question appears
+const show = (el: HTMLElement | null) => el?.scrollIntoView({ block: 'end' })
+
 export function Confirm({ yes, done, cancel, children }: { yes: string; done: () => void; cancel: () => void; children: ReactNode }) {
   return (
-    <div className="note ask2" role="alertdialog" aria-label={yes}>
+    <div className="note ask2" ref={show} role="alertdialog" aria-label={yes}>
       {children}
       <div className="acts">
         <button className="btn" autoFocus onClick={cancel}>

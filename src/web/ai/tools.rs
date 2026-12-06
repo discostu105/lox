@@ -308,8 +308,7 @@ impl Turn {
                 t.decompiled = Some(files.into_iter().map(|f| (f.name, f.text)).collect());
             }
         }
-        let files = t.files()?;
-        t.redact = Redactor::new(files.iter().map(|(n, t)| (n.as_str(), t.as_str())));
+        t.redact = t.redactor()?;
         Ok(t)
     }
 
@@ -334,11 +333,15 @@ impl Turn {
         if self.project.is_none() {
             return Ok(self.decompiled.clone().unwrap_or_default());
         }
-        let ws = self.workspace(&self.draft)?;
-        let programs = source::programs(&ws.project)?;
-        let mut files = ws.files;
-        files.extend(programs.into_iter().map(|f| (f.name, f.text)));
-        Ok(files)
+        Ok(self.workspace(&self.draft)?.files)
+    }
+
+    /// Hides what is secret in the source, as drafted and as it was before.
+    fn redactor(&self) -> Result<Redactor> {
+        let files = self.files()?;
+        let was = self.draft.files.iter().map(|(n, e)| (n, &e.before));
+        let all = files.iter().chain(was);
+        Ok(Redactor::new(all.map(|(n, t)| (n.as_str(), t.as_str()))))
     }
 
     /// The program: with the draft, or as it is if that does not compile.
@@ -370,13 +373,30 @@ impl Turn {
             let guard = self.app.busy.clone().try_lock_owned().map_err(|_| {
                 anyhow!("lox is saving or looking for changes. Nothing can change now. Tell the user to ask again in a minute.")
             })?;
+            let draft = self.app.draft.lock().unwrap().clone();
+            if !draft.files.is_empty() && self.workspace(&draft)?.compile().is_err() {
+                bail!(
+                    "The user's unsaved changes have a mistake. Nothing else can change until they fix it in Source. Tell them."
+                );
+            }
+            self.before = draft.clone();
+            self.draft = draft;
+            self.redact = self.redactor()?;
             self.busy = Some(guard);
-            self.before = self.app.draft.lock().unwrap().clone();
-            self.draft = self.before.clone();
         }
         let mut ws = self.workspace(&self.draft)?;
         let had = loaded(&ws);
         let done = f(self, &mut ws)?;
+        let program = |f: &(&String, &String)| source::is_program(f.0);
+        let before = self.workspace(&self.draft)?;
+        if !ws
+            .files
+            .iter()
+            .filter(program)
+            .eq(before.files.iter().filter(program))
+        {
+            bail!("You can only change .loxl files.");
+        }
         if !loaded(&ws).is_subset(&had) {
             bail!("You cannot load files that the source did not load before.");
         }
@@ -609,8 +629,9 @@ impl Turn {
 /// The files that the source loads.
 fn loaded(ws: &Workspace) -> HashSet<String> {
     ws.files
-        .values()
-        .flat_map(|t| {
+        .iter()
+        .filter(|(name, _)| !source::is_program(name))
+        .flat_map(|(_, t)| {
             let t: String = t.split_whitespace().collect();
             t.split("file(\"")
                 .skip(1)

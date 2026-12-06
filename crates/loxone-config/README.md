@@ -273,7 +273,7 @@ Miniserver) and credentials are out of scope; they live in [`lox`](https://githu
 - hover: the object an extern resolves to, a type's ports, the template body block behind
   `inst.block`
 - completion of ports after `name.` (and `inst.block.`), of block types after `name =`, of argument
-  keys inside a call or `defaults`, and of signal names
+  keys inside a call or `defaults`, of signal names, keywords, rooms and categories
 - formatting and the outline
 - find references and rename of module-level names (in a project, rename runs `loxl rename`, which
   also updates the lockfile)

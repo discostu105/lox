@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { ApiError, send, useLoad } from './api'
+import { base, sourcePath } from './files'
 import { Confirm, List, MoodList, open as unsettled, OutsideChanges, Source, type MoodChange, type Outside } from './outside'
 import { when } from './time'
 import { Icon, Link, Section, Wait } from './ui'
@@ -15,9 +16,11 @@ export interface Draft {
     groups: { title: string; to?: string; lines: string[] }[]
     other: string[]
   } | null
-  /** What touches doors, alarms and the like */
-  delicate?: string[]
   error: string | null
+  /** Where the error is */
+  place?: { file: string; line: number } | null
+  /** What it changes about doors, alarms and the like */
+  delicate?: string[]
 }
 
 export interface Saving {
@@ -25,8 +28,6 @@ export interface Saving {
   step: string
   error: string | null
   warning: string | null
-  /** What needs a yes before it is saved */
-  ask: string[]
 }
 
 interface Save {
@@ -92,6 +93,12 @@ function Pending({ draft }: { draft: Draft }) {
   )
 }
 
+/** The server's answer to something delicate */
+const UNSURE = 'This needs a confirmation.'
+
+/** Where to fix a mistake. */
+const fixAt = (d?: Draft) => d?.error && d.place && sourcePath(d.place.file, [d.place.line, d.place.line])
+
 /** Look for changes from outside. */
 const check = (auto: boolean) => send('POST', 'outside/check', { auto })
 
@@ -99,10 +106,16 @@ export function ChangesPage({ draft, saving, fresh, outside }: { draft?: Draft; 
   const saves = useLoad<Save[]>('saves', `${fresh} ${saving?.running}`)
   const [error, setError] = useState('')
   const [ask, setAsk] = useState(false)
+  const [undoing, setUndoing] = useState<string>()
   const run = (method: string, path: string, body?: unknown) => {
     setError('')
     setAsk(false)
-    send(method, path, body).catch((e: Error) => setError(e.message))
+    setUndoing(undefined)
+    return send(method, path, body).catch((e: Error) => setError(e.message))
+  }
+  const undo = (commit: string) => {
+    setError('')
+    send('POST', `saves/${commit}/undo`).catch((e: Error) => (e.message === UNSURE ? setUndoing(commit) : setError(e.message)))
   }
   const [checking, setChecking] = useState(false)
   const look = (auto: boolean) => {
@@ -118,10 +131,8 @@ export function ChangesPage({ draft, saving, fresh, outside }: { draft?: Draft; 
   useEffect(() => look(true), [])
   const open = count(draft) > 0
   const kept = outside?.kept ?? []
-  const delicate = draft?.delicate ?? []
+  const delicate = (open && draft?.delicate) || []
   const save = () => (kept.length || delicate.length ? setAsk(true) : run('POST', 'save'))
-  // an undo finds out only while it runs
-  const [undoing, setUndoing] = useState('')
   const running = saving?.running ?? false
   const problem = error || draft?.error || (!running && saving?.error) || ''
   return (
@@ -180,20 +191,14 @@ export function ChangesPage({ draft, saving, fresh, outside }: { draft?: Draft; 
         <div className="note" role="alert">
           <b>{error ? 'That did not work' : 'Not saved'}</b>
           <p>{problem}</p>
+          {!error && draft?.place && fixAt(draft) && (
+            <p>
+              <Link to={fixAt(draft) || ''} className="lk">
+                Fix it in {base(draft.place.file)}, line {draft.place.line}
+              </Link>
+            </p>
+          )}
         </div>
-      )}
-      {undoing && !running && !!saving?.ask.length && (
-        <Confirm
-          yes="Undo"
-          done={() => {
-            run('POST', undoing, { confirmed: true })
-            setUndoing('')
-          }}
-          cancel={() => setUndoing('')}
-        >
-          <b>This may be about doors, alarms or the heating:</b>
-          <List of={saving.ask} />
-        </Confirm>
       )}
       {((open && draft) || kept.length > 0) && (
         <Section title="Not saved yet">
@@ -209,16 +214,16 @@ export function ChangesPage({ draft, saving, fresh, outside }: { draft?: Draft; 
           {!running &&
             (ask ? (
               <Confirm yes="Save" done={() => run('POST', 'save', { confirmed: true })} cancel={() => setAsk(false)}>
-                {!!delicate.length && (
-                  <>
-                    <b>This may be about doors, alarms or the heating:</b>
-                    <List of={delicate} />
-                  </>
-                )}
-                {!!kept.length && (
+                {kept.length > 0 && (
                   <>
                     <b>This overwrites what somebody changed on the Miniserver:</b>
                     <List of={kept} />
+                  </>
+                )}
+                {delicate.length > 0 && (
+                  <>
+                    <b>This may be about doors, alarms or heating:</b>
+                    <List of={delicate} />
                   </>
                 )}
               </Confirm>
@@ -251,16 +256,18 @@ export function ChangesPage({ draft, saving, fresh, outside }: { draft?: Draft; 
                   <span className="m">{s.undone ? `${when(s.ts)}, undone` : when(s.ts)}</span>
                 </div>
                 {s.can_undo && !open && !kept.length && !running && (
-                  <button className="btn sm" onClick={() => {
-                      setUndoing(`saves/${s.commit}/undo`)
-                      run('POST', `saves/${s.commit}/undo`)
-                    }} aria-label={`Undo ${s.subject}`}>
+                  <button className="btn sm" onClick={() => undo(s.commit)} aria-label={`Undo ${s.subject}`}>
                     Undo
                   </button>
                 )}
               </div>
             ))}
           </div>
+          {undoing && (
+            <Confirm yes="Undo" done={() => run('POST', `saves/${undoing}/undo`, { confirmed: true })} cancel={() => setUndoing(undefined)}>
+              <b>This may be about doors, alarms or heating. Undo it?</b>
+            </Confirm>
+          )}
         </Section>
       )}
     </>
@@ -284,6 +291,13 @@ export function DraftBar({ draft, saving, outside }: { draft?: Draft; saving?: S
       </Link>
     )
   if (!n) return null
+  if (draft?.error)
+    return (
+      <Link to={fixAt(draft) || '/changes'} className="draft out">
+        A mistake in the source
+        <span className="btn sm">Fix</span>
+      </Link>
+    )
   return (
     <Link to="/changes" className="draft">
       {n === 1 ? '1 change' : `${n} changes`} not saved

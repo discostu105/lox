@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { entryAt, fileAt, grep, linesAt, outline, sourcePath, tabName, treeRows } from './files'
+import { entryAt, fileAt, grep, linesAt, outline, sourcePath, tabName, treeRows, foldEnd, unpaired } from './files'
 
 const none = new Set<string>()
 
@@ -110,4 +110,17 @@ test('search finds text as it is written, in any case', () => {
   expect(grep(files, '(x').found[0].hits).toHaveLength(1)
   expect(grep(files, ' ')).toEqual({ found: [], more: false })
   expect(grep(files, 'q', 1)).toMatchObject({ found: [{ file: 'a' }], more: true })
+})
+
+test('finds the brackets of C that have no partner', () => {
+  expect(unpaired('int f() { return a[1]; }')).toEqual([])
+  expect(unpaired('f("}", \'{\'); // {\n/* ( */')).toEqual([])
+  expect(unpaired('if (a) {\n  f(;\n}')).toEqual([7, 12, 15])
+  expect(unpaired('}')).toEqual([0])
+})
+
+test('folds a block and a set', () => {
+  const lines = 'a = And(\n\t"x (",\n)\nmoods m\n\t"x": all on\nend\nb = Not()\nc = Or('.split('\n')
+  const end = (n: number) => foldEnd((i) => lines[i - 1], n, lines.length)
+  expect([1, 2, 4, 7, 8].map(end)).toEqual([3, undefined, 6, undefined, undefined])
 })

@@ -839,7 +839,12 @@ pub fn settle(
     texts.extend(plan.files);
     let dir = super::source::module_dir(&project);
     let (fitted, clashes) = upstream::fit(draft, &Choices::new(), &|name| {
-        Ok(texts.get(&dir.join(name)).cloned())
+        let path = dir.join(name);
+        // a merge leaves the C programs alone
+        Ok(match texts.get(&path) {
+            Some(text) => Some(text.clone()),
+            None => upstream::read(&path)?,
+        })
     })?;
     if let Some(c) = clashes.first() {
         bail!(

@@ -765,6 +765,80 @@ async fn it_changes_a_key_a_blind_and_a_rule() {
     assert!(a.h.ms.uploaded.lock().unwrap().is_none());
 }
 
+const C: &str = "int a = 1;\nchar *k = \"old secret one\"; // file(\"other\")\n";
+
+/// A house with a C program.
+async fn with_program(list: Vec<Say>) -> Ai {
+    let source = format!("{SOURCE}\nprog = Code16(\"Prog\", Code: file(\"prog.c\"))\n");
+    let a = with(&source, Limits { asks: 20, ..LIMITS }, steps(list)).await;
+    std::fs::write(a.h.root.join("pages/prog.c"), C).unwrap();
+    a
+}
+
+#[tokio::test]
+async fn a_drafted_c_program_stays_as_the_user_wrote_it() {
+    let drafted = C
+        .replace("a = 1", "a = 2")
+        .replace("old secret one", "new secret two");
+    let a = with_program(vec![
+        Say::Call("read", json!({"file": "prog.c"})),
+        Say::Call("search", json!({"text": "secret"})),
+        Say::Call(
+            "edit",
+            json!({"file": "prog.c", "old": "a = 2", "new": "a = 3"}),
+        ),
+        Say::Call(
+            "edit",
+            json!({"file": "licht.loxl", "old": "file(\"prog.c\")", "new": "file(\"other\")"}),
+        ),
+        dim("Lesen", 2700),
+        Say::Call("check", json!({})),
+        text("Done."),
+    ])
+    .await;
+    let (status, v) = a.h.edit("prog.c", C, &drafted).await;
+    assert_eq!(status, 200, "{v}");
+    let (chat, end) = a.run("x").await;
+    // the draft, not the disk, and no texts
+    assert!(a.result(1).contains("int a = 2;"), "{}", a.result(1));
+    assert_eq!(a.result(2), "Nothing found.");
+    assert!(a.result(3).contains("only change .loxl"), "{}", a.result(3));
+    assert!(a.result(4).contains("cannot load"), "{}", a.result(4));
+    for secret in ["old secret one", "new secret two"] {
+        assert!(!a.sent().contains(secret), "{secret}");
+    }
+    assert_eq!(end["status"], "done", "{end}");
+    let d = a.h.get("draft").await;
+    assert_eq!(d["files"]["prog.c"]["after"], drafted);
+    assert!(a.draft().await.contains("2700"), "{d}");
+    // undo takes back the assistant's part only
+    let (status, v) =
+        a.h.send("POST", &format!("ai/chats/{chat}/undo/1"), None)
+            .await;
+    assert_eq!(status, 200, "{v}");
+    let files = a.h.get("draft").await["files"].clone();
+    assert_eq!(files.as_object().unwrap().len(), 1, "{files}");
+    assert_eq!(files["prog.c"]["after"], drafted);
+}
+
+#[tokio::test]
+async fn a_mistake_of_the_user_comes_first() {
+    let a = with(
+        SOURCE,
+        LIMITS,
+        steps(vec![dim("Lesen", 2700), text("Fix it.")]),
+    )
+    .await;
+    let broken = format!("{SOURCE}x = Nott()\n");
+    assert_eq!(a.h.edit("licht.loxl", SOURCE, &broken).await.0, 200);
+    let (_, end) = a.run("x").await;
+    assert!(a.result(1).contains("have a mistake"), "{}", a.result(1));
+    assert_eq!(end["status"], "done", "{end}");
+    assert_eq!(a.draft().await, broken);
+    // the editor can go on
+    assert_eq!(a.h.edit("licht.loxl", &broken, SOURCE).await.0, 200);
+}
+
 // ── The demo ──────────────────────────────────────────────────────────────────
 
 /// The project of `LOX_DEMO_PROJECT`, copied. Nothing writes to the original.

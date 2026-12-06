@@ -7,8 +7,8 @@ nav_order: 2
 
 # Web UI
 
-> **Status: in progress.** You can change the moods of lights, wall switches, blinds and automations, and ask the
-> assistant for anything else.
+> **Status: in progress.** You can change the moods of lights, wall switches, blinds and automations, edit the source,
+> and ask the assistant for anything else.
 
 ```bash
 lox web serve      # open http://127.0.0.1:8480
@@ -164,6 +164,38 @@ downloads the program from the Miniserver and decompiles it.
 **Source** shows the files on the left and the open file on the right. `Ctrl+P` finds a file, `Ctrl+Shift+F` searches
 all of them. A click on a line number puts the line into the address, to link to it. Files with unsaved changes have a
 dot.
+
+### Editing it
+
+You can edit the files of a project, and its C programs. To add, rename or delete a file, use an editor on a computer.
+
+What you type is stored as a draft after a pause. Nothing happens in the house until you save it on **Changes**,
+together with what you changed on other pages. Below the text you see how far it is:
+
+| It says | Your text is |
+|:--------|:-------------|
+| Storing… | in this browser |
+| Not saved yet | in the draft |
+| Saved | what the Miniserver runs |
+| Not stored | in this browser only. lox tries again |
+| Changed somewhere else | in this browser only. Choose **Take theirs** or **Keep mine** |
+
+lox marks mistakes while you type. A draft with a mistake is kept, but you cannot save it, or change things on other
+pages, until you fix it. lox does not check C programs, except for brackets without a partner.
+
+| Key | What it does |
+|:----|:-------------|
+| `Ctrl+Space` | Suggests blocks, inputs, names and rooms |
+| `F12` or `Ctrl`+click | Goes to where a name comes from |
+| `Shift+F12` | Finds where a name is used |
+| `F2` | Renames it everywhere. This leaves a `moved` line, which you can delete after saving |
+| `F8` | Goes to the next mistake |
+| `Ctrl+F` | Finds and replaces |
+| `Ctrl+/` | Turns lines into comments |
+| `Shift+Alt+F` | Formats the file |
+| `Ctrl+S` | Stores the draft now |
+
+**⋯** has the same for phones, and discards the changes of one file. Bars next to the line numbers show what changed.
 
 ## Activity
 

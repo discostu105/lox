@@ -2673,13 +2673,27 @@ impl Module {
     /// own program text carries bare LF (502 LF and no CR in a real program),
     /// so an editor's line endings never reach the config.
     pub fn load_files(&mut self, dir: &std::path::Path) -> Result<()> {
-        fn load(items: &mut [Item], dir: &std::path::Path) -> Result<()> {
+        self.load_files_with(dir, &|p| std::fs::read_to_string(p))
+    }
+
+    /// [`Module::load_files`] with the files' text from `read`, for an
+    /// editor whose text is not on disk yet.
+    pub fn load_files_with(
+        &mut self,
+        dir: &std::path::Path,
+        read: &dyn Fn(&std::path::Path) -> std::io::Result<String>,
+    ) -> Result<()> {
+        fn load(
+            items: &mut [Item],
+            dir: &std::path::Path,
+            read: &dyn Fn(&std::path::Path) -> std::io::Result<String>,
+        ) -> Result<()> {
             for item in items {
                 let args = match item {
                     Item::Block(b) | Item::Instance(b) => &mut b.args,
                     Item::Defaults(d) => &mut d.args,
                     Item::Template(t) => {
-                        load(&mut t.body, dir)?;
+                        load(&mut t.body, dir, read)?;
                         continue;
                     }
                     _ => continue,
@@ -2691,7 +2705,7 @@ impl Module {
                     }) = arg
                     {
                         let full = dir.join(&*path);
-                        let raw = std::fs::read_to_string(&full).map_err(|e| {
+                        let raw = read(&full).map_err(|e| {
                             Error::Compile(format!(
                                 "`file({})`: {}: {e}",
                                 quote(path),
@@ -2704,7 +2718,7 @@ impl Module {
             }
             Ok(())
         }
-        load(&mut self.items, dir)
+        load(&mut self.items, dir, read)
     }
 
     /// Whether `name` declares a block, extern, signal or instance of

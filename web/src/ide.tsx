@@ -1,32 +1,59 @@
-import { useDeferredValue, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react'
-import { useLoad } from './api'
-import type { Draft } from './changes'
+import { openSearchPanel } from '@codemirror/search'
+import { useDeferredValue, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react'
+import { desk, Editor, type Hooks } from './editor'
+import { Below, Clash, DiscardFile, EditBar, Rename, type Panel } from './editbar'
 import { base, entryAt, fileAt, folders, grep, linesAt, outline, parent, sourcePath, tabName, treeRows, type Entry, type Lines } from './files'
+import { buffer as bufferOf, flushAll, type Files, type Opened } from './language'
 import type { SourceFile } from './model'
+import { useFiles, useProblems } from './problems'
 import { go, useHash, usePathname } from './router'
 import { Code, isC, type Snapshot } from './source'
 import { stored } from './stored'
 import { Icon, Link, plainClick, Wait } from './ui'
 
 /** The source files: a tree on the left, the open file on the right. */
-export function SourcePage({ draft, again }: { draft?: Draft; again: number }) {
-  const { data, error } = useLoad<{ project: boolean; files: SourceFile[] }>('source', again)
+export function SourcePage({ again }: { again: unknown }) {
+  const { data, error } = useFiles(again)
+  useKeyboard()
   return (
     <>
       <h1 className="vh">Source</h1>
-      {data ? <Ide {...data} changed={Object.keys(draft?.files ?? {})} /> : <Wait error={error} />}
+      {data ? <Ide {...data} /> : <Wait error={error} />}
     </>
   )
+}
+
+/** The room that the keyboard of a phone leaves. */
+function useKeyboard() {
+  useEffect(() => {
+    const v = visualViewport
+    const root = document.documentElement.style
+    const fit = () => {
+      const open = v && v.scale === 1 && innerHeight - v.height > 100
+      if (open) root.setProperty('--room', `${Math.round(v.height)}px`)
+      else root.removeProperty('--room')
+      // Safari moves the page up instead
+      if (open && v.offsetTop) scrollTo(0, 0)
+    }
+    v?.addEventListener('resize', fit)
+    v?.addEventListener('scroll', fit)
+    return () => {
+      v?.removeEventListener('resize', fit)
+      v?.removeEventListener('scroll', fit)
+      root.removeProperty('--room')
+    }
+  }, [])
 }
 
 const MAC = /Mac|iP(hone|ad)/.test(navigator.platform)
 const CTRL = MAC ? '⌘' : 'Ctrl+'
 
-function Ide({ project, files, changed }: { project: boolean; files: SourceFile[]; changed: string[] }) {
+function Ide({ project, files }: Files) {
   const name = fileAt(usePathname())
   const lines = linesAt(useHash())
   const file = files.find((f) => f.name === name)
   const names = useMemo(() => files.map((f) => f.name), [files])
+  const changed = useMemo(() => files.filter((f) => f.before !== null).map((f) => f.name), [files])
   const entries = useMemo(() => (file && !isC(file.name) ? outline(file.text) : []), [file])
 
   const [panel, setPanel] = useState<'files' | 'search'>('files')
@@ -84,14 +111,17 @@ function Ide({ project, files, changed }: { project: boolean; files: SourceFile[
       const k = e.key.toLowerCase()
       if (k === 'f' && e.shiftKey) find('search')
       // the browser's own search does not see the lines out of sight
+      else if (k === 'f' && desk.view) openSearchPanel(desk.view)
       else if (k === 'f' && opened) find('search', true)
       else if (k === 'p' && !e.shiftKey) find('files')
+      // never the browser's "Save as"
+      else if (k === 's' && project) flushAll()
       else return
       e.preventDefault()
     }
     addEventListener('keydown', key)
     return () => removeEventListener('keydown', key)
-  }, [opened])
+  }, [opened, project])
 
   const shown = tabs.filter((t) => names.includes(t))
   const close = (tab: string) => {
@@ -213,7 +243,9 @@ function Ide({ project, files, changed }: { project: boolean; files: SourceFile[
           </nav>
         )}
         {drawer && <div className="drawer">{list}</div>}
-        {file ? (
+        {file && project ? (
+          <OpenFile key={file.name} file={file} files={files} mark={lines} jump={jump} open={open} />
+        ) : file ? (
           <Code
             key={file.name}
             className="fill"
@@ -238,6 +270,8 @@ function Ide({ project, files, changed }: { project: boolean; files: SourceFile[
                   <dd>Search all files</dd>
                   <dt>{CTRL}F</dt>
                   <dd>Search the open file</dd>
+                  <dt>F12</dt>
+                  <dd>Go to where a name comes from</dd>
                 </dl>
               </>
             )}
@@ -245,6 +279,59 @@ function Ide({ project, files, changed }: { project: boolean; files: SourceFile[
         )}
       </section>
     </div>
+  )
+}
+
+/** A file of the project, to edit. */
+function OpenFile(p: {
+  file: Opened
+  files: Opened[]
+  mark?: Lines
+  jump: number
+  open: (name: string, lines?: Lines) => void
+}) {
+  const { file } = p
+  const buffer = bufferOf(file)
+  useSyncExternalStore(buffer.watch, buffer.snapshot)
+  const { problems, typed } = useProblems(file, buffer)
+  const [panel, setPanel] = useState<Panel>()
+  const [dialog, setDialog] = useState<'rename' | 'discard'>()
+  const [said, setSaid] = useState('')
+  useEffect(() => {
+    if (!said) return
+    const t = setTimeout(() => setSaid(''), 5000)
+    return () => clearTimeout(t)
+  }, [said])
+  const hooks: Hooks = {
+    typed: () => {
+      setSaid('')
+      typed()
+    },
+    open: (name, lines) => (p.files.some((f) => f.name === name) ? p.open(name, lines) : setSaid(`${name} is not here.`)),
+    uses: (name, places) => setPanel({ kind: 'uses', name, places }),
+    rename: () => !isC(file.name) && setDialog('rename'),
+    pick: (n) => go(sourcePath(file.name, [n, n]), true),
+    say: setSaid,
+  }
+  const mine = useMemo(() => problems.filter((x) => x.file === file.name), [problems, file.name])
+  return (
+    <>
+      {buffer.theirs !== undefined && <Clash buffer={buffer} theirs={buffer.theirs} />}
+      <Editor buffer={buffer} before={file.before ?? file.text} mark={p.mark} jump={p.jump} problems={mine} hooks={hooks} />
+      {panel && <Below panel={panel} file={file.name} files={p.files} problems={problems} open={hooks.open} close={() => setPanel(undefined)} />}
+      <EditBar
+        buffer={buffer}
+        drafted={file.before !== null}
+        problems={problems}
+        said={said}
+        show={setPanel}
+        panel={panel}
+        hooks={hooks}
+        discard={() => setDialog('discard')}
+      />
+      {dialog === 'rename' && <Rename buffer={buffer} close={() => setDialog(undefined)} />}
+      {dialog === 'discard' && <DiscardFile buffer={buffer} close={() => setDialog(undefined)} />}
+    </>
   )
 }
 

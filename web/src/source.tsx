@@ -4,17 +4,18 @@ import { Decoration, EditorView, lineNumbers, type BlockInfo, type DecorationSet
 import { tags as t } from '@lezer/highlight'
 import { useEffect, useRef, useState } from 'react'
 import { useLoad } from './api'
-import { outline, sourcePath, type Lines } from './files'
+import { foldEnd, sourcePath, type Lines } from './files'
 import type { SourceFile } from './model'
 import { Link, Wait } from './ui'
 
 const KEYWORDS = new Set(
-  'access all clock defaults device end expect extern mirrors moods moved page recipients removed rule schedule step template test then tick tile tiles when'.split(
+  'access all clock defaults device end expect extern let mirrors moods moved page recipients removed rule schedule step template test then tick tile tiles when'.split(
     ' ',
   ),
 )
 
-const loxl = StreamLanguage.define({
+export const loxl = StreamLanguage.define({
+  languageData: { commentTokens: { line: '#' }, closeBrackets: { brackets: ['(', '[', '"'] } },
   token(s) {
     if (s.eatSpace()) return null
     if (s.match(/#.*/)) return 'comment'
@@ -41,7 +42,8 @@ const C_KEYWORDS = new Set(
 )
 
 /** The C of a Program block. */
-const c = StreamLanguage.define<{ comment: boolean }>({
+export const c = StreamLanguage.define<{ comment: boolean }>({
+  languageData: { commentTokens: { line: '//' }, closeBrackets: { brackets: ['(', '[', '{', '"'] } },
   startState: () => ({ comment: false }),
   token(s, state) {
     if (state.comment || s.match('/*')) {
@@ -67,7 +69,7 @@ const c = StreamLanguage.define<{ comment: boolean }>({
 /** Whether a file is a C program. */
 export const isC = (name?: string) => !!name?.endsWith('.c')
 
-const colors = HighlightStyle.define([
+export const colors = HighlightStyle.define([
   { tag: t.comment, color: 'var(--mute)', fontStyle: 'italic' },
   { tag: t.string, color: 'var(--str)' },
   { tag: t.number, color: 'var(--num)' },
@@ -77,8 +79,8 @@ const colors = HighlightStyle.define([
 ])
 
 /** Marks the lines a link is about. */
-const setMark = StateEffect.define<Lines | undefined>()
-const marked = StateField.define<DecorationSet>({
+export const setMark = StateEffect.define<Lines | undefined>()
+export const marked = StateField.define<DecorationSet>({
   create: () => Decoration.none,
   update(old, tr) {
     let now = old.map(tr.changes)
@@ -97,19 +99,17 @@ function markLines(state: EditorState, lines?: Lines): DecorationSet {
   return Decoration.set(at)
 }
 
-/** Folds what the outline shows. */
-const folding = (text: string) => {
-  const ends = new Map(outline(text).map((e) => [e.lines[0], e.lines[1]]))
-  return [
-    foldService.of((state, from) => {
-      const line = state.doc.lineAt(from)
-      const end = ends.get(line.number)
-      return end && end > line.number && end <= state.doc.lines ? { from: line.to, to: state.doc.line(end).to } : null
-    }),
-    codeFolding(),
-    foldGutter(),
-  ]
-}
+/** Folds blocks and sets. */
+export const folding = [
+  foldService.of((state, from) => {
+    const doc = state.doc
+    const line = doc.lineAt(from)
+    const end = foldEnd((n) => doc.line(n).text, line.number, doc.lines)
+    return end ? { from: line.to, to: doc.line(end).to } : null
+  }),
+  codeFolding(),
+  foldGutter(),
+]
 
 /** Where an editor is scrolled to. */
 export type Snapshot = ReturnType<EditorView['scrollSnapshot']>
@@ -154,7 +154,7 @@ export function Code({ text, first = 1, className, label, mark, jump, scrolled, 
         doc: text,
         extensions: [
           lineNumbers({ formatNumber: (n) => String(n + first - 1), domEventHandlers: click }),
-          whole && !isC(label) ? folding(text) : [],
+          whole && !isC(label) ? folding : [],
           EditorState.readOnly.of(true),
           EditorView.editable.of(false),
           // so that the keyboard can scroll it

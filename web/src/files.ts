@@ -113,6 +113,21 @@ const balance = (code: string) => [...code].reduce((n, c) => n + (c === '(' ? 1 
 const BLOCK = /^(extern\s+)?([a-z]\w*)\s*=(?!=)\s*(?:([A-Z]\w*)\s*\()?/
 const SET = /^(moods|rule|schedule|tiles|access|recipients)\s+([a-z]\w*)/
 
+/** The last line of what starts at a line, to fold it. Looks at no more lines than it must. */
+export function foldEnd(line: (n: number) => string, n: number, last: number): number | undefined {
+  const first = bare(line(n))
+  if (/^(template|test|moods|rule|schedule|tiles|access|recipients)\s+[^=(.]/.test(first)) {
+    for (let i = n + 1; i <= last; i++) if (/^end\b/.test(line(i))) return i
+    return
+  }
+  if (!/=\s*[A-Z]\w*\s*\(/.test(first)) return
+  let depth = balance(first)
+  for (let i = n + 1; depth > 0 && i <= last; i++) {
+    depth += balance(bare(line(i)))
+    if (depth <= 0) return i
+  }
+}
+
 /** What a file defines. */
 export function outline(text: string): Entry[] {
   const lines = text.split('\n')
@@ -196,4 +211,23 @@ export function grep(files: SourceFile[], query: string, max = 300): { found: { 
     if (hits.length) found.push({ file: f.name, hits })
   }
   return { found, more: false }
+}
+
+// ── C ────────────────────────────────────────────────────────────────────────
+
+/** The brackets of a C program without a partner: where they are in the text. */
+export function unpaired(text: string): number[] {
+  const open: number[] = []
+  const alone: number[] = []
+  // comments and texts hide brackets
+  for (const m of text.matchAll(/\/\/.*|\/\*[^]*?(?:\*\/|$)|"(?:[^"\\\n]|\\.)*"?|'(?:[^'\\\n]|\\.)*'?|[()[\]{}]/g)) {
+    const i = '([{'.indexOf(m[0])
+    if (i >= 0) open.push(m.index)
+    else if (')]}'.includes(m[0])) {
+      const at = open.at(-1)
+      if (at !== undefined && '([{'.indexOf(text[at]) === ')]}'.indexOf(m[0])) open.pop()
+      else alone.push(m.index)
+    }
+  }
+  return [...open, ...alone].sort((a, b) => a - b)
 }
