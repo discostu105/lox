@@ -428,7 +428,8 @@ pub(crate) fn push_saying(
     }
     let mut compiled = compiled_doc.to_bytes();
     lock.save(&scratch_lock)?;
-    let (pending, kept_custom, _) = check_custom_changes(ms, opts, &live_xml, &mut compiled, say)?;
+    let (pending, kept_custom, seen) =
+        check_custom_changes(ms, opts, &live_xml, &mut compiled, say)?;
     let compiled_path = file("push.Loxone");
     fs::write(&compiled_path, &compiled)?;
 
@@ -546,6 +547,10 @@ pub(crate) fn push_saying(
             compiled_path.display()
         ));
         return Ok(report);
+    }
+
+    if !opts.discard_custom_changes {
+        check_still(ms, seen)?;
     }
 
     // 6. Upload, then load it: a program restart, or a reboot.
@@ -1240,6 +1245,23 @@ fn record_app_changes(ms: &dyn Miniserver, root: &Path, say: &dyn Fn(&str)) -> R
 
 type CustomFiles = Vec<(String, Vec<u8>)>;
 
+/// Right before the upload: the app may have changed something since the
+/// custom changes were `seen`.
+fn check_still(ms: &dyn Miniserver, mut seen: CustomFiles) -> Result<()> {
+    let mut now = ms.custom_changes().with_context(|| {
+        format!(
+            "Cannot check {} once more before the upload",
+            ftp::CUSTOM_CHANGES_DIR
+        )
+    })?;
+    now.sort();
+    seen.sort();
+    if now != seen {
+        bail!("Somebody changed something in the app during the push. Nothing was uploaded.");
+    }
+    Ok(())
+}
+
 /// Check the custom changes an upload would delete. Returns the pending ones,
 /// the app-owned ones carried into `compiled` (phone push settings), and the
 /// files it saw.
@@ -1678,6 +1700,9 @@ mod tests {
         /// How many reads of it fail after loading an upload
         silent_after_load: std::cell::Cell<usize>,
         starts: Vec<i64>,
+        /// What the app adds to `custom` once it was listed
+        custom_later: Vec<(String, Vec<u8>)>,
+        listed: std::cell::Cell<bool>,
     }
 
     impl FakeMiniserver {
@@ -1693,6 +1718,8 @@ mod tests {
                 rules_changed: RefCell::new(Ok(Some(1_000))),
                 silent_after_load: Default::default(),
                 starts: Vec::new(),
+                custom_later: Vec::new(),
+                listed: Default::default(),
             }
         }
     }
@@ -1733,10 +1760,13 @@ mod tests {
             ))
         }
         fn custom_changes(&self) -> Result<Vec<(String, Vec<u8>)>> {
-            let files = self
+            let mut files = self
                 .custom
                 .clone()
                 .ok_or_else(|| anyhow!("550 Permission denied"))?;
+            if self.listed.replace(true) {
+                files.extend(self.custom_later.clone());
+            }
             Ok(files)
         }
         fn upload(&self, zip: &[u8]) -> Result<()> {
@@ -2565,6 +2595,24 @@ mod tests {
         assert!(err.contains("1 custom change(s)"), "{err}");
         assert!(err.contains(&format!("\"{title}\"")), "{err}");
         assert!(ms.uploaded.borrow().is_none());
+    }
+
+    #[test]
+    fn push_refuses_a_custom_change_made_meanwhile() {
+        let dir = project();
+        let (mut ms, _) = with_custom_change(dir.path());
+        ms.custom_later = ms.custom.replace(Vec::new()).unwrap();
+        let toml = fs::read_to_string(dir.path().join("lox.toml")).unwrap();
+        let e = push(&ms, &options(dir.path(), true), true)
+            .unwrap_err()
+            .to_string();
+        assert!(e.contains("Nothing was uploaded"), "{e}");
+        assert!(ms.uploaded.borrow().is_none());
+        assert_eq!(ms.applies(), 0);
+        assert_eq!(
+            fs::read_to_string(dir.path().join("lox.toml")).unwrap(),
+            toml
+        );
     }
 
     #[test]
