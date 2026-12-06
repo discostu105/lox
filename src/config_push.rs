@@ -167,7 +167,7 @@ impl Miniserver for LiveMiniserver {
 
 /// `/jdev/sps/state` while the program runs (the Web Services list: 5 =
 /// "PLC running").
-const PLC_RUNNING: &str = "5";
+pub(crate) const PLC_RUNNING: &str = "5";
 
 /// The project file that holds the rules' change time after the last
 /// verified push (unix seconds).

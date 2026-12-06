@@ -13,6 +13,7 @@ use tokio::sync::{broadcast, mpsc, watch};
 
 use super::journal::Journal;
 use crate::config::Config;
+use crate::config_push::PLC_RUNNING;
 use crate::control_history;
 use crate::logic::Logic;
 
@@ -21,6 +22,10 @@ use crate::logic::Logic;
 const SETTLE: Duration = Duration::from_secs(2);
 /// After a connect: a Miniserver that just started has enough to do.
 const REST: Duration = Duration::from_secs(60);
+/// Before connecting again, the program must have run this long.
+const CALM: Duration = Duration::from_secs(30);
+/// Between two looks at whether the program runs.
+const LOOK: Duration = Duration::from_secs(10);
 /// Between two reads of history.
 const PACE: Duration = Duration::from_millis(150);
 const REREAD: Duration = Duration::from_secs(15 * 60);
@@ -140,6 +145,33 @@ pub struct Hub {
     program: tokio::sync::Mutex<Option<Arc<Program>>>,
     /// Messages for the open pages: (event, JSON)
     tx: broadcast::Sender<(&'static str, String)>,
+    /// A save runs: stay away from the Miniserver.
+    paused: watch::Sender<bool>,
+}
+
+/// Keeps the hub disconnected while it lives.
+pub struct Pause(Arc<Hub>);
+
+impl Drop for Pause {
+    fn drop(&mut self) {
+        self.0.paused.send_replace(false);
+    }
+}
+
+/// Wait until `running` has said yes for [`CALM`] without a break.
+async fn calm<F: Future<Output = bool>>(mut running: impl FnMut() -> F) {
+    let mut since = None;
+    loop {
+        if running().await {
+            let since = since.get_or_insert_with(tokio::time::Instant::now);
+            if since.elapsed() >= CALM {
+                return;
+            }
+        } else {
+            since = None;
+        }
+        tokio::time::sleep(LOOK).await;
+    }
 }
 
 impl Drop for Hub {
@@ -160,6 +192,7 @@ impl Hub {
             journal: Mutex::new(journal),
             program: tokio::sync::Mutex::new(None),
             tx: broadcast::channel(256).0,
+            paused: watch::channel(false).0,
         }
     }
 
@@ -177,6 +210,21 @@ impl Hub {
         v["values"] = json!(*self.values.read().unwrap());
         v["online"] = (*self.online.read().unwrap()).into();
         v
+    }
+
+    /// Disconnect from the Miniserver until the result is dropped.
+    pub fn pause(self: &Arc<Self>) -> Pause {
+        self.paused.send_replace(true);
+        Pause(self.clone())
+    }
+
+    async fn program_runs(&self) -> bool {
+        if *self.paused.borrow() {
+            return false;
+        }
+        self.with_client(|c| Ok(c.value("/jdev/sps/state")?))
+            .await
+            .is_ok_and(|v| v.trim() == PLC_RUNNING)
     }
 
     /// Run a Miniserver request off the async workers.
@@ -308,9 +356,19 @@ impl Hub {
     pub async fn follow(self: Arc<Self>) {
         let (touch, touched) = mpsc::unbounded_channel();
         tokio::spawn(self.clone().record(touched));
-        let (_stop, stop) = watch::channel(false);
+        let mut pause = self.paused.subscribe();
         let mut attempt = 0u32;
         loop {
+            // A Miniserver that just restarted is left alone for a while.
+            if attempt > 0 {
+                let _ = pause.wait_for(|p| !p).await;
+                calm(|| self.program_runs()).await;
+            }
+            pause.mark_unchanged();
+            if *pause.borrow() {
+                attempt = attempt.max(1);
+                continue;
+            }
             // at the start too: the structure came from the cache
             if let Err(e) = self.refresh_house().await
                 && attempt <= 1
@@ -325,7 +383,7 @@ impl Hub {
             let up = connected.clone();
             let res = loxone_client::stream::stream_session(
                 &self.cfg.connection(),
-                stop.clone(),
+                pause.clone(),
                 move || {
                     let _ = connected.set(std::time::Instant::now());
                     live.set_online(true)
@@ -441,6 +499,27 @@ pub mod tests {
             structure,
             Journal::open(dir.join("activity.jsonl")),
         )
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn connects_again_once_the_program_has_run_for_a_while() {
+        let start = tokio::time::Instant::now();
+        // down, up for two looks, down again, then up for good
+        let mut looks = [false, true, true, false].into_iter();
+        calm(|| std::future::ready(looks.next().unwrap_or(true))).await;
+        assert_eq!(start.elapsed(), LOOK * 4 + CALM);
+    }
+
+    #[test]
+    fn a_pause_ends_the_session_and_itself() {
+        let dir = tempfile::tempdir().unwrap();
+        let hub = Arc::new(hub(dir.path()));
+        let session = hub.paused.subscribe();
+        let pause = hub.pause();
+        assert!(session.has_changed().unwrap());
+        assert!(*session.borrow());
+        drop(pause);
+        assert!(!*hub.paused.borrow());
     }
 
     fn value(uuid: &str, value: f64) -> StateEvent {

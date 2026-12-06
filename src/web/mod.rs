@@ -701,6 +701,8 @@ fn start_save(
     progress(&app, running("Starting"));
     tokio::spawn(async move {
         let _busy = busy;
+        // the save restarts the program
+        let _pause = app.hub.pause();
         let a = app.clone();
         let done = tokio::task::spawn_blocking(move || {
             let subject = match subject {
