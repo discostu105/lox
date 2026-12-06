@@ -14,6 +14,8 @@ export interface Draft {
     }[]
     other: string[]
   } | null
+  /** What touches doors, alarms and the like */
+  delicate?: string[]
   error: string | null
 }
 
@@ -101,7 +103,8 @@ export function ChangesPage({ draft, saving, fresh, outside }: { draft?: Draft; 
   useEffect(() => look(true), [])
   const open = count(draft) > 0
   const kept = outside?.kept ?? []
-  const save = () => (kept.length ? setAsk(true) : run('POST', 'save'))
+  const delicate = draft?.delicate ?? []
+  const save = () => (kept.length || delicate.length ? setAsk(true) : run('POST', 'save'))
   const running = saving?.running ?? false
   const problem = error || draft?.error || (!running && saving?.error) || ''
   return (
@@ -176,8 +179,18 @@ export function ChangesPage({ draft, saving, fresh, outside }: { draft?: Draft; 
           {!running &&
             (ask ? (
               <Confirm yes="Save" done={() => run('POST', 'save', { confirmed: true })} cancel={() => setAsk(false)}>
-                <b>This overwrites what somebody changed on the Miniserver:</b>
-                <List of={kept} />
+                {!!delicate.length && (
+                  <>
+                    <b>This may be about doors, alarms or the heating:</b>
+                    <List of={delicate} />
+                  </>
+                )}
+                {!!kept.length && (
+                  <>
+                    <b>This overwrites what somebody changed on the Miniserver:</b>
+                    <List of={kept} />
+                  </>
+                )}
               </Confirm>
             ) : (
               <>

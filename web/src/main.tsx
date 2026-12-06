@@ -1,6 +1,7 @@
 import { StrictMode, useEffect, useRef, useState, type CSSProperties, type FormEvent, type KeyboardEvent } from 'react'
 import { createRoot } from 'react-dom/client'
 import { load, useLive, useLoad } from './api'
+import { ChatPanel, isWish, useChat, type Overview } from './chat'
 import { ChangesPage, count, DraftBar, type Draft } from './changes'
 import { SourcePage } from './ide'
 import { color, inRoom, isOn, kindOf, rooms, search, temperature, type House } from './model'
@@ -49,11 +50,15 @@ function Login({ done }: { done: () => void }) {
   )
 }
 
-function Search({ house }: { house: House }) {
+/** `ask` and `chat` are there if there is an assistant. */
+function Search({ house, ask, chat }: { house: House; ask?: (text: string) => void; chat?: () => void }) {
   const [query, setQuery] = useState('')
-  const [pick, setPick] = useState(0)
+  const [pick, setPick] = useState<number>()
   const input = useRef<HTMLInputElement>(null)
   const found = search(house, query)
+  const rows = found.length + (ask ? 1 : 0)
+  const at = pick ?? (ask && isWish(query, found.length) ? found.length : 0)
+  const label = ask ? 'Find or ask something' : 'Find a room, light or blind'
   useEffect(() => {
     const key = (e: globalThis.KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key === 'k') {
@@ -69,12 +74,18 @@ function Search({ house }: { house: House }) {
     input.current?.blur()
     go(path)
   }
+  const tell = () => {
+    if (!ask) return
+    ask(query)
+    setQuery('')
+    input.current?.blur()
+  }
   const key = (e: KeyboardEvent) => {
     if (e.key === 'Escape') setQuery('')
     const step = { ArrowDown: 1, ArrowUp: -1 }[e.key]
-    if (step && found.length) {
+    if (step && rows) {
       e.preventDefault()
-      setPick((pick + step + found.length) % found.length)
+      setPick((at + step + rows) % rows)
     }
   }
   return (
@@ -83,13 +94,15 @@ function Search({ house }: { house: House }) {
       role="search"
       onSubmit={(e) => {
         e.preventDefault()
-        if (found[pick]) open(found[pick].path)
+        if (!query.trim()) return
+        if (found[at]) open(found[at].path)
+        else tell()
       }}
     >
       {query.trim() && (
         <div className="card srl">
           {found.map((f, i) => (
-            <button type="button" key={f.path} className={`row ${i === pick ? 'pk' : ''}`} onClick={() => open(f.path)}>
+            <button type="button" key={f.path} className={`row ${i === at ? 'pk' : ''}`} onClick={() => open(f.path)}>
               <Icon name={f.kind} />
               <div>
                 <b>{f.title}</b>
@@ -97,22 +110,37 @@ function Search({ house }: { house: House }) {
               </div>
             </button>
           ))}
-          {!found.length && <p className="m none">Nothing found</p>}
+          {ask ? (
+            <button type="button" className={`row ${at === found.length ? 'pk' : ''}`} onClick={tell}>
+              <Icon name="chat" />
+              <div>
+                <b>Ask the assistant</b>
+                <span className="m">{query}</span>
+              </div>
+            </button>
+          ) : (
+            !found.length && <p className="m none">Nothing found</p>
+          )}
         </div>
       )}
       <Icon name="find" />
       <input
         ref={input}
         value={query}
-        placeholder="Find a room, light or blind"
-        aria-label="Find a room, light or blind"
+        placeholder={label}
+        aria-label={label}
         autoComplete="off"
         onChange={(e) => {
           setQuery(e.target.value)
-          setPick(0)
+          setPick(undefined)
         }}
         onKeyDown={key}
       />
+      {chat && (
+        <button type="button" className="ib" aria-label="Assistant" onClick={chat}>
+          <Icon name="chat" />
+        </button>
+      )}
     </form>
   )
 }
@@ -196,6 +224,9 @@ function App() {
   const live = useLive(open === true)
   const draft = useLoad<Draft>(open && live.house ? 'draft' : null, live.draft).data
   const outside = useLoad<Outside>(open && live.house ? 'outside' : null, live.outside).data
+  const ai = useLoad<Overview>(open && live.house ? 'ai' : null).data?.on ?? false
+  const chat = useChat()
+  const talking = ai && chat.open
   const [page = '', id] = usePath()
   const house = live.house
 
@@ -234,7 +265,7 @@ function App() {
   const props = house && { house, fresh: live.activity, draft: live.draft, busy: live.saving?.running ?? false }
   const back = page === 'control' && control?.room ? `/room/${control.room}` : page === 'activity' && id ? `/room/${id}` : '/'
   return (
-    <div className={page === 'source' ? 'frame src' : 'frame'}>
+    <div className={`frame ${page === 'source' ? 'src' : ''} ${talking ? 'talk' : ''}`}>
       <Rail house={house} page={page} id={id} room={room} unsaved={count(draft)} theme={theme} flip={flip} />
       <main className="app">
         {page !== 'source' && (
@@ -299,9 +330,10 @@ function App() {
       {house && (
         <div className="dock">
           {page !== 'changes' && <DraftBar draft={draft} saving={live.saving} outside={outside} />}
-          <Search house={house} />
+          <Search house={house} ask={ai ? chat.ask : undefined} chat={ai ? (chat.open ? chat.hide : chat.show) : undefined} />
         </div>
       )}
+      {talking && <ChatPanel chat={chat} news={live.news} fresh={live.again + live.draft} saving={live.saving} />}
     </div>
   )
 }
