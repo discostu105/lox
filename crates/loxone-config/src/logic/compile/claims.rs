@@ -131,6 +131,16 @@ pub(super) fn apply_sets(doc: &mut LoxoneDoc, lock: &mut Lockfile, cx: &Rebuild)
             .externs()
             .find(|e| e.slug == s.target.slug)
             .map_or("", |e| e.block_type.as_str());
+        // A wired input ignores its value. The source's own wires into
+        // the port are refused statically, so this one is the GUI's.
+        if port_has_inputs(doc, &target.port_uuid) {
+            return Err(Error::Compile(format!(
+                "`{}.{}`: the port is wired in Loxone Config, and a wired input \
+                 ignores its value. Remove the wire in Loxone Config, or bind a \
+                 wire in source instead of the value.",
+                s.target.slug, s.target.port
+            )));
+        }
         let value = module
             .resolve_value_for(&s.value, extern_type, &s.target.slug, &s.target.port)?
             .into_owned();

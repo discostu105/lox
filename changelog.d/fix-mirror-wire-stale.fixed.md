@@ -1,0 +1,1 @@
+- **`lox logic compile`** removes a ref's wire into an actor when the source drops the write that fed the ref or replaces it with a value. Before, the actor kept that wire next to the value, and the wire won. A value on a port that Loxone Config wired is refused.

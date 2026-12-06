@@ -191,6 +191,7 @@ pub(super) fn draw_wires(
     }
     lock.extern_wires.sort();
     lock.extern_wires.dedup();
+    withdraw_unfed_routes(doc, lock, &routes, old_wires, &snap.base_wires);
     // A wire this base carried that the source no longer draws was
     // withdrawn — tombstone it so pre-deployment bases keep losing
     // it instead of passing it through.
@@ -285,7 +286,7 @@ fn draw_wire(
     let from_is_ref = endpoint_type(&from_ref.slug, &from.owner_uuid).is_some_and(is_ref_type);
     let to_is_ref = endpoint_type(&to_ref.slug, &to.owner_uuid).is_some_and(is_ref_type);
     if !from_is_ref && !to_is_ref {
-        route_through_mirrors(doc, cx, routes, from_ref, to_ref, &mut from, &mut to)?;
+        route_through_mirrors(doc, lock, cx, routes, from_ref, to_ref, &mut from, &mut to)?;
     }
     let key = (to.port_uuid.clone(), from.port_uuid.clone());
     let flg = residue
@@ -310,8 +311,10 @@ fn draw_wire(
 }
 
 /// Reroutes a wire's ends through the mirrors on the relevant page.
+#[allow(clippy::too_many_arguments)]
 fn route_through_mirrors(
     doc: &mut LoxoneDoc,
+    lock: &mut Lockfile,
     cx: &Rebuild,
     routes: &Routes,
     from_ref: &PortRef,
@@ -372,8 +375,16 @@ fn route_through_mirrors(
         let pin = |c: &MirrorRoute| base_wires.contains(&(from.port_uuid.clone(), c.port.clone()));
         match pick_route(cands, from_page.as_ref(), &pin) {
             Ok(Some(r)) => {
-                // A managed sink is fed by the ref again.
-                if let Some(aq) = r.feeds.as_ref().filter(|_| !to.is_extern) {
+                // A managed sink is fed by the ref again, and so is an
+                // extern whose distribution wire a withdrawn route took
+                // along: this base predates that compile's deployment.
+                let revived = r.feeds.as_ref().is_some_and(|aq| {
+                    lock.removed_wires.remove(&LockedWire {
+                        from: aq.clone(),
+                        to: to.port_uuid.clone(),
+                    })
+                });
+                if let Some(aq) = r.feeds.as_ref().filter(|_| !to.is_extern || revived) {
                     let key = (to.port_uuid.clone(), aq.clone());
                     add_wire(
                         doc,
@@ -416,4 +427,41 @@ fn route_through_mirrors(
         }
     }
     Ok(())
+}
+
+/// A route through a GUI-drawn `OutputRef` belongs to the wire that feeds
+/// the ref's `AI`. When the source withdraws that wire and nothing else
+/// feeds the `AI`, the ref's `AQ` → sink wire goes too, and is tombstoned
+/// like any withdrawn wire. Otherwise the sink keeps a wire from a dead
+/// ref, next to the value the source may now write. The ref itself stays
+/// on its page, unwired: it is Loxone Config's object.
+fn withdraw_unfed_routes(
+    doc: &mut LoxoneDoc,
+    lock: &mut Lockfile,
+    routes: &Routes,
+    old_wires: &[LockedWire],
+    base_wires: &BTreeSet<(String, String)>,
+) {
+    // The base fed the ref from a wire of ours: one the previous compile
+    // drew, or one withdrawn before this base was deployed.
+    let fed_by_us = |ai: &str, lock: &Lockfile| {
+        old_wires
+            .iter()
+            .chain(&lock.removed_wires)
+            .any(|w| w.to == ai && base_wires.contains(&(w.from.clone(), w.to.clone())))
+    };
+    for (sink, cands) in &routes.out_routes {
+        for r in cands {
+            let Some(aq) = &r.feeds else { continue };
+            if !fed_by_us(&r.port, lock) || port_has_inputs(doc, &r.port) {
+                continue;
+            }
+            if remove_wire(doc, aq, sink) {
+                lock.removed_wires.insert(LockedWire {
+                    from: aq.clone(),
+                    to: sink.clone(),
+                });
+            }
+        }
+    }
 }

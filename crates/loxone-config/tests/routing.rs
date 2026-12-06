@@ -362,3 +362,192 @@ fn explicit_ref_externs_still_wire_literally() {
     let spiegel_aq = port_of(&xml, "<C Type=\"InputRef\"", "AQ");
     assert_eq!(inputs_of(&xml, "Title=\"anzeige\"", "I1"), vec![spiegel_aq]);
 }
+
+/// The `Def=` of connector `key` on the marked element.
+fn def_of(xml: &str, marker: &str, key: &str) -> Option<String> {
+    let at = xml.find(marker).unwrap_or_else(|| panic!("no {marker}"));
+    let el_end = xml[at..].find("</C>").map_or(xml.len(), |e| at + e);
+    let seg = &xml[at..el_end];
+    let co = seg.find(&format!("<Co K=\"{key}\""))?;
+    let tag = &seg[co..co + seg[co..].find('>').unwrap()];
+    let d = tag.find(" Def=\"")? + 6;
+    Some(tag[d..d + tag[d..].find('"').unwrap()].to_string())
+}
+
+/// The lock's withdrawn wires as (from, to).
+fn removed_wires(dir: &Path) -> Vec<(String, String)> {
+    let lock: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(dir.join("haus.lock.json")).unwrap())
+            .unwrap();
+    lock["removed_wires"]
+        .as_array()
+        .map(|ws| {
+            ws.iter()
+                .map(|w| {
+                    (
+                        w["from"].as_str().unwrap().to_string(),
+                        w["to"].as_str().unwrap().to_string(),
+                    )
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+const ROUTED_WRITE: &str = "extern aktor = VirtualIn(iname: \"VI3\")\n\
+     \n\
+     anzeige = And()\n\
+     \n\
+     aktor.Qm <- anzeige.Q\n";
+
+/// A project whose previous compile wrote `aktor.Qm` through the
+/// GUI-drawn `OutputRef` on its page, deployed: its output is the base.
+fn deployed_routed_write(name: &str, next_module: &str) -> (PathBuf, String) {
+    // The GUI's own feed of the mirror goes, so only the source feeds it.
+    let base = base_with_mirrors(&format!("{name}-base"));
+    let xml = std::fs::read_to_string(&base).unwrap();
+    let halter_q = port_of(&xml, "Title=\"halter\"", "Q");
+    let xml = xml.replace(&format!("<In Input=\"{halter_q}\"/>"), "");
+    assert_eq!(
+        inputs_of(&xml, "<C Type=\"OutputRef\"", "AI"),
+        Vec::<String>::new()
+    );
+    let base = base.with_file_name("haus-unfed.Loxone");
+    std::fs::write(&base, xml).unwrap();
+    let first = make_project(
+        &format!("{name}-first"),
+        "Beschattung",
+        ROUTED_WRITE,
+        Some(&base),
+    );
+    let out = loxl(&first, &["compile"]);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let deployed = std::fs::read_to_string(first.join("out.Loxone")).unwrap();
+    let aus_aq = port_of(&deployed, "<C Type=\"OutputRef\"", "AQ");
+    assert_eq!(
+        inputs_of(&deployed, "IName=\"VI3\"", "Qm"),
+        vec![aus_aq.clone()],
+        "the route feeds the actor from the mirror"
+    );
+    let next = make_project(
+        &format!("{name}-next"),
+        "Beschattung",
+        next_module,
+        Some(&first.join("out.Loxone")),
+    );
+    std::fs::copy(first.join("haus.lock.json"), next.join("haus.lock.json")).unwrap();
+    (next, aus_aq)
+}
+
+#[test]
+fn a_value_replacing_a_routed_write_withdraws_the_mirror_wire() {
+    let (dir, aus_aq) = deployed_routed_write(
+        "routing-value",
+        "extern aktor = VirtualIn(iname: \"VI3\")\n\
+         \n\
+         anzeige = And()\n\
+         \n\
+         aktor.Qm = 1\n",
+    );
+    let out = loxl(&dir, &["compile"]);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let xml = std::fs::read_to_string(dir.join("out.Loxone")).unwrap();
+    // The port takes the value and no wire; the mirror stays, unwired.
+    assert_eq!(inputs_of(&xml, "IName=\"VI3\"", "Qm"), Vec::<String>::new());
+    assert_eq!(def_of(&xml, "IName=\"VI3\"", "Qm").as_deref(), Some("1"));
+    assert_eq!(
+        inputs_of(&xml, "<C Type=\"OutputRef\"", "AI"),
+        Vec::<String>::new()
+    );
+    let qm = port_of(&xml, "IName=\"VI3\"", "Qm");
+    assert!(
+        removed_wires(&dir).contains(&(aus_aq, qm)),
+        "the mirror wire is tombstoned"
+    );
+    let before = std::fs::read(dir.join("out.Loxone")).unwrap();
+    assert!(loxl(&dir, &["compile"]).status.success());
+    assert_eq!(before, std::fs::read(dir.join("out.Loxone")).unwrap());
+}
+
+#[test]
+fn a_removed_routed_write_withdraws_the_mirror_wire() {
+    let (dir, aus_aq) = deployed_routed_write(
+        "routing-removed",
+        "extern aktor = VirtualIn(iname: \"VI3\")\n\
+         \n\
+         anzeige = And()\n",
+    );
+    let out = loxl(&dir, &["compile"]);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let xml = std::fs::read_to_string(dir.join("out.Loxone")).unwrap();
+    assert_eq!(inputs_of(&xml, "IName=\"VI3\"", "Qm"), Vec::<String>::new());
+    assert_eq!(def_of(&xml, "IName=\"VI3\"", "Qm"), None);
+    assert!(xml.contains("<C Type=\"OutputRef\""), "the mirror stays");
+    let qm = port_of(&xml, "IName=\"VI3\"", "Qm");
+    assert!(removed_wires(&dir).contains(&(aus_aq, qm)));
+}
+
+#[test]
+fn a_restored_routed_write_draws_the_mirror_wire_again() {
+    // The value went in, then the write came back before that compile
+    // was deployed: the older base still carries the route.
+    let (dir, aus_aq) = deployed_routed_write(
+        "routing-restored",
+        "extern aktor = VirtualIn(iname: \"VI3\")\n\
+         \n\
+         anzeige = And()\n\
+         \n\
+         aktor.Qm = 1\n",
+    );
+    assert!(loxl(&dir, &["compile"]).status.success());
+    std::fs::write(dir.join("src/main.loxl"), ROUTED_WRITE).unwrap();
+    let out = loxl(&dir, &["compile"]);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let xml = std::fs::read_to_string(dir.join("out.Loxone")).unwrap();
+    let qm = port_of(&xml, "IName=\"VI3\"", "Qm");
+    assert_eq!(inputs_of(&xml, "IName=\"VI3\"", "Qm"), vec![aus_aq.clone()]);
+    assert_eq!(def_of(&xml, "IName=\"VI3\"", "Qm"), None);
+    let anzeige_q = port_of(&xml, "Title=\"anzeige\"", "Q");
+    assert_eq!(
+        inputs_of(&xml, "<C Type=\"OutputRef\"", "AI"),
+        vec![anzeige_q]
+    );
+    assert!(!removed_wires(&dir).contains(&(aus_aq, qm)));
+}
+
+#[test]
+fn a_value_on_a_port_the_gui_wired_is_refused() {
+    // Here the source never fed the mirror: its wires are Loxone Config's.
+    let base = base_with_mirrors("routing-gui-wired-base");
+    let dir = make_project(
+        "routing-gui-wired",
+        "Beschattung",
+        "extern aktor = VirtualIn(iname: \"VI3\")\n\
+         \n\
+         aktor.Qm = 1\n",
+        Some(&base),
+    );
+    let out = loxl(&dir, &["compile"]);
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(!out.status.success());
+    assert!(
+        err.contains("`aktor.Qm`") && err.contains("wired in Loxone Config"),
+        "{err}"
+    );
+}
