@@ -5,6 +5,7 @@
 //! (server-sent events). Edits collect in a draft; saving it pushes the project
 //! to the Miniserver.
 
+mod ai;
 mod hub;
 mod journal;
 mod live;
@@ -67,6 +68,15 @@ pub enum WebCmd {
         /// Lox Logic project whose source to show (default: lox.toml here, else the Miniserver's program)
         #[arg(long, value_name = "DIR")]
         project: Option<PathBuf>,
+        /// OpenAI-compatible API for the assistant, up to /chat/completions. The key comes from LOX_WEB_AI_KEY
+        #[arg(long, env = "LOX_WEB_AI_URL", value_name = "URL")]
+        ai_url: Option<String>,
+        /// Language model of the assistant
+        #[arg(long, env = "LOX_WEB_AI_MODEL", value_name = "MODEL")]
+        ai_model: Option<String>,
+        /// How to send the key of the assistant
+        #[arg(long, env = "LOX_WEB_AI_AUTH", value_enum, default_value = "bifrost")]
+        ai_auth: ai::llm::Auth,
     },
 }
 
@@ -75,7 +85,16 @@ pub fn cmd_web(ctx: &RunContext, action: WebCmd) -> Result<()> {
         listen,
         password,
         project,
+        ai_url,
+        ai_model,
+        ai_auth,
     } = action;
+    let ai = ai::llm::Settings::new(
+        ai_url,
+        ai_model,
+        std::env::var("LOX_WEB_AI_KEY").ok(),
+        ai_auth,
+    )?;
     let password = password.filter(|p| !p.is_empty());
     if password.is_none() && !listen.ip().is_loopback() {
         bail!(
@@ -114,6 +133,9 @@ pub fn cmd_web(ctx: &RunContext, action: WebCmd) -> Result<()> {
         saving: Mutex::default(),
         outside: Mutex::default(),
         kept: Mutex::new(load_kept(&data.join(KEPT_FILE))?),
+        ai: ai
+            .map(|s| ai::Assistant::new(s, data.join("chats"), ai::Limits::default()))
+            .transpose()?,
     });
 
     let rt = tokio::runtime::Runtime::new()?;
@@ -169,6 +191,8 @@ struct App {
     outside: Mutex<Outside>,
     /// What the next save overwrites on the Miniserver, as somebody chose
     kept: Mutex<Vec<String>>,
+    /// `None`: not set up
+    ai: Option<ai::Assistant>,
 }
 
 impl App {
@@ -211,6 +235,7 @@ fn router(app: Arc<App>) -> Router {
         .route("/session", get(session))
         .route("/login", post(login))
         .merge(private)
+        .merge(ai::routes(&app))
         .fallback(|| async { (StatusCode::NOT_FOUND, Json(json!({"error": "not found"}))) });
     Router::new()
         .nest("/api", api)
@@ -582,7 +607,9 @@ fn idle(app: &App) -> std::result::Result<tokio::sync::OwnedMutexGuard<()>, Fail
     app.busy.clone().try_lock_owned().map_err(|_| {
         Failure(
             StatusCode::CONFLICT,
-            anyhow::anyhow!("lox is busy saving. Try again in a moment."),
+            anyhow::anyhow!(
+                "lox or its assistant is busy with your changes. Try again in a moment."
+            ),
         )
     })
 }
@@ -671,15 +698,18 @@ async fn get_draft(State(app): S) -> Api {
     let names = names(&app);
     let changes = blocking(move || {
         let compiled = Workspace::open(&project, &d)?.compile()?;
-        moods::changes(&compiled, &names)
+        Ok((
+            moods::changes(&compiled, &names)?,
+            outside::delicate(&compiled.base, &compiled.doc)?,
+        ))
     })
     .await;
-    let (changes, error) = match changes {
-        Ok(c) => (Some(c), None),
-        Err(e) => (None, Some(format!("{:#}", e.1))),
+    let (changes, delicate, error) = match changes {
+        Ok((c, delicate)) => (Some(c), delicate, None),
+        Err(e) => (None, Vec::new(), Some(format!("{:#}", e.1))),
     };
     Ok(Json(
-        json!({"files": draft.files, "changes": changes, "error": error}),
+        json!({"files": draft.files, "changes": changes, "delicate": delicate, "error": error}),
     ))
 }
 
@@ -809,10 +839,24 @@ struct SaveBody {
 
 async fn save_draft(State(app): S, body: Option<Json<SaveBody>>) -> Api {
     let busy = idle(&app)?;
-    if !app.kept.lock().unwrap().is_empty() && !body.is_some_and(|b| b.confirmed) {
+    let confirmed = body.is_some_and(|b| b.confirmed);
+    let draft = app.draft.lock().unwrap().clone();
+    let mut asks = !app.kept.lock().unwrap().is_empty();
+    if !asks && !confirmed && !draft.files.is_empty() {
+        let project = app.project().map_err(refused)?;
+        let d = draft.clone();
+        asks = blocking(move || {
+            // what does not compile does not get saved
+            let Ok(c) = Workspace::open(&project, &d).and_then(|w| w.compile()) else {
+                return Ok(false);
+            };
+            Ok(!outside::delicate(&c.base, &c.doc)?.is_empty())
+        })
+        .await?;
+    }
+    if asks && !confirmed {
         return Err(refused(anyhow::anyhow!("This needs a confirmation.")));
     }
-    let draft = app.draft.lock().unwrap().clone();
     start_save(app, busy, draft, None, None)
 }
 
@@ -987,6 +1031,7 @@ mod access_tests {
             saving: Mutex::default(),
             outside: Mutex::default(),
             kept: Mutex::default(),
+            ai: None,
         });
         let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let url = format!("http://{}", l.local_addr().unwrap());

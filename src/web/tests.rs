@@ -1,5 +1,7 @@
 //! Changing and saving, against a Miniserver in memory.
 
+mod ai;
+
 use super::*;
 use loxone_config::archive;
 use std::path::Path as FsPath;
@@ -149,22 +151,35 @@ struct House {
 async fn house(listen: &str, slow: Duration) -> House {
     let dir = tempfile::tempdir().unwrap();
     let file = project(dir.path(), SOURCE);
+    house_at(listen, slow, dir, file, None, None).await
+}
+
+/// A house with this project. `structure` is its `LoxAPP3.json`.
+async fn house_at(
+    listen: &str,
+    slow: Duration,
+    dir: tempfile::TempDir,
+    file: PathBuf,
+    structure: Option<Value>,
+    ai: Option<super::ai::Assistant>,
+) -> House {
+    let base = Project::load(&file).unwrap().base;
     let root = file.parent().unwrap().to_path_buf();
     let ms = Arc::new(Fake {
-        zip: Mutex::new(config_zip(
-            &std::fs::read(root.join("base.Loxone")).unwrap(),
-        )),
+        zip: Mutex::new(config_zip(&std::fs::read(base).unwrap())),
         slow,
         ..Fake::default()
     });
-    let structure = json!({
-        "lastModified": "2026-01-01 00:00:00",
-        "msInfo": {"msName": "Demo"},
-        "rooms": {"r1": {"name": "Wohnzimmer"}},
-        "controls": {LIGHT: {
-            "name": "Licht Wohnzimmer", "type": "LightControllerV2", "room": "r1",
-            "states": {"activeMoods": "s1", "moodList": "s2"},
-        }}
+    let structure = structure.unwrap_or_else(|| {
+        json!({
+            "lastModified": "2026-01-01 00:00:00",
+            "msInfo": {"msName": "Demo"},
+            "rooms": {"r1": {"name": "Wohnzimmer"}},
+            "controls": {LIGHT: {
+                "name": "Licht Wohnzimmer", "type": "LightControllerV2", "room": "r1",
+                "states": {"activeMoods": "s1", "moodList": "s2"},
+            }}
+        })
     });
     let d = dir.path().to_path_buf();
     let hub = tokio::task::spawn_blocking(move || hub::tests::hub_of(&d, &structure))
@@ -197,6 +212,7 @@ async fn house(listen: &str, slow: Duration) -> House {
         saving: Mutex::default(),
         outside: Mutex::default(),
         kept: Mutex::default(),
+        ai,
     });
     let l = tokio::net::TcpListener::bind(listen).await.unwrap();
     let url = format!("http://{}/api/", l.local_addr().unwrap());
@@ -1117,12 +1133,21 @@ bad = Licht(titel: \"Bad\")
 /// A house to try the pages with, without a Miniserver:
 /// `cargo test web::tests::demo -- --ignored`, then http://127.0.0.1:8490
 ///
-/// `LOX_DEMO` is what changed outside: `git`, `config` or `app`.
+/// `LOX_DEMO` is what changed outside: `git`, `config` or `app`. `ai` adds an
+/// assistant that follows a script.
+///
+/// To try the assistant with a language model and another house:
+/// `LOX_DEMO_PROJECT=<dir> LOX_WEB_AI_URL=… LOX_WEB_AI_MODEL=… LOX_WEB_AI_KEY=…`.
+/// It works on a copy, and never connects to a Miniserver. The rooms come from
+/// the newest backup ZIP next to the project's base.
 #[tokio::test(flavor = "multi_thread")]
 #[ignore]
 async fn demo() {
     let listen = std::env::var("LOX_DEMO_LISTEN").unwrap_or("127.0.0.1:8490".into());
-    let h = house(&listen, Duration::from_secs(1)).await;
+    let h = match ai::demo(&listen).await {
+        Some(h) => h,
+        None => house(&listen, Duration::from_secs(1)).await,
+    };
     println!("{}", h.root.display());
     match std::env::var("LOX_DEMO").as_deref() {
         Ok("git") => {
