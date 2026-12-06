@@ -1,11 +1,12 @@
-import { HighlightStyle, StreamLanguage, syntaxHighlighting } from '@codemirror/language'
-import { EditorState } from '@codemirror/state'
-import { EditorView, lineNumbers } from '@codemirror/view'
+import { codeFolding, foldGutter, foldService, HighlightStyle, StreamLanguage, syntaxHighlighting } from '@codemirror/language'
+import { EditorState, StateEffect, StateField, type Range } from '@codemirror/state'
+import { Decoration, EditorView, lineNumbers, type BlockInfo, type DecorationSet } from '@codemirror/view'
 import { tags as t } from '@lezer/highlight'
 import { useEffect, useRef, useState } from 'react'
 import { useLoad } from './api'
+import { outline, sourcePath, type Lines } from './files'
 import type { SourceFile } from './model'
-import { Icon, Row, Wait } from './ui'
+import { Link, Wait } from './ui'
 
 const KEYWORDS = new Set(
   'access all clock defaults device end expect extern mirrors moods moved page recipients removed rule schedule step template test then tick tile tiles when'.split(
@@ -42,34 +43,125 @@ const colors = HighlightStyle.define([
   { tag: t.propertyName, color: 'var(--port)' },
 ])
 
-function Code({ text, first = 1 }: { text: string; first?: number }) {
+/** Marks the lines a link is about. */
+const setMark = StateEffect.define<Lines | undefined>()
+const marked = StateField.define<DecorationSet>({
+  create: () => Decoration.none,
+  update(old, tr) {
+    let now = old.map(tr.changes)
+    for (const e of tr.effects) if (e.is(setMark)) now = markLines(tr.state, e.value)
+    return now
+  },
+  provide: (f) => EditorView.decorations.from(f),
+})
+
+function markLines(state: EditorState, lines?: Lines): DecorationSet {
+  if (!lines) return Decoration.none
+  const deco = Decoration.line({ class: 'cm-marked' })
+  const last = Math.min(lines[1], state.doc.lines)
+  const at: Range<Decoration>[] = []
+  for (let n = Math.max(1, lines[0]); n <= last; n++) at.push(deco.range(state.doc.line(n).from))
+  return Decoration.set(at)
+}
+
+/** Folds what the outline shows. */
+const folding = (text: string) => {
+  const ends = new Map(outline(text).map((e) => [e.lines[0], e.lines[1]]))
+  return [
+    foldService.of((state, from) => {
+      const line = state.doc.lineAt(from)
+      const end = ends.get(line.number)
+      return end && end > line.number && end <= state.doc.lines ? { from: line.to, to: state.doc.line(end).to } : null
+    }),
+    codeFolding(),
+    foldGutter(),
+  ]
+}
+
+/** Where an editor is scrolled to. */
+export type Snapshot = ReturnType<EditorView['scrollSnapshot']>
+
+interface CodeProps {
+  text: string
+  first?: number
+  className?: string
+  /** What a screen reader calls it */
+  label?: string
+  /** The lines to mark and scroll to */
+  mark?: Lines
+  /** Change it to scroll there again */
+  jump?: number
+  /** Keeps where each file was scrolled to */
+  scrolled?: Map<string, Snapshot>
+  /** A click on a line number */
+  pick?: (line: number) => void
+}
+
+export function Code({ text, first = 1, className, label, mark, jump, scrolled, pick }: CodeProps) {
   const el = useRef<HTMLDivElement>(null)
+  const view = useRef<EditorView>(null)
+  const picked = useRef(pick)
+  const jumped = useRef('')
+  const whole = !!pick
+  useEffect(() => {
+    picked.current = pick
+  })
   useEffect(() => {
     if (!el.current) return
-    const view = new EditorView({
+    const click = {
+      mousedown: (v: EditorView, b: BlockInfo) => {
+        picked.current?.(v.state.doc.lineAt(b.from).number)
+        return whole
+      },
+    }
+    const v = new EditorView({
       parent: el.current,
+      scrollTo: label ? scrolled?.get(label) : undefined,
       state: EditorState.create({
         doc: text,
         extensions: [
-          lineNumbers({ formatNumber: (n) => String(n + first - 1) }),
+          lineNumbers({ formatNumber: (n) => String(n + first - 1), domEventHandlers: click }),
+          whole ? folding(text) : [],
           EditorState.readOnly.of(true),
           EditorView.editable.of(false),
+          // so that the keyboard can scroll it
+          label ? EditorView.contentAttributes.of({ tabindex: '0', 'aria-label': label }) : [],
+          EditorView.domEventHandlers({
+            scroll: (_, v) => {
+              if (label) scrolled?.set(label, v.scrollSnapshot())
+            },
+          }),
           EditorState.tabSize.of(4),
           EditorView.lineWrapping,
+          marked,
           loxl,
           syntaxHighlighting(colors),
         ],
       }),
     })
-    return () => view.destroy()
-  }, [text, first])
-  return <div ref={el} />
+    view.current = v
+    return () => v.destroy()
+  }, [text, first, label, scrolled, whole])
+  const [from, to] = mark ?? []
+  useEffect(() => {
+    const v = view.current
+    if (!v) return
+    const doc = v.state.doc
+    v.dispatch({ effects: setMark.of(from && to ? [from, to] : undefined) })
+    const key = `${from} ${jump}`
+    if (!from || key === jumped.current || from > doc.lines) return
+    jumped.current = key
+    const at = doc.line(Math.max(1, from)).from
+    // the cursor opens a fold around it
+    v.dispatch({ selection: { anchor: at }, effects: EditorView.scrollIntoView(at, { y: 'start', yMargin: 120 }) })
+  }, [from, to, jump, text])
+  return <div ref={el} className={className} />
 }
 
 /** The source of one control. */
 export function ControlSource({ uuid, again }: { uuid: string; again: number }) {
   const { data, error } = useLoad<{
-    place: { file: string; ranges: [number, number][] } | null
+    place: { file: string; ranges: Lines[] } | null
     file: SourceFile | null
   }>(`source/${uuid}`, again)
   const [whole, setWhole] = useState(false)
@@ -77,11 +169,16 @@ export function ControlSource({ uuid, again }: { uuid: string; again: number }) 
   if (!data.place || !data.file) return <p className="m">This control is not in the Lox Logic source.</p>
   const { file, place } = { file: data.file, place: data.place }
   const lines = file.text.split('\n')
+  // the control itself, not its moods
+  const start = place.ranges.find(([a]) => !lines[a - 1]?.startsWith('moods ')) ?? place.ranges[0]
   return (
     <div className="card code">
       <div className="chd">
         <b className="b">{file.name}</b>
         <span className="sp" />
+        <Link to={sourcePath(file.name, start)} className="btn sm">
+          Open in files
+        </Link>
         <button className="btn sm" onClick={() => setWhole(!whole)}>
           {whole ? 'Only this' : 'Whole file'}
         </button>
@@ -92,37 +189,5 @@ export function ControlSource({ uuid, again }: { uuid: string; again: number }) 
         place.ranges.map(([a, b]) => <Code key={a} text={lines.slice(a - 1, b).join('\n')} first={a} />)
       )}
     </div>
-  )
-}
-
-export function Files() {
-  const { data, error } = useLoad<{ project: boolean; files: SourceFile[] }>('source')
-  const [open, setOpen] = useState<string>()
-  if (!data) return <Wait error={error} />
-  const file = data.files.find((f) => f.name === open)
-  if (file)
-    return (
-      <div className="card code">
-        <div className="chd">
-          <b className="b">{file.name}</b>
-          <span className="sp" />
-          <button className="btn sm" onClick={() => setOpen(undefined)}>
-            All files
-          </button>
-        </div>
-        <Code text={file.text} />
-      </div>
-    )
-  return (
-    <>
-      <p className="m">{data.project ? 'The files of your project' : "Read from the Miniserver's program"}</p>
-      <div className="card">
-        {data.files.map((f) => (
-          <button key={f.name} className="plain" onClick={() => setOpen(f.name)}>
-            <Row lead={<Icon name="code" />} title={f.name} sub={`${f.text.split('\n').length} lines`} />
-          </button>
-        ))}
-      </div>
-    </>
   )
 }

@@ -2,9 +2,11 @@ import { StrictMode, useEffect, useRef, useState, type CSSProperties, type FormE
 import { createRoot } from 'react-dom/client'
 import { load, useLive, useLoad } from './api'
 import { ChangesPage, count, DraftBar, type Draft } from './changes'
+import { SourcePage } from './ide'
 import { color, inRoom, isOn, kindOf, rooms, search, temperature, type House } from './model'
-import { ActivityPage, ControlPage, Devices, Home, RoomPage, SourcePage } from './pages'
+import { ActivityPage, ControlPage, Devices, Home, RoomPage } from './pages'
 import { go, usePath } from './router'
+import { stored } from './stored'
 import './style.css'
 import { Icon, Link, Wait, type IconName } from './ui'
 
@@ -186,16 +188,6 @@ const NAV: [string, IconName, string][] = [
   ['source', 'code', 'Source'],
 ]
 
-/** What can go wrong when the browser blocks storage does not matter here. */
-const stored = (key: string, value?: string) => {
-  try {
-    if (value !== undefined) localStorage.setItem(key, value)
-    return localStorage.getItem(key)
-  } catch {
-    return null
-  }
-}
-
 function App() {
   const [open, setOpen] = useState<boolean>()
   const [theme, setTheme] = useState(stored('theme') ?? 'dark')
@@ -240,43 +232,43 @@ function App() {
   const props = house && { house, fresh: live.activity, draft: live.draft, busy: live.saving?.running ?? false }
   const back = page === 'control' && control?.room ? `/room/${control.room}` : page === 'activity' && id ? `/room/${id}` : '/'
   return (
-    <div className="frame">
+    <div className={page === 'source' ? 'frame src' : 'frame'}>
       <Rail house={house} page={page} id={id} room={room} unsaved={count(draft)} theme={theme} flip={flip} />
       <main className="app">
-        <div className="top">
-          {page ? (
-            <button className="ib" aria-label="Back" onClick={() => go(back)}>
-              <Icon name="back" />
-            </button>
-          ) : (
-            <span className="logo">lox</span>
-          )}
-          <span className="sp" />
-          {page === 'control' ? (
-            <div className="seg vs" role="group" aria-label="View">
-              <button className={source ? '' : 'on'} aria-pressed={!source} onClick={() => setSource(false)}>
-                Simple
+        {page !== 'source' && (
+          <div className="top">
+            {page ? (
+              <button className="ib" aria-label="Back" onClick={() => go(back)}>
+                <Icon name="back" />
               </button>
-              <button className={source ? 'on' : ''} aria-pressed={source} onClick={() => setSource(true)}>
-                Source
-              </button>
-            </div>
-          ) : (
-            page !== 'source' && (
+            ) : (
+              <span className="logo">lox</span>
+            )}
+            <span className="sp" />
+            {page === 'control' ? (
+              <div className="seg vs" role="group" aria-label="View">
+                <button className={source ? '' : 'on'} aria-pressed={!source} onClick={() => setSource(false)}>
+                  Simple
+                </button>
+                <button className={source ? 'on' : ''} aria-pressed={source} onClick={() => setSource(true)}>
+                  Source
+                </button>
+              </div>
+            ) : (
               <span className="only-small">
                 <Link to="/source" className="ib">
                   <Icon name="code" />
                   <span className="vh">Source</span>
                 </Link>
               </span>
-            )
-          )}
-          <span className="only-small">
-            <button className="ib" aria-label="Switch between light and dark" onClick={flip}>
-              <Icon name="theme" />
-            </button>
-          </span>
-        </div>
+            )}
+            <span className="only-small">
+              <button className="ib" aria-label="Switch between light and dark" onClick={flip}>
+                <Icon name="theme" />
+              </button>
+            </span>
+          </div>
+        )}
         {house && (live.error || !house.online) && (
           <p className="note" role="status">
             {live.error ?? 'The Miniserver is not connected. Values may be old.'}
@@ -297,7 +289,7 @@ function App() {
         ) : page === 'changes' ? (
           <ChangesPage draft={draft} saving={live.saving} fresh={live.draft} />
         ) : page === 'source' ? (
-          <SourcePage />
+          <SourcePage draft={draft} again={live.draft} />
         ) : (
           <p className="m">This page does not exist.</p>
         )}

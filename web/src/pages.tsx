@@ -20,7 +20,7 @@ import {
   type Why,
 } from './model'
 import { Moods } from './moods'
-import { ControlSource, Files } from './source'
+import { ControlSource } from './source'
 import { clock, day, when } from './time'
 import { BlindTile, ControlRow, Icon, Lamp, Link, Row, Section, Wait, Window, type IconName } from './ui'
 
@@ -416,10 +416,3 @@ export function Devices() {
     </>
   )
 }
-
-export const SourcePage = () => (
-  <>
-    <h1>Source</h1>
-    <Files />
-  </>
-)

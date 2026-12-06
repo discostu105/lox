@@ -23,6 +23,8 @@ const PATHS = {
   close: 'M6 6l12 12M18 6L6 18',
   panel: 'M4 5h16v14H4zM9.500 5v14M16 10l-2 2 2 2',
   plus: 'M12 5v14M5 12h14',
+  file: 'M6 3h8l4 4v14H6zM14 3v4h4',
+  list: 'M8 6h12M8 12h12M8 18h12M4 6v.1M4 12v.1M4 18v.1',
   check: 'M5 12.500l4.500 4.500L19 7.500',
   user: 'M12 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM4 20c1-4 4-6 8-6s7 2 8 6',
 } satisfies Record<Kind | string, string>
@@ -35,15 +37,18 @@ export const Icon = ({ name }: { name: IconName }) => (
   </svg>
 )
 
-export function Link({ to, className, title, children }: { to: string; className?: string; title?: string; children: ReactNode }) {
+/** Not a click that opens the link elsewhere. */
+export const plainClick = (e: MouseEvent) => !(e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button)
+
+export function Link(p: { to: string; className?: string; title?: string; current?: boolean; children: ReactNode }) {
   const click = (e: MouseEvent) => {
-    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button) return
+    if (!plainClick(e)) return
     e.preventDefault()
-    go(to)
+    go(p.to)
   }
   return (
-    <a href={to} className={className} title={title} onClick={click}>
-      {children}
+    <a href={p.to} className={p.className} title={p.title} aria-current={p.current ? 'page' : undefined} onClick={click}>
+      {p.children}
     </a>
   )
 }
