@@ -22,8 +22,7 @@
 //! moods (every saved controller has at least the built-in off mood,
 //! `SID="778"`) and refuses a value that prefix has never been seen to
 //! carry — refuse, never guess. Only a `Circuit<n>:` parameter in source
-//! sets a kind, and only switch (0) or dimmer (1), the two the mood
-//! editor was seen to write.
+//! sets a kind: switch (0), dimmer (1) or Lumitech (5).
 
 use crate::doc::{LoxoneDoc, ObjectSummary};
 use crate::xml::Element;
@@ -74,7 +73,8 @@ fn kind(prefix: u32) -> &'static str {
         0 => "a switch or dimmer circuit",
         1 => "a dimmer circuit",
         4 => "an RGB circuit",
-        5 | 6 => "a colour circuit (RGB or tunable white)",
+        5 => "a Lumitech circuit (RGB or tunable white)",
+        6 => "a colour circuit (RGB or tunable white)",
         _ => "a circuit of a kind Lox Logic does not know",
     }
 }
@@ -293,6 +293,31 @@ pub fn mood_fields(doc: &LoxoneDoc, o: &ObjectSummary) -> BTreeMap<String, Strin
     }
     let order: Vec<String> = moods.moods.iter().map(|m| quoted(&m.name)).collect();
     out.insert("moods".into(), order.join(", "));
+    out
+}
+
+/// Each circuit's kind for the diff, keyed `circuit AQ<n>`: the name
+/// source declares it by, else its prefix. Not in the fingerprint, which
+/// predates it. Not a controller, or one without moods: empty.
+pub fn circuit_fields(doc: &LoxoneDoc, o: &ObjectSummary) -> BTreeMap<String, String> {
+    let mut out = BTreeMap::new();
+    if o.block_type != "LightController2" {
+        return out;
+    }
+    let Some(prefixes) = doc
+        .element_at(&o.path)
+        .and_then(Moods::read)
+        .and_then(|m| m.prefixes().ok())
+    else {
+        return out;
+    };
+    for (i, p) in prefixes.into_iter().enumerate() {
+        let kind = crate::connectors::CIRCUIT_KINDS
+            .iter()
+            .find(|(_, k)| *k == p)
+            .map_or_else(|| format!("prefix {p}"), |(name, _)| (*name).to_string());
+        out.insert(format!("circuit AQ{}", i + 1), kind);
+    }
     out
 }
 

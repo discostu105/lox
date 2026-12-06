@@ -1857,8 +1857,13 @@ its own evidence; these are leads, marked by how far they hold.
       to *Dimmer 0-100%* rewrote `Q1` of every mood to `268435456`
       (prefix 1, value 0), the stock *Viel Licht* included. Corpus: named
       circuits with prefix 1 (14) and prefix 0 (10) have no `CapAI`; every
-      `CapAI` (16, 23, 24, 31) sits on prefix 6. The prefixes of the
-      0–10 V, 1–10 V, DMX and Smart-Aktor kinds are unknown.
+      `CapAI` (16, 23, 24, 31) sits on prefix 6. By the order of *Typ*,
+      prefix 5 is *Lumitech DMX* and 6 *Smart-Aktor*. The 0–10 V and
+      1–10 V prefixes are unknown.
+    - **What a colour circuit outputs** (live, house config): on prefix 5
+      `AQ<n>` carries the mood's payload (`Q<n> & 0x0fffffff`, the
+      tunable-white or RGB packing), named or not. On prefix 6 without a
+      smart actuator it outputs 1 or 0.
     - Editing a name sets bit `n-1` of `COName=` (Lc2 and Lc3 renamed:
       `COName="6"`), written after `SpStates=`. An unwired circuit can be
       named (`NameAI2="Spot"`, with `PresM2`).

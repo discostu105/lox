@@ -1984,24 +1984,34 @@ Config.
 #### Circuits
 
 ```text
-licht = LightController2("Licht", Circuit1: "dimmer", Circuit2: "switch")
+licht = LightController2("Licht", Circuit1: "dimmer", Circuit2: "switch", Circuit3: "lumitech")
 dimmer.I <- licht.AQ1
 relais.I <- licht.AQ2
+hue = Code16("Hue", Code: file("hue.c"), In1: licht.AQ3)
 ```
 
 `Circuit<n>:` declares the circuit behind `AQ<n>` the way the mood editor's *Lichtkreise* tab does:
 
-- **`"switch"`** (*Schalter*) or **`"dimmer"`** (*Dimmer 0-100%*). The kind is stored in every mood's
-  value of that circuit, so changing it clears those values, as the editor does. A `moods` claim then
-  writes them anew.
+- **`"switch"`** (*Schalter*), **`"dimmer"`** (*Dimmer 0-100%*) or **`"lumitech"`** (*Lumitech DMX*).
+  The kind is stored in every mood's value of that circuit, the off mood's included. Changing it
+  clears those values, as the editor does, and a `moods` claim then writes them anew.
+- **A Lumitech circuit** takes `temp(…)` and `rgb(…)` in its moods, and `AQ<n>` outputs that value
+  packed as the mood stores it: `200000000 + 10000·brightness% + kelvin`, or `R + 1000·G + 1000000·B`.
+  That suits logic that drives the lights, such as a program block.
 - **The name.** A circuit without one is named after the actuator `AQ<n>` drives: a relay or Tree
   actuator, wired directly or through an `OutputRef`. A name the circuit has already, from Loxone
-  Config or an earlier compile, stays.
+  Config or an earlier compile, stays. A Lumitech circuit that drives no actuator stays unnamed.
 - A controller without moods first gets the stock moods, as with a claim.
-- Refused: `AQ<n>` driving nothing, more than one object, something other than an actuator, or a
-  colour actuator (RGB and tunable white circuits stay with Loxone Config), and `Circuit6` and above.
+- Refused:
+  - a switch or dimmer `AQ<n>` that drives nothing, or something other than an actuator;
+  - `AQ<n>` driving more than one object, one of them an actuator;
+  - a colour actuator (smart actuator circuits stay with Loxone Config);
+  - the other kinds of the editor, and `Circuit6` and above.
 
-`loxl decompile` and `loxl adopt` lift the named switch and dimmer circuits of a managed controller.
+`loxl decompile` and `loxl adopt` lift the named switch, dimmer and Lumitech circuits of a managed
+controller.
+
+`loxl diff` shows a changed kind as `circuit AQ<n>`.
 
 - The lock pins the UUID of every mood the compiler created until a base carries it
   ([lockfile-spec.md](lockfile-spec.md)).

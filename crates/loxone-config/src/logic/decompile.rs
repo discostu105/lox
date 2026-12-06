@@ -1855,7 +1855,7 @@ impl Scan<'_> {
                 }
             }
             // A light controller's named circuits, by the kind their moods
-            // store; a colour circuit stays with Loxone Config.
+            // store; a smart actuator's circuit stays with Loxone Config.
             let prefixes = crate::moods::Moods::read(el).and_then(|m| m.prefixes().ok());
             for key in crate::connectors::CIRCUIT_PARAMS {
                 let Some(n) = crate::connectors::circuit_param(&o.block_type, key) else {

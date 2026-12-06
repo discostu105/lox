@@ -1114,6 +1114,23 @@ fn lights_follow_motion_with_the_motion_mood() {
 }
 
 #[test]
+fn lights_lumitech_circuit_outputs_the_mood_value() {
+    // Live (house config): a Lumitech circuit outputs the colour value as
+    // the mood packs it, for logic to read.
+    let temp = 0x5000_0000 + 201_003_500; // temp(100%, 3500K)
+    let d = doc(&lights(4, temp, &[]));
+    let mut sim = Simulator::new(&d);
+    pulse(&mut sim, "p1-AQ");
+    assert_eq!(sim.read("p4-AQ1"), 201_003_500.0);
+    // Another colour kind's output stays undocumented.
+    let d = doc(&lights(4, 0x6000_0000 + 201_003_500, &[]));
+    let mut sim = Simulator::new(&d);
+    pulse(&mut sim, "p1-AQ");
+    let err = sim.check("p4-AQ1").unwrap_err();
+    assert!(err.contains("undocumented"), "{err}");
+}
+
+#[test]
 fn lights_off_resets_locks_and_holds_the_automatic_back() {
     let d = doc(&lights(4, 100, &[]));
     let mut sim = Simulator::new(&d);

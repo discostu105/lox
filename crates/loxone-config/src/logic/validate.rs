@@ -386,7 +386,7 @@ fn check_block(module: &Module, block: &super::ast::BlockDecl) -> Result<()> {
             if !fits {
                 return Err(Error::Compile(format!(
                     "block `{}`: `{key}: {v}` is not a circuit kind. Write \
-                     `{key}: \"switch\"` or `{key}: \"dimmer\"` (AQ{n})",
+                     `{key}: \"switch\"`, `\"dimmer\"` or `\"lumitech\"` (AQ{n})",
                     block.slug
                 )));
             }
