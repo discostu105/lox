@@ -641,6 +641,7 @@ impl Lift {
                 title: self.page_titles[p].clone(),
                 room: None,
                 category: None,
+                was: None,
                 comment: None,
             }),
             None => Item::Comment(" periphery (not placed on a page)".to_string()),
@@ -720,6 +721,7 @@ impl Lift {
                 title: self.page_titles[p].clone(),
                 room: None,
                 category: None,
+                was: None,
                 comment: None,
             })];
             // A self-contained module states the defaults its blocks take.

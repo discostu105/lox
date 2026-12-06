@@ -396,6 +396,7 @@ it only when it matches what you intended.
 | `which the base config does not have` (page) | no page has the title | fix the title, or create the page: `page "…" (room: "…")` |
 | `needs a real room for a page` | `page … (room: "Nicht zugeordnet")` | name the room the page belongs to |
 | `page "…" (…) is titled "…" in the base config` | a page Lox Logic created was renamed in Loxone Config | write the new title in the source (without arguments the page belongs to Loxone Config), or rename it back |
+| `page "…" (…) is titled "…" already` | a `was:` rename would give two pages one title | rename the other page too (`was:`), or pick another title |
 | `recipients belong to a push notification` / `mirrors a push notification` | a `.recipients` claim or an `OutputRefLM` on something other than a `Notification` | name an extern `Notification(…)`; create the notification in Loxone Config first |
 | `a recipient takes no schedule` | `user "x": "…"` in a `recipients` body | write `user "x"` |
 | `members belong to a` / `the members of a … are` | `.members` on a block that is no central block, or a member of the wrong type | claim `.members` on a `CentralLight` (members `LightController2`) or `CentralShade` (members `AutoJalousie`) |

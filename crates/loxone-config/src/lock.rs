@@ -39,7 +39,7 @@ use std::path::Path;
 /// `companions` on any object is written as v8, which every binary since
 /// v8 reads in full.
 /// The versions are listed in the crate's `docs/lockfile-spec.md`.
-pub const LOCKFILE_VERSION: u32 = 10;
+pub const LOCKFILE_VERSION: u32 = 11;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Lockfile {
@@ -100,6 +100,12 @@ pub struct Lockfile {
     /// Config) is refused. An entry lives as long as its statement.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub pages: BTreeMap<String, String>,
+    /// Pages the source renames (`page "New" (was: "Old")`), new title →
+    /// page UUID. A base that still titles the UUID the old way gets the
+    /// new title again; one that titles it the new way has it already.
+    /// An entry lives as long as its `was:`.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub page_renames: BTreeMap<String, String>,
     /// Light moods the compiler minted, controller UUID → mood name
     /// → mood UUID: a recompile against a base from before the
     /// deployment mints the same moods again. An entry lives until a base
@@ -298,11 +304,13 @@ impl Lockfile {
     }
 
     /// The version [`Lockfile::save`] writes: the oldest that holds what
-    /// the lock carries (v10 for `companions`, v9 for `gui_defaults`,
-    /// v8 otherwise), so a lock without them stays readable by older
-    /// binaries.
+    /// the lock carries (v11 for `page_renames`, v10 for `companions`, v9
+    /// for `gui_defaults`, v8 otherwise), so a lock without them stays
+    /// readable by older binaries.
     pub fn written_version(&self) -> u32 {
-        if self.objects.values().any(|o| !o.companions.is_empty()) {
+        if !self.page_renames.is_empty() {
+            11
+        } else if self.objects.values().any(|o| !o.companions.is_empty()) {
             10
         } else if self.objects.values().any(|o| o.gui_defaults) {
             9
@@ -466,6 +474,13 @@ mod tests {
         lock.objects.get_mut("m").unwrap().companions = vec!["g".into(), "n".into()];
         let json = lock.to_json();
         assert!(json.contains("\"lockfile_version\": 10"), "{json}");
+        let back: Lockfile = serde_json::from_str(&json).unwrap();
+        assert_eq!(back.objects, lock.objects);
+
+        // A page rename needs v11.
+        lock.page_renames.insert("Neu".into(), "p".into());
+        let json = lock.to_json();
+        assert!(json.contains("\"lockfile_version\": 11"), "{json}");
         let back: Lockfile = serde_json::from_str(&json).unwrap();
         assert_eq!(back, lock);
     }

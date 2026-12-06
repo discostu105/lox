@@ -297,8 +297,10 @@ fn compile_expanded(
     let mut minter = seeded_minter(lock, opts);
     let mint_base = minter.counter();
 
-    // --- Pages the source asks for and the base lacks are created,
-    //     before anything is pinned to them.
+    // --- Pages the source renames get their new titles, and pages the
+    //     source asks for and the base lacks are created, before anything
+    //     is pinned to them.
+    rename_pages(&mut doc, module, lock)?;
     create_pages(&mut doc, module, lock, &mut minter)?;
 
     let mut managed = plan::plan_blocks(
@@ -1273,6 +1275,103 @@ fn order_connectors(el: &mut Element, base: &[String]) {
 /// renamed it is an error instead of a second page. Once the base carries
 /// the page, Loxone Config owns it like any other; a vanished statement
 /// only releases the lock entry, it never deletes a page.
+/// `page "New" (was: "Old")`: the page titled `Old` takes the title `New`.
+/// All renames resolve against the base's titles before any is written,
+/// so one page may take the title another gives up. The lock pins each
+/// renamed page by UUID: a base from before the push gets the new title
+/// again, and one after it has it already. A page titled neither way was
+/// renamed in Loxone Config and is refused.
+fn rename_pages(doc: &mut LoxoneDoc, module: &Module, lock: &mut Lockfile) -> Result<()> {
+    // New title → old title; the statements for one title must agree.
+    let mut wanted: BTreeMap<&str, &str> = BTreeMap::new();
+    for item in &module.items {
+        let Item::Page(p) = item else { continue };
+        let Some(was) = p.was.as_deref() else {
+            continue;
+        };
+        if let Some(prev) = wanted.insert(p.title.as_str(), was)
+            && prev != was
+        {
+            return Err(Error::Compile(format!(
+                "`page {:?}` is renamed from two titles, {prev:?} and {was:?}. Give `was:` once.",
+                p.title
+            )));
+        }
+    }
+    let old = std::mem::take(&mut lock.page_renames);
+    if wanted.is_empty() {
+        return Ok(());
+    }
+    let mut from: BTreeMap<&str, &str> = BTreeMap::new();
+    for (new, was) in &wanted {
+        if let Some(other) = from.insert(was, new) {
+            return Err(Error::Compile(format!(
+                "`page {other:?}` and `page {new:?}` are both renamed from {was:?}. Keep one."
+            )));
+        }
+    }
+    let pages: Vec<(String, String, Vec<usize>)> = doc
+        .objects()
+        .into_iter()
+        .filter(|o| o.block_type == "Page")
+        .map(|o| (o.uuid, o.title.unwrap_or_default(), o.path))
+        .collect();
+    // New title → the page that takes it.
+    let mut targets: BTreeMap<&str, &(String, String, Vec<usize>)> = BTreeMap::new();
+    for (new, was) in &wanted {
+        if let Some(uuid) = old.get(*new)
+            && let Some(page) = pages.iter().find(|(u, _, _)| u == uuid)
+        {
+            if page.1 != *new && page.1 != *was {
+                return Err(Error::Compile(format!(
+                    "page {new:?} ({uuid}) is titled {:?} in the base config. Write \
+                     `page {:?} (was: {:?})`, or rename it back in Loxone Config.",
+                    page.1, new, page.1
+                )));
+            }
+            targets.insert(new, page);
+            continue;
+        }
+        let titled: Vec<_> = pages.iter().filter(|(_, t, _)| t == was).collect();
+        match titled[..] {
+            [] => {} // renamed already, or never there: `page` resolves the new title
+            [page] => {
+                targets.insert(new, page);
+            }
+            _ => {
+                return Err(Error::Compile(format!(
+                    "`page {new:?} (was: {was:?})`: {} pages are titled {was:?}. Rename the \
+                     one you mean in Loxone Config.",
+                    titled.len()
+                )));
+            }
+        }
+    }
+    // A page keeping its title must not end up sharing it.
+    let renamed: BTreeSet<&str> = targets.values().map(|(u, _, _)| u.as_str()).collect();
+    for new in targets.keys() {
+        if let Some((uuid, _, _)) = pages
+            .iter()
+            .find(|(u, t, _)| t == new && !renamed.contains(u.as_str()))
+        {
+            return Err(Error::Compile(format!(
+                "`page {new:?} (was: {:?})`: page {uuid} is titled {new:?} already. Rename \
+                 that one too, or pick another title.",
+                wanted[new]
+            )));
+        }
+    }
+    for (new, (uuid, title, path)) in targets {
+        if title != new {
+            doc.element_at_mut(path)
+                .expect("the page's path is in the document")
+                .set_attr("Title", new);
+        }
+        lock.page_renames.insert(new.to_string(), uuid.clone());
+    }
+    Ok(())
+}
+
 fn create_pages(
     doc: &mut LoxoneDoc,
     module: &Module,
@@ -1281,11 +1380,16 @@ fn create_pages(
 ) -> Result<()> {
     // Title → (room, category); the statements for one title must agree.
     let mut wanted: BTreeMap<&str, (&str, Option<&str>)> = BTreeMap::new();
+    // A created page the source renames keeps its UUID.
+    let mut was_of: BTreeMap<&str, &str> = BTreeMap::new();
     for item in &module.items {
         let Item::Page(p) = item else { continue };
         let Some(room) = p.room.as_deref() else {
             continue;
         };
+        if let Some(was) = p.was.as_deref() {
+            was_of.insert(p.title.as_str(), was);
+        }
         let spec = (room, p.category.as_deref());
         if let Some(prev) = wanted.insert(p.title.as_str(), spec)
             && prev != spec
@@ -1311,7 +1415,10 @@ fn create_pages(
                 .iter()
                 .find(|o| o.block_type == "Page" && o.title.as_deref() == Some(want))
         };
-        if let Some(uuid) = old.get(title)
+        let pinned = old
+            .get(title)
+            .or_else(|| was_of.get(title).and_then(|w| old.get(*w)));
+        if let Some(uuid) = pinned
             && let Some(o) = objects.iter().find(|o| &o.uuid == uuid)
         {
             let now = o.title.as_deref().unwrap_or_default();
@@ -1355,7 +1462,7 @@ fn create_pages(
                     ))
                 })?,
         };
-        let uuid = match old.get(title) {
+        let uuid = match pinned {
             Some(u) => u.clone(),
             None => {
                 lock.counters.next_obj += 1;

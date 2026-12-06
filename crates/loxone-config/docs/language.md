@@ -1255,6 +1255,27 @@ in Loxone Config. Renaming it there while the statement still has `room:` is an 
 title in the source, or drop the arguments to hand the page to Loxone Config. Removing the statement
 never deletes the page.
 
+```text
+page "EG Büro" (was: "EG Küche")
+```
+
+```text
+page "EG Küche" (was: "EG Küche Neu")
+```
+
+With `was:` the page titled `"EG Küche"` is **renamed** to `"EG Büro"`. Its blocks stay on it, and new
+blocks go on it under the new title.
+
+- All renames of a compile happen at once, so a page may take the title another gives up, as above.
+- The lockfile keeps the page's UUID (`page_renames`). A base from before the push gets the new title
+  again; one that has it already is left alone.
+- Once the Miniserver has the new title, drop `was:`. Dropped earlier, the new title names no page yet,
+  which is an error.
+- `was:` goes with `room:`: a page the source created keeps its UUID through the rename.
+- Refused: several pages with the old title, a page that keeps the new title, two renames from one
+  title, and a page renamed in Loxone Config to a third title.
+- Only the title changes. Loxone Config also records the time of the edit (`LtE=`); the compile does not.
+
 `page` is not allowed inside a template body — placement belongs to the
 module. Decompile and adopt write one file per page (`--out-dir`), each headed by its `page` line;
 the periphery, which is not a page, goes to `_periphery.loxl` under a `# periphery` comment. A
