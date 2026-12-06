@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 use std::hash::{Hash, Hasher};
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use anyhow::{Context, Result, bail};
@@ -46,11 +46,53 @@ impl Draft {
     }
 }
 
+/// A file is not what the edit began from.
+#[derive(Debug)]
+pub struct Changed {
+    pub name: String,
+    /// Its text, as drafted or on disk
+    pub now: String,
+}
+
+impl std::fmt::Display for Changed {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        write!(f, "{} changed somewhere else.", self.name)
+    }
+}
+
+impl std::error::Error for Changed {}
+
+/// The draft with a new text of a `.loxl` file or C program. `expected` is the
+/// text the edit began from; the error is [`Changed`] when the file says
+/// something else by now. Does not compile it. Hold `App.busy` from reading
+/// the draft to storing it.
+pub fn write_file(
+    project_file: &Path,
+    draft: &Draft,
+    name: &str,
+    expected: &str,
+    text: &str,
+) -> Result<Draft> {
+    let mut ws = Workspace::open(project_file, draft)?;
+    let Some(now) = ws.files.get_mut(name) else {
+        bail!("The project has no file {name}.");
+    };
+    if now != expected && now != text {
+        return Err(Changed {
+            name: name.into(),
+            now: now.clone(),
+        }
+        .into());
+    }
+    *now = text.into();
+    Ok(ws.draft())
+}
+
 pub struct Workspace {
     pub project: Project,
     /// The files on disk
     disk: BTreeMap<String, String>,
-    /// With the edits
+    /// With the edits: the `.loxl` files and the C programs
     pub files: BTreeMap<String, String>,
 }
 
@@ -70,6 +112,7 @@ impl Workspace {
         let project = Project::load(project_file)?;
         let disk: BTreeMap<String, String> = source::project_files(&project)?
             .into_iter()
+            .chain(source::programs(&project)?)
             .map(|f| (f.name, f.text))
             .collect();
         let mut files = disk.clone();
@@ -116,6 +159,7 @@ impl Workspace {
     pub fn fragments(&self) -> Result<Vec<(String, Module)>> {
         self.files
             .iter()
+            .filter(|(name, _)| !source::is_program(name))
             .map(|(name, text)| {
                 let m = Module::parse_fragment(text).with_context(|| name.clone())?;
                 Ok((name.clone(), m))
@@ -124,11 +168,21 @@ impl Workspace {
     }
 
     pub fn module(&self) -> Result<Module> {
+        let edited: BTreeMap<PathBuf, &String> = self
+            .files
+            .iter()
+            .map(|(name, text)| (lexical(&self.path(name)), text))
+            .collect();
         let mut fragments = Vec::new();
         for (name, mut m) in self.fragments()? {
             let path = self.path(&name);
-            m.load_files(path.parent().unwrap_or(Path::new("")))
-                .with_context(|| name)?;
+            m.load_files_with(path.parent().unwrap_or(Path::new("")), &|p| match edited
+                .get(&lexical(p))
+            {
+                Some(text) => Ok((*text).clone()),
+                None => std::fs::read_to_string(p),
+            })
+            .with_context(|| name)?;
             fragments.push(m);
         }
         Ok(Module::from_fragments(fragments))
@@ -162,5 +216,70 @@ impl Workspace {
         all.insert(0, (key, c.clone()));
         all.truncate(KEPT);
         Ok(c)
+    }
+}
+
+/// A path without `.` and `..`.
+fn lexical(path: &Path) -> PathBuf {
+    let mut out = PathBuf::new();
+    for c in path.components() {
+        match c {
+            Component::CurDir => {}
+            Component::ParentDir => drop(out.pop()),
+            c => out.push(c),
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn project(dir: &Path) -> PathBuf {
+        std::fs::create_dir(dir.join("pages")).unwrap();
+        std::fs::write(dir.join("pages/a.loxl"), "a = Not()\n").unwrap();
+        std::fs::write(dir.join("pages/a.c"), "int a;\n").unwrap();
+        let toml = dir.join("lox.toml");
+        std::fs::write(&toml, "base = \"b.Loxone\"\nmodule = \"pages\"\n").unwrap();
+        toml
+    }
+
+    #[test]
+    fn an_edit_begins_from_what_is_there() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = project(dir.path());
+        let none = Draft::default();
+        // source that does not compile is kept, too
+        let one = write_file(&p, &none, "a.loxl", "a = Not()\n", "a = \n").unwrap();
+        let two = write_file(&p, &one, "a.c", "int a;\n", "int b;\n").unwrap();
+        assert_eq!(two.files["a.loxl"].after, "a = \n");
+        assert_eq!(two.files["a.c"].before, "int a;\n");
+
+        let e = write_file(&p, &two, "a.c", "int a;\n", "int c;\n").unwrap_err();
+        assert_eq!(e.downcast_ref::<Changed>().unwrap().now, "int b;\n");
+        // the same edit twice, as after a lost answer
+        assert_eq!(
+            write_file(&p, &two, "a.c", "int a;\n", "int b;\n").unwrap(),
+            two
+        );
+        // back to what is on disk
+        let back = write_file(&p, &two, "a.loxl", "a = \n", "a = Not()\n").unwrap();
+        assert_eq!(back.files.keys().collect::<Vec<_>>(), ["a.c"]);
+    }
+
+    #[test]
+    fn only_files_of_the_project() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = project(dir.path());
+        for name in ["../lox.toml", "b.loxl", "/etc/passwd", "./a.loxl"] {
+            let e = write_file(&p, &Draft::default(), name, "", "x").unwrap_err();
+            assert!(e.to_string().contains("has no file"), "{name}: {e}");
+        }
+    }
+
+    #[test]
+    fn paths_without_dots() {
+        assert_eq!(lexical(Path::new("/p/a/../b/./c.c")), Path::new("/p/b/c.c"));
     }
 }

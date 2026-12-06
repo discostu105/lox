@@ -4,6 +4,8 @@ use super::*;
 use loxone_config::archive;
 use std::path::Path as FsPath;
 
+mod editor;
+
 const LIGHT: &str = "21892800-0000-0065-ffff000000000001";
 const EXAMPLES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/crates/loxone-config/examples");
 

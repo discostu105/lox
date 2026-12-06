@@ -45,6 +45,10 @@ pub fn programs(p: &Project) -> Result<Vec<File>> {
     }
 }
 
+pub fn is_program(name: &str) -> bool {
+    name.ends_with(".c")
+}
+
 fn files_named(p: &Project, ending: &str) -> Result<Vec<File>> {
     fn walk(dir: &Path, ending: &str, out: &mut Vec<PathBuf>) -> Result<()> {
         for e in std::fs::read_dir(dir).with_context(|| format!("Cannot read {}", dir.display()))? {

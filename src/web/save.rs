@@ -9,6 +9,7 @@ use loxone_config::Project;
 use serde::Serialize;
 
 use super::moods;
+use super::source;
 use super::workspace::{Draft, Edit, Workspace};
 use crate::config_push::{APP_CHANGES_FILE, Miniserver, PushOptions, push_saying};
 
@@ -258,7 +259,7 @@ pub fn undo(project: &Project, commit: &str) -> Result<Draft> {
         bail!("not a save");
     }
     let root = &project.root;
-    let dir = super::source::module_dir(project);
+    let dir = source::module_dir(project);
     let names = git(
         root,
         &[
@@ -276,7 +277,9 @@ pub fn undo(project: &Project, commit: &str) -> Result<Draft> {
         let Ok(name) = full.strip_prefix(&dir) else {
             continue;
         };
-        if full.extension().is_none_or(|x| x != "loxl") {
+        let name = name.to_string_lossy().replace('\\', "/");
+        let program = source::is_program(&name);
+        if !program && !name.ends_with(".loxl") {
             continue;
         }
         let after = git(root, &["show", &format!("{commit}:./{path}")])?;
@@ -285,9 +288,13 @@ pub fn undo(project: &Project, commit: &str) -> Result<Draft> {
             bail!("{path} changed since. Undo the later change first.");
         }
         draft.files.insert(
-            name.to_string_lossy().replace('\\', "/"),
+            name,
             Edit {
-                after: moods::undo_renames(&before, &after)?,
+                after: if program {
+                    before
+                } else {
+                    moods::undo_renames(&before, &after)?
+                },
                 before: after,
             },
         );

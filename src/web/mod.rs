@@ -5,6 +5,7 @@
 //! (server-sent events). Edits collect in a draft; saving it pushes the project
 //! to the Miniserver.
 
+mod editor;
 mod hub;
 mod journal;
 mod moods;
@@ -204,6 +205,7 @@ fn router(app: Arc<App>) -> Router {
         .route("/outside/check", post(check))
         .route("/saves", get(saves))
         .route("/saves/{commit}/undo", post(undo))
+        .merge(editor::routes())
         .layer(middleware::from_fn_with_state(app.clone(), require_login));
     let api = Router::new()
         .route("/session", get(session))
@@ -522,14 +524,12 @@ async fn files(app: &App) -> Result<(bool, Vec<source::File>)> {
             // a draft that no longer fits is reported where it is edited
             let ws =
                 Workspace::open(&p, &draft).or_else(|_| Workspace::open(&p, &Draft::default()))?;
-            let mut files: Vec<_> = ws
-                .files
-                .into_iter()
-                .map(|(name, text)| source::File { name, text })
-                .collect();
-            files.extend(source::programs(&ws.project)?);
-            files.sort_by(|a, b| a.name.cmp(&b.name));
-            anyhow::Ok(files)
+            let files = ws.files.into_iter();
+            anyhow::Ok(
+                files
+                    .map(|(name, text)| source::File { name, text })
+                    .collect(),
+            )
         })
         .await??;
         return Ok((true, files));
@@ -552,7 +552,7 @@ async fn source(State(app): S) -> Api {
 
 async fn source_of(State(app): S, Path(uuid): Path<String>) -> Api {
     let (_, mut files) = files(&app).await?;
-    files.retain(|f| !f.name.ends_with(".c"));
+    files.retain(|f| !source::is_program(&f.name));
     let place = match &app.project {
         Some(p) => Project::load(p)
             .ok()
@@ -588,6 +588,7 @@ fn idle(app: &App) -> std::result::Result<tokio::sync::OwnedMutexGuard<()>, Fail
 fn set_draft(app: &App, draft: Draft) -> Result<()> {
     draft.store(&app.draft_file)?;
     *app.draft.lock().unwrap() = draft;
+    editor::next_revision();
     app.hub.send("draft", &Value::Null);
     Ok(())
 }
