@@ -55,6 +55,10 @@ and do not open it to the internet. Restarting lox logs everyone out.
 In a directory with a `lox.toml`, or with `--project DIR`, the source is your project's files. Otherwise lox
 downloads the program from the Miniserver and decompiles it.
 
+**Source** shows the files on the left and the open file on the right. `Ctrl+P` finds a file, `Ctrl+Shift+F` searches
+all of them. A click on a line number puts the line into the address, to link to it. Files with unsaved changes have a
+dot.
+
 ## Activity
 
 The Miniserver remembers about 20 events per control, and forgets them when its program restarts. `lox web serve`
