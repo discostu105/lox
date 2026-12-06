@@ -12,7 +12,10 @@ export interface Draft {
       title: string
       moods: MoodChange[]
     }[]
+    groups: { title: string; to?: string; lines: string[] }[]
     other: string[]
+    /** What needs a yes before it is saved */
+    careful: string[]
   } | null
   error: string | null
 }
@@ -22,6 +25,8 @@ export interface Saving {
   step: string
   error: string | null
   warning: string | null
+  /** What needs a yes before it is saved */
+  ask: string[]
 }
 
 interface Save {
@@ -35,7 +40,7 @@ interface Save {
 /** How many things a draft changes. */
 export function count(d: Draft | undefined): number {
   if (!d || !Object.keys(d.files).length) return 0
-  const n = (d.changes?.lights.reduce((n, l) => n + l.moods.length, 0) ?? 0) + (d.changes?.other.length ?? 0)
+  const n = (d.changes?.lights.reduce((n, l) => n + l.moods.length, 0) ?? 0) + (d.changes?.groups.reduce((n, g) => n + g.lines.length, 0) ?? 0) + (d.changes?.other.length ?? 0)
   return Math.max(1, n)
 }
 
@@ -49,6 +54,18 @@ function Pending({ draft }: { draft: Draft }) {
               {l.title}
             </Link>
             <MoodList of={l.moods} />
+          </div>
+        ))}
+        {draft.changes?.groups.map((g, i) => (
+          <div className="ch" key={i}>
+            {g.to ? (
+              <Link to={g.to} className="b">
+                {g.title}
+              </Link>
+            ) : (
+              <b className="b">{g.title}</b>
+            )}
+            <List of={g.lines} />
           </div>
         ))}
         {!!draft.changes?.other.length && (
@@ -101,7 +118,10 @@ export function ChangesPage({ draft, saving, fresh, outside }: { draft?: Draft; 
   useEffect(() => look(true), [])
   const open = count(draft) > 0
   const kept = outside?.kept ?? []
-  const save = () => (kept.length ? setAsk(true) : run('POST', 'save'))
+  const careful = draft?.changes?.careful ?? []
+  const save = () => (kept.length || careful.length ? setAsk(true) : run('POST', 'save'))
+  // an undo finds out only while it runs
+  const [undoing, setUndoing] = useState('')
   const running = saving?.running ?? false
   const problem = error || draft?.error || (!running && saving?.error) || ''
   return (
@@ -162,6 +182,19 @@ export function ChangesPage({ draft, saving, fresh, outside }: { draft?: Draft; 
           <p>{problem}</p>
         </div>
       )}
+      {undoing && !running && !!saving?.ask.length && (
+        <Confirm
+          yes="Undo"
+          done={() => {
+            run('POST', undoing, { confirmed: true })
+            setUndoing('')
+          }}
+          cancel={() => setUndoing('')}
+        >
+          <b>This may be about safety, doors or heating. Is it right?</b>
+          <List of={saving.ask} />
+        </Confirm>
+      )}
       {((open && draft) || kept.length > 0) && (
         <Section title="Not saved yet">
           {kept.length > 0 && (
@@ -176,8 +209,18 @@ export function ChangesPage({ draft, saving, fresh, outside }: { draft?: Draft; 
           {!running &&
             (ask ? (
               <Confirm yes="Save" done={() => run('POST', 'save', { confirmed: true })} cancel={() => setAsk(false)}>
-                <b>This overwrites what somebody changed on the Miniserver:</b>
-                <List of={kept} />
+                {kept.length > 0 && (
+                  <>
+                    <b>This overwrites what somebody changed on the Miniserver:</b>
+                    <List of={kept} />
+                  </>
+                )}
+                {careful.length > 0 && (
+                  <>
+                    <b>This may be about safety, doors or heating. Is it right?</b>
+                    <List of={careful} />
+                  </>
+                )}
               </Confirm>
             ) : (
               <>
@@ -196,7 +239,7 @@ export function ChangesPage({ draft, saving, fresh, outside }: { draft?: Draft; 
             ))}
         </Section>
       )}
-      {!open && !kept.length && !unsettled(outside) && !running && !saves.data?.length && <p className="m">Nothing changed yet. Open a light to change its moods.</p>}
+      {!open && !kept.length && !unsettled(outside) && !running && !saves.data?.length && <p className="m">Nothing changed yet. Open a light or a wall switch to change it.</p>}
       {saves.error && <Wait error={saves.error} />}
       {!!saves.data?.length && (
         <Section title="Saved">
@@ -208,7 +251,10 @@ export function ChangesPage({ draft, saving, fresh, outside }: { draft?: Draft; 
                   <span className="m">{s.undone ? `${when(s.ts)}, undone` : when(s.ts)}</span>
                 </div>
                 {s.can_undo && !open && !kept.length && !running && (
-                  <button className="btn sm" onClick={() => run('POST', `saves/${s.commit}/undo`)} aria-label={`Undo ${s.subject}`}>
+                  <button className="btn sm" onClick={() => {
+                      setUndoing(`saves/${s.commit}/undo`)
+                      run('POST', `saves/${s.commit}/undo`)
+                    }} aria-label={`Undo ${s.subject}`}>
                     Undo
                   </button>
                 )}

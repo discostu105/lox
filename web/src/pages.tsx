@@ -21,6 +21,7 @@ import {
 } from './model'
 import { Moods } from './moods'
 import { ControlSource } from './source'
+import { RoomSwitches } from './switches'
 import { clock, day, when } from './time'
 import { BlindTile, ControlRow, Icon, Lamp, Link, Row, Section, Wait, Window, type IconName } from './ui'
 
@@ -159,6 +160,7 @@ export function Home({ house }: Page) {
       </Section>
       <div className="card only-small">
         <Row to="/activity" lead={<Icon name="activity" />} title="Activity" sub="What switched, and why" />
+        <Row to="/switches" lead={<Icon name="switch" />} title="Wall switches" sub="What each key does" />
         <Row to="/devices" lead={<Icon name="device" />} title="Devices" />
         <Row to="/changes" lead={<Icon name="check" />} title="Changes" sub="What you changed, and undo" />
       </div>
@@ -168,7 +170,7 @@ export function Home({ house }: Page) {
 
 // ── Room ──────────────────────────────────────────────────────────────────────
 
-export function RoomPage({ house, fresh, room }: Page & { room: string }) {
+export function RoomPage({ house, fresh, draft, busy, room }: Page & { room: string }) {
   const { data } = useLoad<Activity[]>(`activity?limit=4&room=${encodeURIComponent(room)}`, fresh)
   const r = house.rooms.find((r) => r.uuid === room)
   if (!r) return <p className="m">This room does not exist.</p>
@@ -201,6 +203,7 @@ export function RoomPage({ house, fresh, room }: Page & { room: string }) {
             </div>
           </Section>
         )}
+        <RoomSwitches room={r.name} draft={draft} busy={busy} />
         {group('Climate and sensors', of('climate', 'sensor'))}
         {group('Switches', of('switch'))}
         {!!data?.length && (

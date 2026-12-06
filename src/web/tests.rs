@@ -4,7 +4,7 @@ use super::*;
 use loxone_config::archive;
 use std::path::Path as FsPath;
 
-const LIGHT: &str = "21892800-0000-0065-ffff000000000001";
+pub(super) const LIGHT: &str = "21892800-0000-0065-ffff000000000001";
 const EXAMPLES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/crates/loxone-config/examples");
 
 const SOURCE: &str = "page \"Licht Wohnzimmer\"
@@ -21,6 +21,100 @@ end
 
 licht.moods = abend
 ";
+
+/// Blinds, switches and automations.
+pub(super) const EXTRA: &str = r#"page "Rollos" (room: "Wohnzimmer")
+
+extern taste1 = TreeSensor(uuid: "218a0c71-0280-513d-ffffed57184a04d2")
+extern taste3 = TreeSensor(uuid: "218a0c71-0280-5145-ffffed57184a04d2")
+extern taste4 = TreeSensor(uuid: "218a0c71-0280-5149-ffffed57184a04d2")
+
+template Rollo(titel: string, richtung: number, hoch: input, runter: input) -> (Q: jal.Position)
+	jal = AutoJalousie(
+		"{titel}",
+		TriggerUp: hoch,
+		TriggerDown: runter,
+		Dir: richtung,
+		OpenTime: 45s,
+		CloseTime: 45s,
+		AutoShadeEnd: 1,
+		AutoShadeMode: 1,
+		Sun: on,
+	)
+end
+
+rollo_sued = Rollo(titel: "Rollo Süd", richtung: 180, hoch: taste3.Q) # the big window
+rollo_west = Rollo(titel: "Rollo West", richtung: 270, hoch: [taste3.Q, taste4.Q])
+
+leselampe = PushButton("Leselampe", Toggle: taste1.Q)
+oeffner = PushButton("Türöffner")
+nicht = Not(In: taste4.Q)
+
+# only for the weekend
+rule abends "Leselampe am Abend"
+	active
+	when weekday weekend
+	when time 19:30
+	then licht on
+end
+
+uhr = DayTimer("Weihnachtslicht")
+
+schedule advent
+	weekdays 06:00-07:30, 17:00-22:30
+	weekend 08:00-23:00
+end
+
+uhr.schedule = advent
+"#;
+
+/// A rule of the app, as the program file has it.
+fn rule_xml(n: u8, name: &str) -> String {
+    let uuid = format!("20977539-0091-1f{n:02x}-ffff504f94112233");
+    let apc = json!({
+        "type": 1, "id": uuid, "active": true, "activeIfValid": true, "name": name,
+        "description": "", "operator": 3, "invalid": false,
+        "eventGroups": [{"operator": 1, "events": [{"type": 5, "descID": 272001, "id": 272,
+            "value": 540, "operator": 1, "forceEdge": false}]}],
+        "actions": [{"type": 0, "descID": 342101, "id": LIGHT, "command": "on"}],
+    });
+    format!(
+        "<C Type=\"AutopilotRule\" V=\"178\" U=\"{uuid}\" Title=\"{name}\" Px=\"5952\" Py=\"768\" Px2=\"8640\" Py2=\"1656\" Nio=\"1\" APC=\"{}\" STA=\"1\" ref=\"15ea0aa4-0206-3a35-ffffed57184a04d2\"><Co K=\"InputTrigger\" U=\"20977539-0091-1f{n:02x}-00ff504f94112233\"/><IoData></IoData></C>",
+        apc.to_string().replace('"', "&quot;")
+    )
+}
+
+/// Add [`EXTRA`] to a project, as if it had been saved.
+fn extend(root: &FsPath) -> HashMap<String, String> {
+    let base = root.join("base.Loxone");
+    let xml = std::fs::read_to_string(&base).unwrap();
+    let at = xml.find("<C Type=\"Page\"").unwrap();
+    let at = at + xml[at..].find('>').unwrap() + 1;
+    let xml = format!(
+        "{}{}{}",
+        &xml[..at],
+        rule_xml(1, "Nur in der App"),
+        &xml[at..]
+    );
+    std::fs::write(&base, xml).unwrap();
+    std::fs::write(root.join("pages/rollos.loxl"), EXTRA).unwrap();
+    let ws = Workspace::open(&root.join("lox.toml"), &Draft::default()).unwrap();
+    let c = ws.compile().unwrap();
+    let mut xml = String::from_utf8(c.doc.to_bytes()).unwrap();
+    for title in ["Rollo Süd", "Rollo West", "Leselampe", "Türöffner"] {
+        // shown in the app
+        let at = xml.find(&format!("Title=\"{title}\"")).unwrap();
+        let at = at + xml[at..].find("<IoData").unwrap() + "<IoData".len();
+        xml.insert_str(at, " Visu=\"true\"");
+    }
+    std::fs::write(&base, xml).unwrap();
+    c.lock.save(&ws.project.lock).unwrap();
+    git(root, &["add", "."]);
+    git(root, &["commit", "-qm", "Blinds"]);
+    (c.lock.objects.iter())
+        .map(|(s, o)| (s.clone(), o.uuid.to_string()))
+        .collect()
+}
 
 /// Runs the config it was last sent.
 #[derive(Default)]
@@ -139,17 +233,25 @@ fn config_zip(xml: &[u8]) -> Vec<u8> {
     w.finish().unwrap().into_inner()
 }
 
-struct House {
+pub(super) struct House {
     url: String,
     ms: Arc<Fake>,
-    root: PathBuf,
+    pub root: PathBuf,
+    /// Of the blocks in [`EXTRA`]
+    pub uuids: HashMap<String, String>,
     _dir: tempfile::TempDir,
 }
 
 async fn house(listen: &str, slow: Duration) -> House {
+    build(listen, slow, false).await
+}
+
+/// `full` has blinds, switches and automations too.
+pub(super) async fn build(listen: &str, slow: Duration, full: bool) -> House {
     let dir = tempfile::tempdir().unwrap();
     let file = project(dir.path(), SOURCE);
     let root = file.parent().unwrap().to_path_buf();
+    let uuids = if full { extend(&root) } else { HashMap::new() };
     let ms = Arc::new(Fake {
         zip: Mutex::new(config_zip(
             &std::fs::read(root.join("base.Loxone")).unwrap(),
@@ -157,7 +259,7 @@ async fn house(listen: &str, slow: Duration) -> House {
         slow,
         ..Fake::default()
     });
-    let structure = json!({
+    let mut structure = json!({
         "lastModified": "2026-01-01 00:00:00",
         "msInfo": {"msName": "Demo"},
         "rooms": {"r1": {"name": "Wohnzimmer"}},
@@ -166,6 +268,17 @@ async fn house(listen: &str, slow: Duration) -> House {
             "states": {"activeMoods": "s1", "moodList": "s2"},
         }}
     });
+    for (slug, name, kind) in [
+        ("rollo_sued_jal", "Rollo Süd", "Jalousie"),
+        ("rollo_west_jal", "Rollo West", "Jalousie"),
+        ("leselampe", "Leselampe", "Switch"),
+        ("oeffner", "Türöffner", "Switch"),
+    ] {
+        if let Some(uuid) = uuids.get(slug) {
+            structure["controls"][uuid] =
+                json!({"name": name, "type": kind, "room": "r1", "states": {}});
+        }
+    }
     let d = dir.path().to_path_buf();
     let hub = tokio::task::spawn_blocking(move || hub::tests::hub_of(&d, &structure))
         .await
@@ -205,12 +318,13 @@ async fn house(listen: &str, slow: Duration) -> House {
         url,
         ms,
         root,
+        uuids,
         _dir: dir,
     }
 }
 
 impl House {
-    async fn send(&self, method: &str, path: &str, body: Option<Value>) -> (u16, Value) {
+    pub(super) async fn send(&self, method: &str, path: &str, body: Option<Value>) -> (u16, Value) {
         let mut r =
             reqwest::Client::new().request(method.parse().unwrap(), format!("{}{path}", self.url));
         if let Some(b) = body {
@@ -220,7 +334,7 @@ impl House {
         (r.status().as_u16(), r.json().await.unwrap())
     }
 
-    async fn get(&self, path: &str) -> Value {
+    pub(super) async fn get(&self, path: &str) -> Value {
         let (status, v) = self.send("GET", path, None).await;
         assert_eq!(status, 200, "{path}: {v}");
         v
@@ -242,7 +356,7 @@ impl House {
     }
 
     /// Wait for a save to end.
-    async fn saved(&self) -> Value {
+    pub(super) async fn saved(&self) -> Value {
         for _ in 0..600 {
             let s = self.get("save").await;
             if s["running"] == false {
@@ -1122,7 +1236,7 @@ bad = Licht(titel: \"Bad\")
 #[ignore]
 async fn demo() {
     let listen = std::env::var("LOX_DEMO_LISTEN").unwrap_or("127.0.0.1:8490".into());
-    let h = house(&listen, Duration::from_secs(1)).await;
+    let h = build(&listen, Duration::from_secs(1), true).await;
     println!("{}", h.root.display());
     match std::env::var("LOX_DEMO").as_deref() {
         Ok("git") => {

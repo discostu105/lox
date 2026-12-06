@@ -2,6 +2,7 @@ import { StrictMode, useEffect, useRef, useState, type CSSProperties, type FormE
 import { createRoot } from 'react-dom/client'
 import { load, useLive, useLoad } from './api'
 import { ChangesPage, count, DraftBar, type Draft } from './changes'
+import { SwitchesPage } from './switches'
 import { SourcePage } from './ide'
 import { color, inRoom, isOn, kindOf, rooms, search, temperature, type House } from './model'
 import { ActivityPage, ControlPage, Devices, Home, RoomPage } from './pages'
@@ -184,6 +185,7 @@ function Rail(p: { house?: House; page: string; id?: string; room?: string; unsa
 const NAV: [string, IconName, string][] = [
   ['', 'room', 'Home'],
   ['activity', 'activity', 'Activity'],
+  ['switches', 'switch', 'Wall switches'],
   ['devices', 'device', 'Devices'],
   ['changes', 'check', 'Changes'],
   ['source', 'code', 'Source'],
@@ -289,6 +291,8 @@ function App() {
           <ControlPage key={id} {...props} uuid={id ?? ''} source={source} />
         ) : page === 'activity' ? (
           <ActivityPage {...props} room={id} />
+        ) : page === 'switches' ? (
+          <SwitchesPage {...props} />
         ) : page === 'devices' ? (
           <Devices />
         ) : page === 'changes' ? (

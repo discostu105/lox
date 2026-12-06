@@ -22,6 +22,8 @@ const PATHS = {
   down: 'M7 10l5 5 5-5',
   close: 'M6 6l12 12M18 6L6 18',
   panel: 'M4 5h16v14H4zM9.500 5v14M16 10l-2 2 2 2',
+  pen: 'M5 19l1-4L16 5l3 3L9 18zM14 7l3 3',
+  clock: 'M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16zM12 8v4l3 2',
   plus: 'M12 5v14M5 12h14',
   file: 'M6 3h8l4 4v14H6zM14 3v4h4',
   list: 'M8 6h12M8 12h12M8 18h12M4 6v.1M4 12v.1M4 18v.1',

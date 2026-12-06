@@ -12,6 +12,7 @@ use loxone_config::xml::Element;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use super::changes::Changes;
 use super::workspace::{Compiled, Workspace};
 use crate::logic::Logic;
 
@@ -115,7 +116,7 @@ pub struct MoodEdit {
     pub levels: BTreeMap<u8, Level>,
 }
 
-fn controller<'a>(doc: &'a LoxoneDoc, uuid: &str) -> Result<&'a Element> {
+pub(super) fn controller<'a>(doc: &'a LoxoneDoc, uuid: &str) -> Result<&'a Element> {
     doc.objects()
         .into_iter()
         .find(|o| o.uuid == uuid && o.block_type == "LightController2")
@@ -123,17 +124,21 @@ fn controller<'a>(doc: &'a LoxoneDoc, uuid: &str) -> Result<&'a Element> {
         .context("This is not a light with moods")
 }
 
-fn moods_of(el: &Element) -> Result<Moods> {
+pub(super) fn moods_of(el: &Element) -> Result<Moods> {
     Moods::read(el).context("This light has no moods yet")
 }
 
 /// The lamps of a light: what its outputs are named or wired to. `structure`
 /// is the light in `LoxAPP3.json`, which tells a dimmer from a switch.
-fn circuits(doc: &LoxoneDoc, uuid: &str, structure: &Value) -> Result<Vec<Circuit>> {
+pub(super) fn circuits(
+    doc: &LoxoneDoc,
+    logic: &Logic,
+    uuid: &str,
+    structure: &Value,
+) -> Result<Vec<Circuit>> {
     let el = controller(doc, uuid)?;
     let moods = moods_of(el)?;
     let prefixes = moods.prefixes().map_err(|e| anyhow!(e))?;
-    let logic = Logic::parse(&doc.to_bytes())?;
     let mut wired: BTreeMap<String, Vec<String>> = BTreeMap::new();
     for w in logic
         .wiring_view(uuid, false, None)
@@ -193,7 +198,8 @@ fn fixed_ids(el: &Element) -> BTreeSet<String> {
 pub fn view(ws: &Workspace, c: &Compiled, uuid: &str, structure: &Value) -> Result<LightView> {
     let el = controller(&c.doc, uuid)?;
     let moods = moods_of(el)?;
-    let circuits = circuits(&c.doc, uuid, structure)?;
+    let logic = Logic::parse(&c.doc.to_bytes())?;
+    let circuits = circuits(&c.doc, &logic, uuid, structure)?;
     let fixed = fixed_ids(el);
     let fragments = ws.fragments()?;
     let claim = find_claim(&fragments, &slugs(c, uuid))?;
@@ -446,7 +452,7 @@ struct Claim {
 }
 
 /// The names of an object in the compiled source.
-fn slugs(c: &Compiled, uuid: &str) -> BTreeSet<String> {
+pub(super) fn slugs(c: &Compiled, uuid: &str) -> BTreeSet<String> {
     let blocks = c.lock.objects.iter().map(|(s, o)| (s, &o.uuid));
     let externs = c.lock.externals.iter().map(|(s, o)| (s, &o.uuid));
     blocks
@@ -535,13 +541,6 @@ fn users(ws: &Workspace, set: &str) -> Result<usize> {
 
 // ── What a draft changes ──────────────────────────────────────────────────────
 
-#[derive(Debug, Default, Serialize)]
-pub struct Changes {
-    pub lights: Vec<LightChange>,
-    /// Everything else, as `lox config diff` words it
-    pub other: Vec<String>,
-}
-
 #[derive(Debug, Serialize)]
 pub struct LightChange {
     pub uuid: String,
@@ -573,7 +572,8 @@ pub fn changes(c: &Compiled, names: &HashMap<String, String>) -> Result<Changes>
     if old == new {
         return Ok(Changes::default());
     }
-    let diff = crate::logic::diff(&old, &new)?;
+    let (before, after) = (Logic::parse(&old)?, Logic::parse(&new)?);
+    let diff = crate::logic::diff_logic(&before, &after);
     let mut lights = Vec::new();
     for o in c.doc.objects() {
         if o.block_type != "LightController2" {
@@ -588,7 +588,7 @@ pub fn changes(c: &Compiled, names: &HashMap<String, String>) -> Result<Changes>
         if a == b {
             continue;
         }
-        let lamps: BTreeMap<u8, String> = circuits(&c.doc, &o.uuid, &Value::Null)
+        let lamps: BTreeMap<u8, String> = circuits(&c.doc, &after, &o.uuid, &Value::Null)
             .unwrap_or_default()
             .into_iter()
             .map(|c| (c.n, c.name))
@@ -616,17 +616,18 @@ pub fn changes(c: &Compiled, names: &HashMap<String, String>) -> Result<Changes>
     let of_a_light = |l: &crate::logic::DiffLine| {
         l.text.contains(" · mood") && lights.iter().any(|x| Some(&x.uuid) == l.block.as_ref())
     };
+    let (groups, said) = super::switches::changes(c, &before, &after, names);
     let other = diff
         .iter()
-        .filter(|l| l.block.is_some() && !of_a_light(l))
+        .filter(|l| l.block.is_some() && !of_a_light(l) && !said.contains(l.text.trim()))
         .map(|l| l.text.trim().to_string())
         .collect::<Vec<_>>();
-    let other = if other.is_empty() && lights.is_empty() {
+    let other = if other.is_empty() && lights.is_empty() && groups.is_empty() {
         vec!["Changes the app does not show".to_string()]
     } else {
         other
     };
-    Ok(Changes { lights, other })
+    Ok(Changes::new(lights, groups, other))
 }
 
 /// The UUIDs of a light's moods, in order.

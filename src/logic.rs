@@ -734,6 +734,29 @@ impl Logic {
         out
     }
 
+    /// Every connection as (block, port key, block, port key), refs folded.
+    #[cfg(feature = "web")]
+    pub fn connections(&self) -> BTreeSet<[String; 4]> {
+        self.folded_wires()
+            .iter()
+            .filter_map(|(from, to)| {
+                let (from, to) = (self.port_owner.get(from)?, self.port_owner.get(to)?);
+                Some([from.0.clone(), from.1.clone(), to.0.clone(), to.1.clone()])
+            })
+            .collect()
+    }
+
+    /// The diff's words for a connection of [`Logic::connections`].
+    #[cfg(feature = "web")]
+    pub fn connection_label(&self, [from, out, to, input]: &[String; 4]) -> String {
+        let port = |block: &str, key: &str| {
+            let of = self.ports.get(block).into_iter().flatten();
+            let uuid = of.filter(|p| p.0 == key).map(|p| p.1.as_str()).next();
+            self.port_label(uuid.unwrap_or_default())
+        };
+        format!("{} → {}", port(from, out), port(to, input))
+    }
+
     /// A ref stands in for the object it mirrors.
     pub fn resolve_center<'a>(&'a self, uuid: &'a str) -> &'a str {
         match self.blocks.get(uuid) {

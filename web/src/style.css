@@ -373,6 +373,21 @@ pre .gap { color: var(--mute); }
 .nofile dt { text-align: right; color: var(--ink); font: 12.5px/1.6 'Mono', monospace; }
 .nofile dd { margin: 0; text-align: left; }
 
+/* switches, blinds and automations */
+.field { width: 100%; min-height: 46px; padding: 0 14px; border-radius: 12px; border: 1px solid var(--edge2); background: var(--field); color: var(--ink); font: inherit; }
+select.field { appearance: none; padding-right: 36px; background: var(--field) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23849088' stroke-width='2'%3E%3Cpath d='M7 10l5 5 5-5'/%3E%3C/svg%3E") no-repeat right 10px center / 20px; text-overflow: ellipsis; }
+select.field option { color: #111; background: #fff; }
+.pn { display: flex; align-items: center; gap: 12px; padding: 12px 15px; background: var(--wash); border-bottom: 1px solid var(--edge); }
+.pn b { font-weight: 600; overflow-wrap: anywhere; }
+.ky .no { opacity: 0.6; }
+.ky svg.i { width: 18px; color: var(--ink2); }
+.dt { font-size: 22px; overflow-wrap: anywhere; }
+.ctl p { margin-top: -6px; }
+.dlg .btn svg.i { width: 18px; margin-right: 6px; }
+.db { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-content: start; }
+.fold > summary { cursor: pointer; min-height: 46px; display: flex; align-items: center; color: var(--ink2); font-weight: 560; }
+.fold .cols { margin-top: 10px; }
+
 @media (max-width: 899px) {
   .code .cm-gutters { display: none !important; }
   .code .cm-line { padding-left: 15px; }

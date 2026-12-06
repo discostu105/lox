@@ -602,7 +602,7 @@ fn compare(project: &Project, project_file: &Path, xml: &[u8], out: &mut Outside
 }
 
 /// A line of `lox config diff` for everyone.
-fn plain(line: &str) -> String {
+pub(super) fn plain(line: &str) -> String {
     let line = line.trim();
     for (sign, word) in [
         ("+ block", "New:"),
@@ -626,7 +626,7 @@ fn plain(line: &str) -> String {
 
 /// Whether a change may be about safety: who gets in, alarms, the heating.
 /// Asks once too often rather than once too seldom.
-fn careful(text: &str) -> bool {
+pub(super) fn careful(text: &str) -> bool {
     const WORDS: &[&str] = &[
         "user",
         "group",

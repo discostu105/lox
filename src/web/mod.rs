@@ -5,15 +5,21 @@
 //! (server-sent events). Edits collect in a draft; saving it pushes the project
 //! to the Miniserver.
 
+mod changes;
+mod guard;
 mod hub;
 mod journal;
 mod moods;
 mod outside;
+mod parts;
 mod save;
 mod source;
+mod switches;
 mod upstream;
 mod workspace;
 
+#[cfg(test)]
+mod switches_tests;
 #[cfg(test)]
 mod tests;
 
@@ -184,6 +190,8 @@ struct Saving {
     step: String,
     error: Option<String>,
     warning: Option<String>,
+    /// What needs a yes before it is saved
+    ask: Vec<String>,
 }
 
 type S = State<Arc<App>>;
@@ -199,6 +207,8 @@ fn router(app: Arc<App>) -> Router {
         .route("/source/{*uuid}", get(source_of))
         .route("/moods/{uuid}", get(get_moods).put(put_moods))
         .route("/draft", get(get_draft).delete(discard))
+        .route("/switches", get(get_switches))
+        .route("/switches/{uuid}", axum::routing::put(put_switch))
         .route("/save", get(save_state).post(save_draft))
         .route("/outside", get(get_outside).post(settle))
         .route("/outside/check", post(check))
@@ -641,20 +651,60 @@ async fn put_moods(
     Path(uuid): Path<String>,
     Json(edits): Json<Vec<moods::MoodEdit>>,
 ) -> Api {
+    change(&app, move |ws, c| moods::edit(ws, c, &uuid, &edits)).await
+}
+
+async fn get_switches(State(app): S) -> Api {
+    let names = names(&app);
+    let view = match app.project.clone() {
+        Some(project) => {
+            let draft = app.draft.lock().unwrap().clone();
+            blocking(move || {
+                let ws = Workspace::open(&project, &draft)?;
+                let c = ws.compile()?;
+                switches::view(&c.doc, Some((&ws, &c)), &names)
+            })
+            .await?
+        }
+        None => {
+            let program = app.hub.program().await?;
+            blocking(move || {
+                let doc = loxone_config::LoxoneDoc::parse(&program.bytes)?;
+                switches::view(&doc, None, &names)
+            })
+            .await?
+        }
+    };
+    Ok(Json(json!(view)))
+}
+
+/// Change the source with `edit`, which refuses what it cannot do.
+async fn change(
+    app: &App,
+    edit: impl FnOnce(&mut Workspace, &workspace::Compiled) -> Result<()> + Send + 'static,
+) -> Api {
     let project = app.project().map_err(refused)?;
-    let _busy = idle(&app)?;
+    let _busy = idle(app)?;
     let before = app.draft.lock().unwrap().clone();
     let new = blocking(move || {
         let mut ws = Workspace::open(&project, &before)?;
         let compiled = ws.compile()?;
-        moods::edit(&mut ws, &compiled, &uuid, &edits)?;
+        edit(&mut ws, &compiled)?;
         // only what compiles gets into the draft
         ws.compile()?;
         Ok(ws.draft())
     })
     .await?;
-    set_draft(&app, new)?;
+    set_draft(app, new)?;
     Ok(Json(json!({"ok": true})))
+}
+
+async fn put_switch(
+    State(app): S,
+    Path(uuid): Path<String>,
+    Json(acts): Json<Vec<switches::Act>>,
+) -> Api {
+    change(&app, move |ws, c| switches::edit(ws, c, &uuid, &acts)).await
 }
 
 async fn get_draft(State(app): S) -> Api {
@@ -708,6 +758,7 @@ fn start_save(
     draft: Draft,
     subject: Option<String>,
     undoes: Option<String>,
+    confirmed: bool,
 ) -> Api {
     let project = app.project().map_err(refused)?;
     if draft.files.is_empty() && app.kept.lock().unwrap().is_empty() {
@@ -747,10 +798,12 @@ fn start_save(
             if draft.files.is_empty() && a.kept.lock().unwrap().is_empty() {
                 bail!("Nothing is left to save: somebody made the same changes.");
             }
-            let subject = match subject {
-                Some(s) => s,
-                None => subject_of(&project, &draft, &names(&a))?,
-            };
+            let compiled = Workspace::open(&project, &draft)?.compile()?;
+            let changes = moods::changes(&compiled, &names(&a))?;
+            if !confirmed && !changes.careful.is_empty() {
+                return Err(Unconfirmed(changes.careful).into());
+            }
+            let subject = subject.unwrap_or_else(|| changes.subject());
             save::save(
                 &found.reuse(&*ms),
                 &project,
@@ -774,6 +827,9 @@ fn start_save(
                 ..Saving::default()
             },
             Err(e) => Saving {
+                ask: e
+                    .downcast_ref::<Unconfirmed>()
+                    .map_or(Vec::new(), |u| u.0.clone()),
                 error: Some(format!("{e:#}")),
                 ..Saving::default()
             },
@@ -783,37 +839,32 @@ fn start_save(
     Ok(Json(json!({"ok": true})))
 }
 
-/// What a save's commit is called.
-fn subject_of(
-    project: &std::path::Path,
-    draft: &Draft,
-    names: &HashMap<String, String>,
-) -> Result<String> {
-    let compiled = Workspace::open(project, draft)?.compile()?;
-    let c = moods::changes(&compiled, names)?;
-    let lights: Vec<&str> = c.lights.iter().map(|l| l.title.as_str()).collect();
-    Ok(match lights[..] {
-        [] => "Change the config".to_string(),
-        [one] if c.other.is_empty() => format!("Moods of {one}"),
-        [a, b] if c.other.is_empty() => format!("Moods of {a} and {b}"),
-        [a, ..] if c.other.is_empty() => format!("Moods of {a} and {} more", lights.len() - 1),
-        [a, ..] => format!("Moods of {a} and more"),
-    })
+/// A change that may be about safety, which nobody confirmed.
+#[derive(Debug)]
+struct Unconfirmed(Vec<String>);
+
+impl std::fmt::Display for Unconfirmed {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("This needs a confirmation.")
+    }
 }
+
+impl std::error::Error for Unconfirmed {}
 
 #[derive(Deserialize)]
 struct SaveBody {
-    /// Somebody said yes to overwriting what they chose to
+    /// Somebody said yes to what is delicate or gets overwritten
     confirmed: bool,
 }
 
 async fn save_draft(State(app): S, body: Option<Json<SaveBody>>) -> Api {
     let busy = idle(&app)?;
-    if !app.kept.lock().unwrap().is_empty() && !body.is_some_and(|b| b.confirmed) {
+    let confirmed = body.is_some_and(|b| b.confirmed);
+    if !app.kept.lock().unwrap().is_empty() && !confirmed {
         return Err(refused(anyhow::anyhow!("This needs a confirmation.")));
     }
     let draft = app.draft.lock().unwrap().clone();
-    start_save(app, busy, draft, None, None)
+    start_save(app, busy, draft, None, None, confirmed)
 }
 
 // ── Changes from outside ──────────────────────────────────────────────────────
@@ -947,7 +998,8 @@ async fn saves(State(app): S) -> Api {
     Ok(Json(json!(list)))
 }
 
-async fn undo(State(app): S, Path(commit): Path<String>) -> Api {
+async fn undo(State(app): S, Path(commit): Path<String>, body: Option<Json<SaveBody>>) -> Api {
+    let confirmed = body.is_some_and(|b| b.confirmed);
     let project = app.project().map_err(refused)?;
     let busy = idle(&app)?;
     if !app.draft.lock().unwrap().files.is_empty() || !app.kept.lock().unwrap().is_empty() {
@@ -962,7 +1014,7 @@ async fn undo(State(app): S, Path(commit): Path<String>) -> Api {
     })
     .await?;
     let subject = format!("Undo: {subject}");
-    start_save(app, busy, draft, Some(subject), Some(commit))
+    start_save(app, busy, draft, Some(subject), Some(commit), confirmed)
 }
 
 #[cfg(test)]

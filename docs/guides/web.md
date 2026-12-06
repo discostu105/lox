@@ -7,7 +7,7 @@ nav_order: 2
 
 # Web UI
 
-> **Status: in progress.** You can change the moods of lights. Switches, blinds and automations are planned.
+> **Status: in progress.** You can change the moods of lights and what wall switches do. Blinds and automations are planned.
 
 ```bash
 lox web serve      # open http://127.0.0.1:8480
@@ -19,6 +19,7 @@ The web UI works on phone and desktop:
 - **A room**: its lights, blinds and sensors, live.
 - **A control**: what it does now, what switched it last, and what else can switch it. *Source* shows its Lox Logic.
 - **Activity**: everything that switched, and what caused it.
+- **Wall switches**: what each key does.
 - **Devices**: which ones work and which do not.
 
 - **Changes**: what you changed and have not saved, and the last saves.
@@ -36,7 +37,22 @@ Open a light to change its moods. This needs a Lox Logic project in a git reposi
 
 Unsaved changes are in `web/draft.json` in the data directory. They survive a restart of lox.
 
+A change that may be about doors, alarms, users or heating needs an extra yes.
+
 Save refuses when the project has uncommitted changes. If the upload fails, the source stays as it was and you keep your changes.
+
+## Changing wall switches
+
+**Wall switches** lists the keys of the house and what they do, and so does each room. Tap a key to give it something
+else to do: pick a light, blind or switch, and what happens to it. A key can do several things at once.
+
+Some keys stay as they are:
+
+- A connection drawn in Loxone Config is not in the source. Add it there first (`lox logic adopt`).
+- What goes through logic (and, or, timers) changes in the source. lox shows where.
+- The tiles of a Touch Pure Flex change in the source (`tiles`).
+
+lox compiles every change and refuses it when anything else would change too.
 
 ## Changes from outside
 
