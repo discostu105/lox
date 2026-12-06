@@ -102,10 +102,17 @@ fn extend(root: &FsPath) -> HashMap<String, String> {
     let c = ws.compile().unwrap();
     let mut xml = String::from_utf8(c.doc.to_bytes()).unwrap();
     for title in ["Rollo Süd", "Rollo West", "Leselampe", "Türöffner"] {
-        // shown in the app
+        // shown in the app, in the living room
+        const SHOWN: &str = "<IoData Visu=\"true\" Cr=\"15ea0aa4-0243-3a46-ffffed57184a04d2\" Pr=\"15ea0aa5-0125-3bbf-ffffed57184a04d2\"/>";
         let at = xml.find(&format!("Title=\"{title}\"")).unwrap();
-        let at = at + xml[at..].find("<IoData").unwrap() + "<IoData".len();
-        xml.insert_str(at, " Visu=\"true\"");
+        let end = at + xml[at..].find("</C>").unwrap();
+        let mut block = xml[at..end].replace("<IoData Visu=\"true\"/>", SHOWN);
+        if !block.contains("<IoData") {
+            block.push_str(SHOWN);
+            let n = at % 0xffff;
+            block.insert_str(0, &format!("SpStates=\"0f000000-0000-0001-ffff{n:012x},0f000000-0000-0002-ffff{n:012x},0f000000-0000-0003-ffff{n:012x}\" "));
+        }
+        xml.replace_range(at..end, &block);
     }
     std::fs::write(&base, xml).unwrap();
     c.lock.save(&ws.project.lock).unwrap();

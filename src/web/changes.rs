@@ -1,9 +1,12 @@
 //! What a draft changes, in plain words.
 
+use std::collections::HashSet;
+
 use serde::Serialize;
 
 use super::moods::LightChange;
 use super::outside::{careful, plain};
+use crate::logic::{DiffLine, Logic};
 
 /// What changes about one thing.
 #[derive(Debug, Serialize)]
@@ -16,9 +19,41 @@ pub struct Group {
     /// It in the name of a save
     #[serde(skip)]
     pub subject: String,
-    /// Saving it needs an extra yes, whatever its words say
+    /// Saving it needs an extra yes: it may be about safety
     #[serde(skip)]
     pub careful: bool,
+}
+
+/// Lines of the diff that groups say in better words.
+#[derive(Debug, Default)]
+pub struct Said {
+    /// Whole lines
+    pub lines: HashSet<String>,
+    /// Parameters: object and key
+    pub params: Vec<(String, String)>,
+    /// Everything about these objects
+    pub objects: HashSet<String>,
+}
+
+impl Said {
+    pub fn covers(&self, line: &DiffLine) -> bool {
+        let Some(block) = &line.block else {
+            return false;
+        };
+        self.lines.contains(line.text.trim())
+            || self.objects.contains(block)
+            || (self.params.iter())
+                .any(|(b, key)| b == block && line.text.contains(&format!(" · {key}")))
+    }
+}
+
+/// Whether what hangs on an object may be about safety.
+pub fn leads_to_safety(logic: &Logic, uuid: &str) -> bool {
+    let ends = logic.trace(uuid, false, 6);
+    std::iter::once(uuid)
+        .chain(ends.iter().map(|n| n.block.as_str()))
+        .filter_map(|u| logic.blocks.get(u))
+        .any(|b| careful(&format!("{} {}", b.title, b.typ)))
 }
 
 #[derive(Debug, Default, Serialize)]
@@ -34,8 +69,9 @@ pub struct Changes {
 impl Changes {
     pub fn new(lights: Vec<LightChange>, groups: Vec<Group>, other: Vec<String>) -> Changes {
         let lines = groups.iter().flat_map(|g| {
-            (g.lines.iter().map(|l| format!("{}: {l}", g.title)))
-                .filter(|l| g.careful || careful(l))
+            (g.lines.iter())
+                .filter(|_| g.careful)
+                .map(|l| format!("{}: {l}", g.title))
         });
         Changes {
             careful: lines

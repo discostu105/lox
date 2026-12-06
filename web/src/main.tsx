@@ -2,6 +2,7 @@ import { StrictMode, useEffect, useRef, useState, type CSSProperties, type FormE
 import { createRoot } from 'react-dom/client'
 import { load, useLive, useLoad } from './api'
 import { ChangesPage, count, DraftBar, type Draft } from './changes'
+import { AutomationsPage } from './rules'
 import { SwitchesPage } from './switches'
 import { SourcePage } from './ide'
 import { color, inRoom, isOn, kindOf, rooms, search, temperature, type House } from './model'
@@ -186,6 +187,7 @@ const NAV: [string, IconName, string][] = [
   ['', 'room', 'Home'],
   ['activity', 'activity', 'Activity'],
   ['switches', 'switch', 'Wall switches'],
+  ['automations', 'clock', 'Automations'],
   ['devices', 'device', 'Devices'],
   ['changes', 'check', 'Changes'],
   ['source', 'code', 'Source'],
@@ -291,6 +293,8 @@ function App() {
           <ControlPage key={id} {...props} uuid={id ?? ''} source={source} />
         ) : page === 'activity' ? (
           <ActivityPage {...props} room={id} />
+        ) : page === 'automations' ? (
+          <AutomationsPage {...props} />
         ) : page === 'switches' ? (
           <SwitchesPage {...props} />
         ) : page === 'devices' ? (

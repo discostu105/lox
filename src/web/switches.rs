@@ -1,6 +1,6 @@
 //! The wall switches: what a key does, and giving it something else to do.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use anyhow::{Context, Result, bail};
 use loxone_config::LoxoneDoc;
@@ -9,6 +9,7 @@ use loxone_config::xml::Element;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use super::changes::{Group, Said, leads_to_safety};
 use super::guard::{self, Meant};
 use super::moods;
 use super::parts::{Parts, Site};
@@ -566,17 +567,16 @@ pub fn edit(ws: &mut Workspace, c: &Compiled, key: &str, acts: &[Act]) -> Result
 
 // ── What a draft changes ──────────────────────────────────────────────────────
 
-/// What changes for the keys: by key, in plain words, and the lines of the
-/// diff that say the same.
+/// What changes for the keys, by key.
 pub fn changes(
     c: &Compiled,
     before: &Logic,
     after: &Logic,
     names: &HashMap<String, String>,
-) -> (Vec<super::changes::Group>, HashSet<String>) {
+    said: &mut Said,
+) -> Vec<Group> {
     let (old, new) = (before.connections(), after.connections());
-    let mut said = HashSet::new();
-    let mut groups: Vec<super::changes::Group> = Vec::new();
+    let mut groups: Vec<Group> = Vec::new();
     for k in find_keys(&c.doc, after) {
         let (mut lines, mut careful) = (Vec::new(), false);
         for (a, b, logic, doc, word, sign) in [
@@ -599,15 +599,13 @@ pub fn changes(
                 let target = names.get(&w[2]).unwrap_or(&t.title);
                 lines.push(format!("{word}: {target}, {}", x.does));
                 // a button may open a door at the end of some logic
-                careful |= kind_of(&t.typ) == Some("switch")
-                    && (logic.trace(&w[2], false, 6).iter())
-                        .filter_map(|n| logic.blocks.get(&n.block))
-                        .any(|b| super::outside::careful(&format!("{} {}", b.title, b.typ)));
-                said.insert(format!("{sign} wire   {}", logic.connection_label(w)));
+                careful |= kind_of(&t.typ) == Some("switch") && leads_to_safety(logic, &w[2]);
+                said.lines
+                    .insert(format!("{sign} wire   {}", logic.connection_label(w)));
             }
         }
         if !lines.is_empty() {
-            groups.push(super::changes::Group {
+            groups.push(Group {
                 title: format!("{}, {}", k.panel_name, k.name),
                 to: Some("/switches".into()),
                 subject: format!("Switch {}", k.panel_name),
@@ -616,5 +614,5 @@ pub fn changes(
             });
         }
     }
-    (groups, said)
+    groups
 }

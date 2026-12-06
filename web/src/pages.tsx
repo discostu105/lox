@@ -21,6 +21,7 @@ import {
 } from './model'
 import { Moods } from './moods'
 import { ControlSource } from './source'
+import { Settings } from './settings'
 import { RoomSwitches } from './switches'
 import { clock, day, when } from './time'
 import { BlindTile, ControlRow, Icon, Lamp, Link, Row, Section, Wait, Window, type IconName } from './ui'
@@ -161,6 +162,7 @@ export function Home({ house }: Page) {
       <div className="card only-small">
         <Row to="/activity" lead={<Icon name="activity" />} title="Activity" sub="What switched, and why" />
         <Row to="/switches" lead={<Icon name="switch" />} title="Wall switches" sub="What each key does" />
+        <Row to="/automations" lead={<Icon name="clock" />} title="Automations" sub="What the house does by itself" />
         <Row to="/devices" lead={<Icon name="device" />} title="Devices" />
         <Row to="/changes" lead={<Icon name="check" />} title="Changes" sub="What you changed, and undo" />
       </div>
@@ -315,6 +317,7 @@ export function ControlPage({ house, fresh, draft, busy, uuid, source }: Page & 
         </div>
       </div>
       {c.type === 'LightControllerV2' && <Moods uuid={uuid} draft={draft} busy={busy} />}
+      {(c.type === 'LightControllerV2' || c.type === 'Jalousie') && <Settings uuid={uuid} blind={kind === 'blind'} draft={draft} busy={busy} />}
       {c.history && (
         <Section title="Why?">
           {last ? (
@@ -337,7 +340,7 @@ export function ControlPage({ house, fresh, draft, busy, uuid, source }: Page & 
             <Blocks title="Can switch it" wires={why.data.wiring.inputs} />
             <Blocks title="It switches" wires={why.data.wiring.outputs} />
             {why.data.wiring.params.length > 0 && (
-              <Section title="Settings">
+              <Section title="Settings in Loxone Config">
                 <div className="card">
                   {why.data.wiring.params.map((p) => (
                     <div className="kv" key={p.key}>

@@ -125,7 +125,7 @@ function KeyEditor({ panel, k, targets, close }: { panel: Panel; k: Key; targets
   }
   if (adding)
     return (
-      <Dialog title="What should it control?" close={() => setAdding(false)}>
+      <Dialog key="pick" title="What should it control?" close={() => setAdding(false)}>
         <input className="field" value={query} placeholder="Find a light or blind" aria-label="Find a light or blind" onChange={(e) => setQuery(e.target.value)} />
         <div className="card">
           {pick(targets, query, panel.room).map((t) => (

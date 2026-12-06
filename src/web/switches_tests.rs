@@ -178,7 +178,8 @@ async fn a_door_needs_a_yes() {
     assert_eq!(h.give(KEY3, &[act(&door, "On")]).await.0, 200);
     let d = h.get("draft").await;
     let careful = d["changes"]["careful"].as_array().unwrap();
-    assert_eq!(careful.len(), 1, "{d}");
+    let door = "Taster Wohnzimmer, Key 3: Now: Türöffner, on";
+    assert!(careful.contains(&json!(door)), "{d}");
     h.send("POST", "save", None).await;
     let s = h.saved().await;
     assert_eq!(s["error"], "This needs a confirmation.");

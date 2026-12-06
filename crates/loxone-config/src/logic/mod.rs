@@ -69,8 +69,8 @@ pub use ast::{
     Operand, PageDecl, PortRef, RULE_BLOCK_TYPE, RemovedDecl, RightKind, RuleDecl, RuleItem,
     RuleStmt, RuleStmtKind, ScheduleClaim, ScheduleDecl, ScheduleItem, ScheduleLine, SetDecl,
     SetKind, SignalDecl, TemplateDecl, TemplateOutput, TemplateParam, TestCmp, TestDecl, TestItem,
-    TickDecl, TickKind, TileDecl, TilesClaim, TilesDecl, TilesItem, Value, ValueKind, WireDecl,
-    clock_seconds, clock_text,
+    TickDecl, TickKind, TileDecl, TilesClaim, TilesDecl, TilesItem, Unit, Value, ValueKind,
+    WireDecl, clock_seconds, clock_text,
 };
 pub use compile::{CompileOptions, compile, resolve_extern_uuids, unpaired_created};
 pub use decompile::{
@@ -87,6 +87,7 @@ pub use lint::{
 };
 pub use migrate::{migrate_port_names, migrate_templates, migrate_test_steps, type_name};
 pub use rename::{Rekey, RekeyKind, apply_rekeys, lock_rekeys, rename_slug, valid_slug};
+pub use rule::{RuleTarget, read_rule, rule_targets};
 pub use rule_merge::{RuleMerge, merge_rules, merge_rules_keeping_source};
 pub use simtest::{
     LoxSpecs, PlannedExpect, PlannedStep, Signal, TestPlan, TestResult, TestRun, lox_specs,

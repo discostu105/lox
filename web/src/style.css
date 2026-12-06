@@ -388,6 +388,34 @@ select.field option { color: #111; background: #fff; }
 .fold > summary { cursor: pointer; min-height: 46px; display: flex; align-items: center; color: var(--ink2); font-weight: 560; }
 .fold .cols { margin-top: 10px; }
 
+.sg .lv { white-space: nowrap; }
+.sg svg.i { width: 18px; color: var(--ink2); }
+.row:disabled { cursor: default; }
+.num { display: flex; align-items: center; gap: 12px; }
+.num .m, .pair .ib { flex: none; }
+.pair { display: flex; align-items: center; gap: 8px; }
+.pair .field { flex: 1; min-width: 0; }
+.lab { display: grid; gap: 8px; font-size: 14px; font-weight: 560; color: var(--ink2); }
+.lab .field { font-size: 16px; font-weight: 400; }
+.ctl { grid-template-columns: minmax(0, 1fr); }
+.pair input::-webkit-calendar-picker-indicator { display: none; }
+h3.lab { margin-bottom: 8px; }
+.chk, .pickone label { display: flex; align-items: center; gap: 12px; min-height: 44px; }
+.chk input, .pickone input { width: 20px; height: 20px; accent-color: var(--acc); }
+.pickone { border: 0; padding: 0; margin: 0; }
+.days { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
+.days button { min-height: 44px; border-radius: 10px; border: 1px solid var(--edge2); background: var(--field); color: var(--ink2); font-size: 13px; padding: 0; text-align: center; }
+.days button[aria-pressed='true'] { background: var(--navon); border-color: var(--acc); color: var(--ink); }
+.au { display: flex; align-items: center; border-bottom: 1px solid var(--edge); }
+.au:last-child { border: 0; }
+.au .row { flex: 1; min-width: 0; border: 0; }
+.au.off .row, .offr { opacity: 0.6; }
+.tgl { flex: none; width: 74px; min-height: 48px; display: grid; place-items: center; border: 0; background: none; }
+.tgl i { width: 44px; height: 26px; border-radius: 13px; background: var(--edge2); position: relative; transition: background 0.15s; }
+.tgl i::after { content: ''; position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 50%; background: #fff; transition: translate 0.15s; }
+.tgl[aria-checked='true'] i { background: var(--acc); }
+.tgl[aria-checked='true'] i::after { translate: 18px; }
+
 @media (max-width: 899px) {
   .code .cm-gutters { display: none !important; }
   .code .cm-line { padding-left: 15px; }

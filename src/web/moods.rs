@@ -12,7 +12,7 @@ use loxone_config::xml::Element;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use super::changes::Changes;
+use super::changes::{Changes, Said};
 use super::workspace::{Compiled, Workspace};
 use crate::logic::Logic;
 
@@ -616,10 +616,13 @@ pub fn changes(c: &Compiled, names: &HashMap<String, String>) -> Result<Changes>
     let of_a_light = |l: &crate::logic::DiffLine| {
         l.text.contains(" · mood") && lights.iter().any(|x| Some(&x.uuid) == l.block.as_ref())
     };
-    let (groups, said) = super::switches::changes(c, &before, &after, names);
+    let mut said = Said::default();
+    let mut groups = super::switches::changes(c, &before, &after, names, &mut said);
+    groups.extend(super::settings::changes(c, &after, names, &mut said));
+    groups.extend(super::rules::changes(c, &after, names, &mut said));
     let other = diff
         .iter()
-        .filter(|l| l.block.is_some() && !of_a_light(l) && !said.contains(l.text.trim()))
+        .filter(|l| l.block.is_some() && !of_a_light(l) && !said.covers(l))
         .map(|l| l.text.trim().to_string())
         .collect::<Vec<_>>();
     let other = if other.is_empty() && lights.is_empty() && groups.is_empty() {

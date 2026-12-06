@@ -12,12 +12,16 @@ mod journal;
 mod moods;
 mod outside;
 mod parts;
+mod rules;
 mod save;
+mod settings;
 mod source;
 mod switches;
 mod upstream;
 mod workspace;
 
+#[cfg(test)]
+mod automation_tests;
 #[cfg(test)]
 mod switches_tests;
 #[cfg(test)]
@@ -209,6 +213,13 @@ fn router(app: Arc<App>) -> Router {
         .route("/draft", get(get_draft).delete(discard))
         .route("/switches", get(get_switches))
         .route("/switches/{uuid}", axum::routing::put(put_switch))
+        .route("/settings/{uuid}", get(get_settings).put(put_settings))
+        .route("/automations", get(get_automations).post(post_rule))
+        .route(
+            "/automations/{id}",
+            axum::routing::put(put_rule).delete(delete_rule),
+        )
+        .route("/schedules/{id}", axum::routing::put(put_schedule))
         .route("/save", get(save_state).post(save_draft))
         .route("/outside", get(get_outside).post(settle))
         .route("/outside/check", post(check))
@@ -654,28 +665,50 @@ async fn put_moods(
     change(&app, move |ws, c| moods::edit(ws, c, &uuid, &edits)).await
 }
 
-async fn get_switches(State(app): S) -> Api {
-    let names = names(&app);
-    let view = match app.project.clone() {
+/// Look at the project with its draft, or without one at the running program.
+async fn looked<T: Serialize + Send + 'static>(
+    app: &App,
+    view: impl FnOnce(
+        &loxone_config::LoxoneDoc,
+        Option<(&Workspace, &workspace::Compiled)>,
+    ) -> Result<T>
+    + Send
+    + 'static,
+) -> Api {
+    let v = match app.project.clone() {
         Some(project) => {
             let draft = app.draft.lock().unwrap().clone();
             blocking(move || {
                 let ws = Workspace::open(&project, &draft)?;
                 let c = ws.compile()?;
-                switches::view(&c.doc, Some((&ws, &c)), &names)
+                view(&c.doc, Some((&ws, &c)))
             })
             .await?
         }
         None => {
             let program = app.hub.program().await?;
-            blocking(move || {
-                let doc = loxone_config::LoxoneDoc::parse(&program.bytes)?;
-                switches::view(&doc, None, &names)
-            })
-            .await?
+            blocking(move || view(&loxone_config::LoxoneDoc::parse(&program.bytes)?, None)).await?
         }
     };
-    Ok(Json(json!(view)))
+    Ok(Json(json!(v)))
+}
+
+async fn get_switches(State(app): S) -> Api {
+    let names = names(&app);
+    looked(&app, move |doc, source| switches::view(doc, source, &names)).await
+}
+
+async fn get_settings(State(app): S, Path(uuid): Path<String>) -> Api {
+    let names = names(&app);
+    looked(&app, move |doc, source| {
+        settings::view(doc, source, &uuid, &names)
+    })
+    .await
+}
+
+async fn get_automations(State(app): S) -> Api {
+    let names = names(&app);
+    looked(&app, move |doc, source| rules::view(doc, source, &names)).await
 }
 
 /// Change the source with `edit`, which refuses what it cannot do.
@@ -705,6 +738,34 @@ async fn put_switch(
     Json(acts): Json<Vec<switches::Act>>,
 ) -> Api {
     change(&app, move |ws, c| switches::edit(ws, c, &uuid, &acts)).await
+}
+
+async fn put_settings(
+    State(app): S,
+    Path(uuid): Path<String>,
+    Json(edits): Json<Vec<settings::SettingEdit>>,
+) -> Api {
+    change(&app, move |ws, c| settings::edit(ws, c, &uuid, &edits)).await
+}
+
+async fn post_rule(State(app): S, Json(edit): Json<rules::RuleEdit>) -> Api {
+    change(&app, move |ws, c| rules::edit(ws, c, None, &edit)).await
+}
+
+async fn put_rule(State(app): S, Path(id): Path<String>, Json(edit): Json<rules::RuleEdit>) -> Api {
+    change(&app, move |ws, c| rules::edit(ws, c, Some(&id), &edit)).await
+}
+
+async fn delete_rule(State(app): S, Path(id): Path<String>) -> Api {
+    change(&app, move |ws, c| rules::delete(ws, c, &id)).await
+}
+
+async fn put_schedule(
+    State(app): S,
+    Path(id): Path<String>,
+    Json(lines): Json<Vec<rules::Line>>,
+) -> Api {
+    change(&app, move |ws, c| rules::edit_schedule(ws, c, &id, &lines)).await
 }
 
 async fn get_draft(State(app): S) -> Api {

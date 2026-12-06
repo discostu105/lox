@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use anyhow::{Context, Result, bail};
 use loxone_config::logic::{
     ArgItem, Binding, BindingKind, BlockDecl, ExternDecl, Item, MatchSpec, Module, PortRef,
-    RemovedDecl, TemplateDecl, TemplateParam, Value, WireDecl,
+    RemovedDecl, SetDecl, TemplateDecl, TemplateParam, Value, ValueKind, WireDecl,
 };
 use loxone_config::port_names::{key_or_raw, name_of};
 
@@ -467,5 +467,293 @@ impl<'a> Parts<'a> {
             _ => unreachable!("find points at a declaration"),
         }
         Ok(())
+    }
+}
+
+// ── Values ────────────────────────────────────────────────────────────────────
+
+/// Where a value of an object comes from.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Origin {
+    /// It can change for this object alone
+    Own,
+    /// Its template says it for every object that comes from it
+    Template,
+    /// Something is connected, which decides it
+    Connected,
+}
+
+impl Parts<'_> {
+    /// `slug.Port = value` statements: file and item.
+    fn set_at(&self, slug: &str, port: &str) -> Option<(usize, usize)> {
+        self.files.iter().enumerate().find_map(|(f, (_, m))| {
+            let of = |i: &Item| matches!(i, Item::Set(s) if s.target.slug == slug && s.target.port == port);
+            m.items.iter().position(of).map(|i| (f, i))
+        })
+    }
+
+    /// What a template's block says about a port.
+    fn in_body(&self, template: &str, block: &str, port: &str) -> Option<&BindingKind> {
+        self.template(template)?.body.iter().find_map(|i| match i {
+            Item::Block(b) if b.slug == block => {
+                b.bindings().find(|x| x.port == port).map(|x| &x.kind)
+            }
+            _ => None,
+        })
+    }
+
+    /// The value parameter that a binding of a template's block is.
+    fn value_param(&self, template: &str, kind: &BindingKind) -> Option<String> {
+        let BindingKind::Param(Value::Ref(name)) = kind else {
+            return None;
+        };
+        (self.template(template)?.params.iter())
+            .any(|p| matches!(p, TemplateParam::Value { name: n, .. } if n == name))
+            .then(|| name.clone())
+    }
+
+    pub fn origin(&self, uuid: &str, port: &str) -> Origin {
+        let decided = |k: &BindingKind| matches!(k, BindingKind::Wire(_) | BindingKind::Expr(_));
+        let Some(decl) = self.find(uuid) else {
+            return Origin::Own;
+        };
+        match &decl {
+            Decl::Own { file, item } => {
+                let mut args = match &self.files[*file].1.items[*item] {
+                    Item::Extern(e) => e.args.iter(),
+                    Item::Block(b) | Item::Instance(b) => b.args.iter(),
+                    _ => [].iter(),
+                };
+                if args
+                    .any(|a| matches!(a, ArgItem::Binding(b) if b.port == port && decided(&b.kind)))
+                {
+                    return Origin::Connected;
+                }
+                Origin::Own
+            }
+            Decl::Template {
+                template, block, ..
+            } => {
+                let name = self.name_of(uuid).unwrap_or_default();
+                if self.set_at(&name, port).is_some() {
+                    return Origin::Own;
+                }
+                match self.in_body(template, block, port) {
+                    Some(k) if decided(k) => Origin::Connected,
+                    Some(k) if self.value_param(template, k).is_some() => Origin::Own,
+                    // an instance may say what the template does not
+                    _ => Origin::Template,
+                }
+            }
+        }
+    }
+
+    /// The objects that a template's value is for.
+    pub fn sharing(&self, uuid: &str, port: &str) -> Vec<String> {
+        let Some(Decl::Template {
+            template, block, ..
+        }) = self.find(uuid)
+        else {
+            return vec![uuid.to_string()];
+        };
+        self.instances(&template)
+            .into_iter()
+            .map(|(_, _, slug)| format!("{slug}.{block}"))
+            .filter(|s| self.set_at(s, port).is_none())
+            .filter_map(|s| self.uuid(&s).map(String::from))
+            .collect()
+    }
+
+    /// Give a port a value; `all` changes the template. Returns the objects
+    /// that get it. `write` makes the value, given the one that was there.
+    pub fn set(
+        &mut self,
+        uuid: &str,
+        port: &str,
+        all: bool,
+        write: &dyn Fn(Option<&Value>) -> Value,
+    ) -> Result<Vec<String>> {
+        if self.origin(uuid, port) == Origin::Connected {
+            bail!("Something else decides this");
+        }
+        if self.find(uuid).is_none() {
+            let last = self.files.len().checked_sub(1);
+            self.name(uuid, last.context("The project has no source")?)?;
+        }
+        let name = self.name_of(uuid).expect("just declared");
+        let decl = self.find(uuid).expect("just declared");
+        let own = vec![uuid.to_string()];
+        if let Some((f, i)) = self.set_at(&name, port) {
+            if let Item::Set(s) = &mut self.touch(f).items[i] {
+                s.value = write(Some(&s.value));
+                s.bulk = None;
+            }
+            return Ok(own);
+        }
+        let (file, item, template, block) = match decl {
+            Decl::Own { file, item } => {
+                self.set_arg(file, item, port, None, write);
+                return Ok(own);
+            }
+            Decl::Template {
+                file,
+                item,
+                template,
+                block,
+            } => (file, item, template, block),
+        };
+        let kind = self.in_body(&template, &block, port).cloned();
+        if let Some(param) = kind.as_ref().and_then(|k| self.value_param(&template, k)) {
+            let kind = self.template(&template).and_then(|t| {
+                t.params.iter().find_map(|p| match p {
+                    TemplateParam::Value {
+                        name,
+                        kind,
+                        default,
+                        ..
+                    } if *name == param => Some(default.clone().or(match kind {
+                        // how a value of this kind is written
+                        ValueKind::Number => Some(Value::Number("0".into())),
+                        ValueKind::Bool => Some(Value::Bool(false)),
+                        _ => None,
+                    })),
+                    _ => None,
+                })
+            });
+            self.set_arg(file, item, &param, kind.flatten(), write);
+            return Ok(own);
+        }
+        let old = match kind {
+            Some(BindingKind::Param(v)) => Some(v),
+            _ => None,
+        };
+        let (tf, ti) = self.template_at(&template).expect("it has an instance");
+        if all {
+            let affected = self.sharing(uuid, port);
+            self.in_template(tf, ti, &block, port, write(old.as_ref()));
+            return Ok(affected);
+        }
+        let Some(old) = old else {
+            let set = Item::Set(SetDecl {
+                target: PortRef {
+                    slug: name,
+                    port: port.into(),
+                },
+                value: write(None),
+                comment: None,
+                bulk: None,
+            });
+            self.touch(file).items.insert(item + 1, set);
+            return Ok(own);
+        };
+        // The others keep what the template says: it becomes the default of
+        // a new parameter.
+        let kind = match &old {
+            Value::Unit { unit, .. } if unit.is_time() => ValueKind::Duration,
+            Value::Unit { .. } | Value::Number(_) => ValueKind::Number,
+            Value::Bool(_) => ValueKind::Bool,
+            _ => bail!("The source says this in a way that lox cannot change here"),
+        };
+        let Item::Template(t) = &mut self.touch(tf).items[ti] else {
+            unreachable!("template_at points at it")
+        };
+        let mut words = String::new();
+        for ch in port.chars() {
+            if ch.is_uppercase() && !words.is_empty() {
+                words.push('_');
+            }
+            words.extend(ch.to_lowercase());
+        }
+        let taken = |s: &str| {
+            t.params.iter().any(|p| p.name() == s)
+                || t.body.iter().any(|i| match i {
+                    Item::Block(b) | Item::Instance(b) => b.slug == s,
+                    Item::Let(l) => l.name == s,
+                    _ => false,
+                })
+        };
+        let param = (1..)
+            .map(|i| match i {
+                1 => words.clone(),
+                i => format!("{words}_{i}"),
+            })
+            .find(|s| !taken(s))
+            .expect("unbounded");
+        // after the other values, before the inputs
+        let at = (t.params.iter())
+            .rposition(|p| matches!(p, TemplateParam::Value { .. }))
+            .map_or(t.params.len(), |i| i + 1);
+        t.params.insert(
+            at,
+            TemplateParam::Value {
+                name: param.clone(),
+                kind,
+                default: Some(old.clone()),
+                typed: true,
+            },
+        );
+        self.in_template(tf, ti, &block, port, Value::Ref(param.clone()));
+        self.set_arg(file, item, &param, Some(old), write);
+        Ok(own)
+    }
+
+    /// An argument of a declaration; `like` is a value as it is written.
+    fn set_arg(
+        &mut self,
+        file: usize,
+        item: usize,
+        port: &str,
+        like: Option<Value>,
+        write: &dyn Fn(Option<&Value>) -> Value,
+    ) {
+        let args = match &mut self.touch(file).items[item] {
+            Item::Extern(e) => &mut e.args,
+            Item::Block(b) | Item::Instance(b) => &mut b.args,
+            _ => unreachable!("find points at a declaration"),
+        };
+        let have = args.iter_mut().find_map(|a| match a {
+            ArgItem::Binding(b) if b.port == port => Some(b),
+            _ => None,
+        });
+        match have {
+            Some(b) => {
+                let old = match &b.kind {
+                    BindingKind::Param(v) => Some(v.clone()),
+                    _ => like,
+                };
+                b.kind = BindingKind::Param(write(old.as_ref()));
+            }
+            None => args.push(ArgItem::Binding(Binding {
+                port: port.into(),
+                kind: BindingKind::Param(write(like.as_ref())),
+                comment: None,
+            })),
+        }
+    }
+
+    fn in_template(&mut self, file: usize, item: usize, block: &str, port: &str, value: Value) {
+        let Item::Template(t) = &mut self.touch(file).items[item] else {
+            unreachable!("template_at points at it")
+        };
+        for i in &mut t.body {
+            let Item::Block(b) = i else { continue };
+            if b.slug != block {
+                continue;
+            }
+            let kind = BindingKind::Param(value);
+            let have = b.args.iter_mut().find_map(|a| match a {
+                ArgItem::Binding(b) if b.port == port => Some(b),
+                _ => None,
+            });
+            match have {
+                Some(x) => x.kind = kind,
+                None => b.args.push(ArgItem::Binding(Binding {
+                    port: port.into(),
+                    kind,
+                    comment: None,
+                })),
+            }
+            return;
+        }
     }
 }

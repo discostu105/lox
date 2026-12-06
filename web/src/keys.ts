@@ -56,7 +56,7 @@ export function lines(k: Key, room?: string | null): string[] {
 export const inUse = (p: Panel) => p.keys.some((k) => k.acts.length || k.logic.length)
 
 /** The targets that fit what somebody types, those of the room first. */
-export function pick(targets: Target[], query: string, room: string | null): Target[] {
+export function pick<T extends { name: string; room: string | null }>(targets: T[], query: string, room: string | null): T[] {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean)
   return targets
     .filter((t) => words.every((w) => `${t.name} ${t.room ?? ''}`.toLowerCase().includes(w)))

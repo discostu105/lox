@@ -20,6 +20,8 @@ pub struct Meant {
     pub settings: Vec<(String, String)>,
     /// Types of objects that may come or go
     pub objects: &'static [&'static str],
+    /// Objects that anything may be connected to or cut off from
+    pub wired: BTreeSet<String>,
     /// Objects that may get another name
     pub renamed: BTreeSet<String>,
 }
@@ -80,7 +82,7 @@ pub fn only(before: &LoxoneDoc, after: &LoxoneDoc, meant: &Meant) -> Result<()> 
         (b.difference(&a), &meant.connect),
         (a.difference(&b), &meant.disconnect),
     ] {
-        let found: BTreeSet<&Wire> = found.collect();
+        let found: BTreeSet<&Wire> = found.filter(|w| !meant.wired.contains(&w.1)).collect();
         if let Some((from, to, _)) = found.iter().find(|w| !wanted.contains(**w)) {
             return refuse(&format!("what {} does to {}", title(from), title(to)));
         }

@@ -7,7 +7,7 @@ nav_order: 2
 
 # Web UI
 
-> **Status: in progress.** You can change the moods of lights and what wall switches do. Blinds and automations are planned.
+> **Status: in progress.** You can change the moods of lights, wall switches, blinds and automations.
 
 ```bash
 lox web serve      # open http://127.0.0.1:8480
@@ -20,8 +20,8 @@ The web UI works on phone and desktop:
 - **A control**: what it does now, what switched it last, and what else can switch it. *Source* shows its Lox Logic.
 - **Activity**: everything that switched, and what caused it.
 - **Wall switches**: what each key does.
+- **Automations**: what the house does by itself.
 - **Devices**: which ones work and which do not.
-
 - **Changes**: what you changed and have not saved, and the last saves.
 
 ## Changing moods
@@ -53,6 +53,27 @@ Some keys stay as they are:
 - The tiles of a Touch Pure Flex change in the source (`tiles`).
 
 lox compiles every change and refuses it when anything else would change too.
+
+## Changing blinds and lights
+
+The page of a blind has its sun automatic and its run times. The page of a light has how long it stays on after motion,
+and below which brightness motion counts. Tap one to change it.
+
+Blinds often come from the same template. Then lox asks whether to change all of them or only this one. For only
+this one, it adds a parameter to the template and leaves the others as they are.
+
+A value that comes from logic changes in the source.
+
+## Changing automations
+
+**Automations** lists:
+
+- The rules of the project (`rule`). Switch one on or off, change when it runs and what it does, delete it, or make a
+  new one. A condition lox has no words for stays as it is.
+- Rules made in the Loxone app. They change there.
+- The times of schedules (`schedule`) and of daily pulses.
+
+A rule can control lights, blinds and switches that the app shows. The first rule of a house must come from the app.
 
 ## Changes from outside
 
