@@ -73,6 +73,8 @@ loxone-client = { path = "crates/loxone-client", version = "0.1.5" }
 unicode-width = { version = "0.2", optional = true }
 unicode-segmentation = { version = "1", optional = true }
 libc = { version = "0.2", optional = true }
+# `lox web serve`
+axum = { version = "0.8", default-features = false, features = ["http1", "json", "query", "tokio"], optional = true }
 
 [dev-dependencies]
 tokio-tungstenite = { version = "0.30", default-features = false, features = ["connect", "handshake", "rustls-tls-native-roots"] }
@@ -97,6 +99,8 @@ portable-pty = "0.9"
 strip = "symbols"
 
 [features]
-default = ["tui"]
+default = ["tui", "web"]
 # Interactive terminal UI (`lox tui`). Disable with --no-default-features for a minimal build.
 tui = ["dep:ratatui", "dep:crossterm", "dep:nucleo-matcher", "dep:unicode-width", "dep:unicode-segmentation", "dep:libc"]
+# Web UI (`lox web serve`). The frontend is in web/, its build in src/web/dist/.
+web = ["dep:axum"]

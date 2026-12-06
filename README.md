@@ -19,6 +19,7 @@ lox blind "Beschattung Süd" pos 70               # move a blind
 lox get "Temperatur [Schlafzimmer]"              # read a sensor
 lox if "Temperatur Außen" gt 28 && lox blind "Beschattung Süd" pos 70
 lox tui                                          # live terminal UI
+lox web serve                                    # web UI for phone and desktop
 ```
 
 ## What it can do
@@ -176,6 +177,17 @@ lox tui --read-only     # wall display: look, don't touch
 the equivalent `lox` command. Doors, alarms, gates and controls on your `confirm:` list ask before acting;
 reboot and update ask you to type the context name. All keys and flags:
 [COMMANDS.md](COMMANDS.md#terminal-ui).
+
+---
+
+## Web UI
+
+```bash
+lox web serve           # open http://127.0.0.1:8480
+```
+
+Rooms, live values, what switched and why, and the source behind every control, on the phone too. It only reads.
+Password and other devices: [web guide](docs/guides/web.md).
 
 ---
 
@@ -369,7 +381,7 @@ TLS uses rustls. The Miniserver's self-signed certificate is accepted unless you
 
 - [COMMANDS.md](COMMANDS.md): every command and flag
 - [Getting started](docs/getting-started.md)
-- Guides: [AI agents](docs/guides/ai-agents.md), [Terminal UI](docs/guides/tui.md),
+- Guides: [AI agents](docs/guides/ai-agents.md), [Terminal UI](docs/guides/tui.md), [Web UI](docs/guides/web.md),
   [Config versioning](docs/guides/config-versioning.md), [Config as code](docs/guides/config-as-code.md),
   [Scenes](docs/guides/scenes.md), [OpenTelemetry](docs/guides/opentelemetry.md)
 - [Architecture](docs/architecture.md) and [contributing](docs/contributing.md)

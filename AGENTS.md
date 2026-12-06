@@ -145,11 +145,14 @@ language: "lxir" became Lox Logic, `.lxir` became `.loxl`). It came from github.
 | `src/xml.rs` | Tag and attribute reading for the Miniserver's XML answers |
 | `src/run_context.rs` | `RunContext`: the global flags every front-end reads |
 | `src/mcp/` | `lox mcp` on rmcp. Config-as-code tools run the CLI as a child process (`config_tools.rs`). Design: `docs/design-mcp.md` |
+| `src/control_history.rs` | Why a control switched: the Miniserver's own history of it |
+| `src/web/` | `lox web serve` (feature `web`): JSON API and event stream. The pages are a React app in `web/`. After changing it, run `npm run build` there and commit `src/web/dist/` |
 | `src/tui/` | `lox tui` (feature `tui`), Elm-style `update()` over `App`. Design: `docs/design-tui.md` |
 
 ### Key design points
 
-**Front-ends share layers, never each other.** The CLI (`commands/`), the TUI (`tui/`), the MCP server (`mcp/`)
+**Front-ends share layers, never each other.** The CLI (`commands/`), the TUI (`tui/`), the web UI (`web/`), the MCP
+server (`mcp/`)
 and the OTel exporter (`otel.rs`) never import one another's modules. They call the shared layers:
 
 - loxone-client for anything about the Miniserver's API (`system_status()`, `diagnostics()`).

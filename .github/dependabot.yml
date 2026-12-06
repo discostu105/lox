@@ -11,6 +11,14 @@ updates:
       cargo-compatible:
         update-types: [minor, patch]
 
+  - package-ecosystem: npm
+    directory: /web
+    schedule:
+      interval: weekly
+    groups:
+      npm:
+        patterns: ["*"]
+
   - package-ecosystem: github-actions
     directory: /
     schedule:

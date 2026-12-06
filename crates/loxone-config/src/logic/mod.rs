@@ -75,7 +75,7 @@ pub use ast::{
 pub use compile::{CompileOptions, compile, resolve_extern_uuids, unpaired_created};
 pub use decompile::{
     DecompileOptions, DecompileReport, DecompileScope, PageModule, decompile, decompile_pages,
-    slugify,
+    decompile_slugs, slugify,
 };
 pub use defaults::taken as defaults_taken;
 pub use desugar::DesugarInfo;

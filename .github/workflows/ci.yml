@@ -159,6 +159,31 @@ jobs:
       - name: test (no default features)
         run: cargo nextest run -p lox --no-default-features --no-fail-fast
 
+  # The web UI's build is committed, so building lox needs no Node.
+  web:
+    name: Web UI
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - run: npm ci
+
+      - run: npm test
+
+      - name: src/web/dist is the build of web/
+        run: |
+          npm run build
+          git diff --exit-code --stat -- ../src/web/dist
+
   msrv:
     name: Minimum Rust version
     runs-on: ubuntu-latest

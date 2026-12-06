@@ -580,3 +580,18 @@ fn autopilot_ls_from_file() {
         .success()
         .stdout(predicate::str::contains("Broken").and(predicate::str::contains("2 rules")));
 }
+
+#[cfg(feature = "web")]
+subcmd_help!(help_web_serve, "web", "serve");
+
+/// Anyone on the network could open an unprotected web UI.
+#[cfg(feature = "web")]
+#[test]
+fn web_serve_needs_a_password_beyond_localhost() {
+    lox()
+        .env_remove("LOX_WEB_PASSWORD")
+        .args(["web", "serve", "--listen", "0.0.0.0:0"])
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains("LOX_WEB_PASSWORD"));
+}

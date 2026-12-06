@@ -1086,6 +1086,19 @@ In text fields (`/`, `:`, `=`, facets, search), letters are text. `Esc` cancels 
 
 ---
 
+## Web UI
+
+Rooms, live values, activity, devices and source in the browser. View-only. Guide:
+[docs/guides/web.md](docs/guides/web.md).
+
+```bash
+lox web serve                               # http://127.0.0.1:8480, this computer only
+lox web serve --listen 0.0.0.0:8480         # for other devices; needs LOX_WEB_PASSWORD (or --password)
+lox web serve --project ~/my-house          # show this project's .loxl files (default: lox.toml here)
+```
+
+---
+
 ## Streaming
 
 ```bash
