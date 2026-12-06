@@ -7,6 +7,7 @@
 
 mod hub;
 mod journal;
+mod live;
 mod moods;
 mod outside;
 mod save;
@@ -100,12 +101,13 @@ pub fn cmd_web(ctx: &RunContext, action: WebCmd) -> Result<()> {
     let data = cfg.data_dir.join("web");
     let journal = journal::Journal::open(data.join("activity.jsonl"));
     let draft_file = data.join("draft.json");
-    let ms = cfg.clone();
+    let hub = Arc::new(Hub::new(cfg, client, &structure, journal));
+    let live = hub.clone();
     let app = Arc::new(App {
-        hub: Arc::new(Hub::new(cfg, client, &structure, journal)),
+        hub,
         login: password.map(|p| Login::new(&p)),
         project,
-        miniserver: Box::new(move || Box::new(crate::config_push::LiveMiniserver::new(ms.clone()))),
+        miniserver: Box::new(move || Box::new(live::Live::new(live.clone()))),
         draft: Mutex::new(Draft::load(&draft_file)?),
         busy: Arc::default(),
         draft_file,
@@ -721,8 +723,6 @@ fn start_save(
     progress(&app, running("Starting"));
     tokio::spawn(async move {
         let _busy = busy;
-        // the save restarts the program
-        let _pause = app.hub.pause();
         let a = app.clone();
         let done = tokio::task::spawn_blocking(move || {
             let ms = (a.miniserver)();
