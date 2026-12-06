@@ -117,10 +117,9 @@ async fn ws_session(mut ws: tokio_tungstenite::WebSocketStream<TcpStream>, sessi
         let Message::Text(cmd) = msg else { continue };
         let value = if cmd.starts_with("jdev/sys/getkey2/") {
             json!({"key": "41424344", "salt": "abcd", "hashAlg": "SHA256"})
-        } else if cmd.starts_with("jdev/sys/gettoken/") {
+        } else if cmd.starts_with("jdev/sys/enc/") {
+            // getjwt or authwithtoken: only the logins are encrypted
             json!({"token": "token", "key": "41424344", "validUntil": 4_000_000_000u64})
-        } else if cmd.starts_with("authwithtoken/") {
-            json!({"validUntil": 4_000_000_000u64})
         } else {
             json!("1")
         };

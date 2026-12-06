@@ -282,12 +282,12 @@ impl SessionKey {
         let mut data = text.as_bytes().to_vec();
         data.resize((data.len() / 16 + 1) * 16, 0);
         let mut last = self.iv;
-        for block in data.chunks_exact_mut(16) {
+        for block in data.as_chunks_mut::<16>().0 {
             for (b, l) in block.iter_mut().zip(last) {
                 *b ^= l;
             }
             cipher.encrypt_block(GenericArray::from_mut_slice(block));
-            last.copy_from_slice(block);
+            last = *block;
         }
         data
     }
