@@ -1,7 +1,7 @@
-import { useState } from 'react'
-import { send, useLoad } from './api'
-import { diff } from './diff'
+import { useEffect, useState } from 'react'
+import { ApiError, send, useLoad } from './api'
 import { words, type Level } from './level'
+import { open as unsettled, OutsideChanges, Source, type Outside } from './outside'
 import { when } from './time'
 import { Icon, Link, Section, Wait } from './ui'
 
@@ -92,15 +92,7 @@ function Pending({ draft }: { draft: Draft }) {
           {Object.entries(draft.files).map(([name, f]) => (
             <div key={name}>
               <p className="m s">{name}</p>
-              <pre>
-                {diff(f.before, f.after).map((l, i) => (
-                  <span key={i} className={l.kind}>
-                    {{ same: '  ', added: '+ ', removed: '- ', gap: '  ' }[l.kind]}
-                    {l.text}
-                    {'\n'}
-                  </span>
-                ))}
-              </pre>
+              <Source before={f.before} after={f.after} />
             </div>
           ))}
         </details>
@@ -109,19 +101,59 @@ function Pending({ draft }: { draft: Draft }) {
   )
 }
 
-export function ChangesPage({ draft, saving, fresh }: { draft?: Draft; saving?: Saving; fresh: number }) {
+/** Look for changes from outside. */
+const check = (auto: boolean) => send('POST', 'outside/check', { auto })
+
+export function ChangesPage({ draft, saving, fresh, outside }: { draft?: Draft; saving?: Saving; fresh: number; outside?: Outside }) {
   const saves = useLoad<Save[]>('saves', `${fresh} ${saving?.running}`)
   const [error, setError] = useState('')
   const run = (method: string, path: string) => {
     setError('')
     send(method, path).catch((e: Error) => setError(e.message))
   }
+  const [checking, setChecking] = useState(false)
+  const look = (auto: boolean) => {
+    setChecking(true)
+    if (!auto) setError('')
+    check(auto)
+      .catch((e: ApiError) => {
+        // without a project there is nothing to check; while saving, the save checks
+        if (!auto || (e.status !== 422 && e.status !== 409)) setError(e.message)
+      })
+      .finally(() => setChecking(false))
+  }
+  useEffect(() => look(true), [])
   const open = count(draft) > 0
   const running = saving?.running ?? false
   const problem = error || draft?.error || (!running && saving?.error) || ''
   return (
     <>
-      <h1>Changes</h1>
+      <div className="hd">
+        <h1>Changes</h1>
+        <button className="btn sm" disabled={checking || running} onClick={() => look(false)}>
+          Check
+        </button>
+      </div>
+      {checking ? (
+        <p className="m s" role="status">
+          Looking for changes from outside…
+        </p>
+      ) : (
+        outside?.checked && <p className="m s">Checked {when(outside.checked)}</p>
+      )}
+      {outside?.warning && <p className="note">{outside.warning}</p>}
+      {outside && <OutsideChanges outside={outside} busy={checking || running} />}
+      {!!outside?.brought.length && (
+        <Section title="New from another computer">
+          <div className="card">
+            {outside.brought.map((b, i) => (
+              <div className="row" key={i}>
+                <div>{b}</div>
+              </div>
+            ))}
+          </div>
+        </Section>
+      )}
       {!open && !running && saving?.step === 'Saved' && !saving.error && (
         <div className="card pad okc" role="status">
           <Icon name="check" />
@@ -140,7 +172,7 @@ export function ChangesPage({ draft, saving, fresh }: { draft?: Draft; saving?: 
       )}
       {problem && (
         <div className="note" role="alert">
-          <b>Not saved</b>
+          <b>{error ? 'That did not work' : 'Not saved'}</b>
           <p>{problem}</p>
         </div>
       )}
@@ -153,7 +185,7 @@ export function ChangesPage({ draft, saving, fresh }: { draft?: Draft; saving?: 
                 <button className="btn" onClick={() => run('DELETE', 'draft')}>
                   Discard
                 </button>
-                <button className="btn pri sp" disabled={!!draft.error} onClick={() => run('POST', 'save')}>
+                <button className="btn pri sp" disabled={!!draft.error || checking || unsettled(outside)} onClick={() => run('POST', 'save')}>
                   Save
                 </button>
               </div>
@@ -188,12 +220,19 @@ export function ChangesPage({ draft, saving, fresh }: { draft?: Draft; saving?: 
 }
 
 /** The bar above the search while something is unsaved. */
-export function DraftBar({ draft, saving }: { draft?: Draft; saving?: Saving }) {
+export function DraftBar({ draft, saving, outside }: { draft?: Draft; saving?: Saving; outside?: Outside }) {
   const n = count(draft)
   if (saving?.running)
     return (
       <Link to="/changes" className="draft">
         <span className="st">{saving.step}</span>
+      </Link>
+    )
+  if (unsettled(outside))
+    return (
+      <Link to="/changes" className="draft out">
+        Something changed outside of lox
+        <span className="btn sm">Review</span>
       </Link>
     )
   if (!n) return null

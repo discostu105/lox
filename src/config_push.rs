@@ -1569,7 +1569,7 @@ fn summary(d: &loxone_config::diff::DocDiff) -> String {
 
 /// Create the backup directory; a new one gets a `.gitignore`, because real
 /// configs carry personal data and the project is usually a git repo.
-fn prepare_backup_dir(dir: &Path) -> Result<()> {
+pub(crate) fn prepare_backup_dir(dir: &Path) -> Result<()> {
     if !dir.exists() {
         fs::create_dir_all(dir).with_context(|| format!("Cannot create {}", dir.display()))?;
         fs::write(

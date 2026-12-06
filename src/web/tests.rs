@@ -186,6 +186,7 @@ async fn house(listen: &str, slow: Duration) -> House {
         busy: Arc::default(),
         draft_file: dir.path().join("draft.json"),
         saving: Mutex::default(),
+        outside: Mutex::default(),
     });
     let l = tokio::net::TcpListener::bind(listen).await.unwrap();
     let url = format!("http://{}/api/", l.local_addr().unwrap());
@@ -474,6 +475,287 @@ async fn other_websites_cannot_save() {
             .unwrap();
         assert_eq!(r.status() == 200, ok, "{k}: {v}");
     }
+}
+
+// ── Changes from another computer ─────────────────────────────────────────────
+
+/// The house's git server, and another computer's copy of the project.
+struct Other {
+    server: PathBuf,
+    copy: PathBuf,
+}
+
+impl House {
+    fn other(&self) -> Other {
+        let dir = self.root.parent().unwrap();
+        let (server, copy) = (dir.join("server.git"), dir.join("copy"));
+        git(dir, &["init", "-q", "--bare", "server.git"]);
+        let branch = git(&self.root, &["rev-parse", "--abbrev-ref", "HEAD"]);
+        let remote = server.to_string_lossy();
+        git(&self.root, &["remote", "add", "origin", &remote]);
+        git(&self.root, &["push", "-qu", "origin", branch.trim()]);
+        git(dir, &["clone", "-q", "-b", branch.trim(), &remote, "copy"]);
+        for (k, v) in [
+            ("user.name", "Other"),
+            ("user.email", "other@example.com"),
+            ("core.autocrlf", "false"),
+            ("commit.gpgsign", "false"),
+        ] {
+            git(&copy, &["config", k, v]);
+        }
+        Other { server, copy }
+    }
+
+    /// Rename the mood "Lesen" in the draft.
+    async fn draft(&self, name: &str) {
+        let mut m = self.moods().await;
+        m[1]["name"] = json!(name);
+        let (status, e) = self.put(&m).await;
+        assert_eq!(status, 200, "{e}");
+    }
+
+    async fn check(&self) -> Value {
+        let (status, v) = self.send("POST", "outside/check", Some(json!({}))).await;
+        assert_eq!(status, 200, "{v}");
+        v
+    }
+
+    /// Save, and why it did not work.
+    async fn save(&self) -> Value {
+        let (status, v) = self.send("POST", "save", None).await;
+        assert_eq!(status, 200, "{v}");
+        self.saved().await
+    }
+}
+
+impl Other {
+    fn push(&self, files: &[(&str, &str)], subject: &str) {
+        for (name, text) in files {
+            std::fs::write(self.copy.join(name), text).unwrap();
+        }
+        git(&self.copy, &["add", "-A"]);
+        git(&self.copy, &["commit", "-qm", subject]);
+        git(&self.copy, &["push", "-q"]);
+    }
+}
+
+fn head(dir: &FsPath) -> String {
+    git(dir, &["rev-parse", "HEAD"])
+}
+
+#[tokio::test]
+async fn changes_from_git_come_in_under_the_draft() {
+    let h = start().await;
+    let other = h.other();
+    assert_eq!(h.check().await["blocked"], json!([]));
+    h.draft("Buch").await;
+    other.push(
+        &[("pages/licht.loxl", &format!("{SOURCE}# from the desk\n"))],
+        "A note",
+    );
+
+    let v = h.check().await;
+    assert_eq!(v["brought"], json!(["A note"]), "{v}");
+    assert_eq!((&v["blocked"], &v["files"]), (&json!([]), &json!([])));
+    assert!(h.source().contains("# from the desk"));
+    let d = h.get("draft").await;
+    let f = &d["files"]["licht.loxl"];
+    assert_eq!(f["before"], h.source());
+    let after = f["after"].as_str().unwrap();
+    assert!(
+        after.contains("Buch") && after.contains("# from the desk"),
+        "{after}"
+    );
+    assert_eq!(d["error"], Value::Null);
+
+    // a save looks by itself
+    other.push(&[("readme", "hello")], "A readme");
+    let s = h.save().await;
+    assert_eq!(s["error"], Value::Null, "{s}");
+    assert_eq!(s["warning"], Value::Null, "{s}");
+    assert!(h.root.join("readme").exists());
+    assert_eq!(head(&other.server), head(&h.root), "pushed");
+}
+
+#[tokio::test]
+async fn opening_the_page_does_not_look_all_the_time() {
+    let h = start().await;
+    let other = h.other();
+    let auto = || h.send("POST", "outside/check", Some(json!({"auto": true})));
+    auto().await;
+    other.push(&[("readme", "hello")], "A readme");
+    assert_eq!(auto().await.1["brought"], json!([]));
+    assert_eq!(h.check().await["brought"], json!(["A readme"]));
+}
+
+#[tokio::test]
+async fn the_same_lines_wait_for_a_choice() {
+    for side in ["keep", "take"] {
+        let h = start().await;
+        let other = h.other();
+        h.draft("Buch").await;
+        let theirs = SOURCE
+            .replace("\"Lesen\":", "\"Roman\" was \"Lesen\":")
+            .replace("# what we", "# all that we");
+        other.push(&[("pages/licht.loxl", &theirs)], "Roman");
+        let before = (head(&h.root), h.get("draft").await["files"].clone());
+
+        let s = h.save().await;
+        assert!(s["error"].as_str().unwrap().contains("outside"), "{s}");
+        let v = h.get("outside").await;
+        assert_eq!(v["files"][0]["name"], "licht.loxl", "{v}");
+        assert_eq!(v["files"][0]["theirs"], theirs);
+        assert_eq!(
+            (head(&h.root), h.get("draft").await["files"].clone()),
+            before,
+            "nothing happened yet"
+        );
+
+        let choice = json!({"files": {"licht.loxl": side}});
+        let (status, v) = h.send("POST", "outside", Some(choice)).await;
+        assert_eq!((status, &v["files"]), (200, &json!([])), "{v}");
+        assert_eq!(h.source(), theirs);
+        let d = h.get("draft").await;
+        if side == "take" {
+            assert_eq!(d["files"], json!({}), "the same as theirs");
+        } else {
+            let after = d["files"]["licht.loxl"]["after"].as_str().unwrap();
+            assert!(
+                after.contains("\"Buch\"") && !after.contains("Roman"),
+                "{after}"
+            );
+            assert!(after.contains("# all that we"), "the rest is theirs");
+            assert_eq!(h.save().await["error"], Value::Null);
+            assert!(h.live().iter().any(|m| m.0 == "Buch"));
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_deleted_file_can_only_be_taken_over() {
+    let draft = Draft {
+        files: [(
+            "a.loxl".to_string(),
+            workspace::Edit {
+                before: "1\n".into(),
+                after: "2\n".into(),
+            },
+        )]
+        .into(),
+    };
+    let gone = |_: &str| Ok(None);
+    for (choice, left) in [
+        (None, 1),
+        (Some(upstream::Side::Keep), 1),
+        (Some(upstream::Side::Take), 0),
+    ] {
+        let choices = choice
+            .map(|c| ("a.loxl".to_string(), c))
+            .into_iter()
+            .collect();
+        let (fitted, clashes) = upstream::fit(&draft, &choices, &gone).unwrap();
+        assert_eq!(clashes.len(), left);
+        assert_eq!(fitted, Draft::default());
+    }
+}
+
+#[tokio::test]
+async fn diverged_histories_stop_a_save() {
+    let h = start().await;
+    let other = h.other();
+    h.draft("Buch").await;
+    other.push(&[("readme", "hello")], "A readme");
+    std::fs::write(h.root.join("notes"), "mine").unwrap();
+    git(&h.root, &["add", "notes"]);
+    git(&h.root, &["commit", "-qm", "Mine"]);
+    let (here, there) = (head(&h.root), head(&other.server));
+
+    let v = h.check().await;
+    let why = v["blocked"][0].as_str().unwrap();
+    assert!(
+        why.contains("different ways: 1 change here, 1 change there"),
+        "{why}"
+    );
+    let s = h.save().await;
+    assert!(s["error"].as_str().unwrap().contains("outside"), "{s}");
+    assert_eq!(
+        (head(&h.root), head(&other.server)),
+        (here, there),
+        "nothing is forced"
+    );
+    assert_ne!(h.get("draft").await["files"], json!({}));
+
+    // somebody brings them together
+    git(&h.root, &["pull", "-q", "--rebase"]);
+    assert_eq!(h.check().await["blocked"], json!([]));
+    assert_eq!(h.save().await["error"], Value::Null);
+}
+
+#[tokio::test]
+async fn uncommitted_files_stop_git() {
+    let h = start().await;
+    let other = h.other();
+    other.push(&[("readme", "hello")], "A readme");
+    std::fs::write(h.root.join(".gitignore"), "*.Loxone\nbackups/\nx\n").unwrap();
+    let v = h.check().await;
+    let why = v["blocked"][0].as_str().unwrap();
+    assert!(why.contains(".gitignore"), "{why}");
+    assert!(!h.root.join("readme").exists());
+}
+
+#[tokio::test]
+async fn a_new_base_comes_from_the_miniserver() {
+    let h = start().await;
+    let other = h.other();
+    let xml = std::fs::read(h.root.join("base.Loxone")).unwrap();
+    let push = |sha: &str, subject: &str| {
+        other.push(
+            &[
+                (
+                    "lox.toml",
+                    "base = \"backups/new.Loxone\"\nmodule = \"pages\"\nserial = \"504F94112233\"\n",
+                ),
+                (
+                    "logic.lock.json",
+                    &json!({"lockfile_version": 8, "target": {"source_config_sha256": sha}})
+                        .to_string(),
+                ),
+            ],
+            subject,
+        );
+    };
+    // the Miniserver runs another program
+    push(&"0".repeat(64), "Saved at the desk");
+    let v = h.check().await;
+    let why = v["blocked"][0].as_str().unwrap();
+    assert!(why.contains("backups/new.Loxone"), "{why}");
+    // the project here still works
+    h.draft("Buch").await;
+    assert_eq!(h.get("draft").await["error"], Value::Null);
+
+    push(&hex::encode(Sha256::digest(&xml)), "Saved again");
+    let v = h.check().await;
+    assert_eq!(v["blocked"], json!([]), "{v}");
+    assert_eq!(
+        std::fs::read(h.root.join("backups/new.Loxone")).unwrap(),
+        xml
+    );
+    assert_eq!(h.get("draft").await["error"], Value::Null);
+    // it stays out of git
+    assert_eq!(git(&h.root, &["status", "--porcelain"]), "");
+}
+
+#[tokio::test]
+async fn saves_without_the_git_server() {
+    let h = start().await;
+    let other = h.other();
+    std::fs::rename(&other.server, other.server.with_extension("gone")).unwrap();
+    h.draft("Buch").await;
+    let v = h.check().await;
+    assert!(v["warning"].as_str().unwrap().contains("git server"), "{v}");
+    let s = h.save().await;
+    assert_eq!(s["error"], Value::Null);
+    assert!(s["warning"].as_str().unwrap().contains("git server"), "{s}");
 }
 
 /// Two lights from a template that share the template's default moods.

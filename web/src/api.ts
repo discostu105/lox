@@ -59,6 +59,8 @@ export interface Live {
   activity: number
   /** Counts up with every change of the draft */
   draft: number
+  /** Counts up with every check for changes from outside */
+  outside: number
   saving?: Saving
   error?: string
   /** The session ended */
@@ -67,7 +69,7 @@ export interface Live {
 
 /** The house, kept current by the server's events. */
 export function useLive(open: boolean): Live {
-  const [live, set] = useState<Live>({ activity: 0, draft: 0, locked: false })
+  const [live, set] = useState<Live>({ activity: 0, draft: 0, outside: 0, locked: false })
   useEffect(() => {
     if (!open) return
     let gone = false
@@ -90,7 +92,7 @@ export function useLive(open: boolean): Live {
       es.onopen = () => {
         fetchHouse()
         load<Saving>('save').then(
-          (saving) => gone || set((l) => ({ ...l, saving, draft: l.draft + 1 })),
+          (saving) => gone || set((l) => ({ ...l, saving, draft: l.draft + 1, outside: l.outside + 1 })),
           () => {},
         )
       }
@@ -112,6 +114,7 @@ export function useLive(open: boolean): Live {
       on<Activity[]>('activity', () => set((l) => ({ ...l, activity: l.activity + 1 })))
       on('house', fetchHouse)
       on('draft', () => set((l) => ({ ...l, draft: l.draft + 1 })))
+      on('outside', () => set((l) => ({ ...l, outside: l.outside + 1 })))
       on<Saving>('save', (saving) => set((l) => ({ ...l, saving })))
     }
     connect()

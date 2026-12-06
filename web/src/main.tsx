@@ -5,6 +5,7 @@ import { ChangesPage, count, DraftBar, type Draft } from './changes'
 import { SourcePage } from './ide'
 import { color, inRoom, isOn, kindOf, rooms, search, temperature, type House } from './model'
 import { ActivityPage, ControlPage, Devices, Home, RoomPage } from './pages'
+import type { Outside } from './outside'
 import { go, usePath } from './router'
 import { stored } from './stored'
 import './style.css'
@@ -194,6 +195,7 @@ function App() {
   const [source, setSource] = useState(false)
   const live = useLive(open === true)
   const draft = useLoad<Draft>(open && live.house ? 'draft' : null, live.draft).data
+  const outside = useLoad<Outside>(open && live.house ? 'outside' : null, live.outside).data
   const [page = '', id] = usePath()
   const house = live.house
 
@@ -287,7 +289,7 @@ function App() {
         ) : page === 'devices' ? (
           <Devices />
         ) : page === 'changes' ? (
-          <ChangesPage draft={draft} saving={live.saving} fresh={live.draft} />
+          <ChangesPage draft={draft} saving={live.saving} fresh={live.draft} outside={outside} />
         ) : page === 'source' ? (
           <SourcePage draft={draft} again={live.draft} />
         ) : (
@@ -296,7 +298,7 @@ function App() {
       </main>
       {house && (
         <div className="dock">
-          {page !== 'changes' && <DraftBar draft={draft} saving={live.saving} />}
+          {page !== 'changes' && <DraftBar draft={draft} saving={live.saving} outside={outside} />}
           <Search house={house} />
         </div>
       )}

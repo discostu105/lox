@@ -273,6 +273,16 @@ pre .gap { color: var(--mute); }
 .note b { font-weight: 620; }
 .note p { overflow-wrap: anywhere; }
 
+/* changes from outside */
+.hd { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.pick { margin: 6px 0 0; }
+.pick button { flex: 1; text-align: center; min-height: 42px; }
+.pick button.on { background: var(--acc); color: var(--acctx); }
+.draft.out { background: var(--warn); color: #221500; box-shadow: none; }
+.draft.out .btn { background: #221500; color: #fff; }
+:root[data-theme='light'] .draft.out { color: #fff; }
+:root[data-theme='light'] .draft.out .btn { background: #fff; color: #4a3000; }
+
 /* source */
 .chd { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 8px 10px 8px 15px; min-height: 52px; border-bottom: 1px solid var(--edge); overflow-wrap: anywhere; }
 .cm-editor { font-size: 13px; color: var(--ink); }

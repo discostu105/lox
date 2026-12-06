@@ -8,8 +8,10 @@
 mod hub;
 mod journal;
 mod moods;
+mod outside;
 mod save;
 mod source;
+mod upstream;
 mod workspace;
 
 #[cfg(test)]
@@ -39,6 +41,8 @@ use crate::config::Config;
 use crate::config_push::Miniserver;
 use crate::run_context::RunContext;
 use hub::Hub;
+use outside::Outside;
+use upstream::Choices;
 use workspace::{Draft, Workspace};
 
 #[derive(Subcommand)]
@@ -106,6 +110,7 @@ pub fn cmd_web(ctx: &RunContext, action: WebCmd) -> Result<()> {
         busy: Arc::default(),
         draft_file,
         saving: Mutex::default(),
+        outside: Mutex::default(),
     });
 
     let rt = tokio::runtime::Runtime::new()?;
@@ -157,6 +162,8 @@ struct App {
     busy: Arc<tokio::sync::Mutex<()>>,
     draft_file: PathBuf,
     saving: Mutex<Saving>,
+    /// The last look for changes from outside
+    outside: Mutex<Outside>,
 }
 
 impl App {
@@ -190,6 +197,8 @@ fn router(app: Arc<App>) -> Router {
         .route("/moods/{uuid}", get(get_moods).put(put_moods))
         .route("/draft", get(get_draft).delete(discard))
         .route("/save", get(save_state).post(save_draft))
+        .route("/outside", get(get_outside).post(settle))
+        .route("/outside/check", post(check))
         .route("/saves", get(saves))
         .route("/saves/{commit}/undo", post(undo))
         .layer(middleware::from_fn_with_state(app.clone(), require_login));
@@ -672,6 +681,11 @@ async fn get_draft(State(app): S) -> Api {
 async fn discard(State(app): S) -> Api {
     let _busy = idle(&app)?;
     set_draft(&app, Draft::default())?;
+    // without a draft there is nothing to clash with
+    let clashed = !std::mem::take(&mut app.outside.lock().unwrap().files).is_empty();
+    if clashed {
+        app.hub.send("outside", &Value::Null);
+    }
     Ok(Json(json!({"ok": true})))
 }
 
@@ -708,12 +722,30 @@ fn start_save(
         let _pause = app.hub.pause();
         let a = app.clone();
         let done = tokio::task::spawn_blocking(move || {
+            let ms = (a.miniserver)();
+            let say = |step: &str| progress(&a, running(step));
+            say("Looking for changes from outside");
+            let (found, fitted) = outside::look(&*ms, &project, &draft, &Choices::new())?;
+            if undoes.is_some() {
+                if !found.files.is_empty() {
+                    bail!("Somebody changed the same lines since.");
+                }
+            } else if fitted != draft {
+                set_draft(&a, fitted.clone())?;
+            }
+            let draft = fitted;
+            let settled = found.settled();
+            set_outside(&a, found);
+            if !settled {
+                bail!("Something changed outside of lox. Look at it first, then save again.");
+            }
+            if draft.files.is_empty() {
+                bail!("Nothing is left to save: somebody made the same changes.");
+            }
             let subject = match subject {
                 Some(s) => s,
                 None => subject_of(&project, &draft, &names(&a))?,
             };
-            let ms = (a.miniserver)();
-            let say = |step: &str| progress(&a, running(step));
             save::save(&*ms, &project, &draft, &subject, undoes.as_deref(), &say)
         })
         .await
@@ -762,6 +794,68 @@ async fn save_draft(State(app): S) -> Api {
     start_save(app, busy, draft, None, None)
 }
 
+// ── Changes from outside ──────────────────────────────────────────────────────
+
+async fn get_outside(State(app): S) -> Json<Value> {
+    Json(json!(*app.outside.lock().unwrap()))
+}
+
+fn set_outside(app: &App, outside: Outside) {
+    *app.outside.lock().unwrap() = outside;
+    app.hub.send("outside", &Value::Null);
+}
+
+/// Opening a page looks again after this time.
+const OUTSIDE_FRESH_SECS: i64 = 5 * 60;
+
+#[derive(Deserialize)]
+struct CheckBody {
+    /// Nobody asked for it: a fresh enough result will do
+    #[serde(default)]
+    auto: bool,
+}
+
+async fn check(State(app): S, Json(body): Json<CheckBody>) -> Api {
+    if body.auto {
+        let last = app.outside.lock().unwrap().checked;
+        let now = chrono::Utc::now().timestamp();
+        if app.project.is_none() || last.is_some_and(|t| now - t < OUTSIDE_FRESH_SECS) {
+            return Ok(get_outside(State(app)).await);
+        }
+    }
+    look(app, Choices::new()).await
+}
+
+#[derive(Deserialize)]
+struct SettleBody {
+    /// By file name
+    #[serde(default)]
+    files: Choices,
+}
+
+async fn settle(State(app): S, Json(body): Json<SettleBody>) -> Api {
+    look(app, body.files).await
+}
+
+async fn look(app: Arc<App>, choices: Choices) -> Api {
+    let project = app.project().map_err(refused)?;
+    let busy = idle(&app)?;
+    let a = app.clone();
+    // goes on when the page closes
+    tokio::spawn(blocking(move || {
+        let _busy = busy;
+        let draft = a.draft.lock().unwrap().clone();
+        let (found, fitted) = outside::look(&*(a.miniserver)(), &project, &draft, &choices)?;
+        if fitted != draft {
+            set_draft(&a, fitted)?;
+        }
+        set_outside(&a, found);
+        Ok(())
+    }))
+    .await??;
+    Ok(get_outside(State(app)).await)
+}
+
 async fn saves(State(app): S) -> Api {
     let Some(project) = app.project.clone() else {
         return Ok(Json(json!([])));
@@ -808,6 +902,7 @@ mod access_tests {
             busy: Arc::default(),
             draft_file: dir.path().join("draft.json"),
             saving: Mutex::default(),
+            outside: Mutex::default(),
         });
         let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let url = format!("http://{}", l.local_addr().unwrap());

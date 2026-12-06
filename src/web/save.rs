@@ -34,7 +34,7 @@ pub struct Save {
 }
 
 /// Run git in the project, output as it is.
-fn git(dir: &Path, args: &[&str]) -> Result<String> {
+pub fn git(dir: &Path, args: &[&str]) -> Result<String> {
     let out = Command::new("git")
         .current_dir(dir)
         .args(["-c", "commit.gpgsign=false", "-c", "core.quotepath=false"])
@@ -53,6 +53,32 @@ fn git(dir: &Path, args: &[&str]) -> Result<String> {
     String::from_utf8(out.stdout).context("git printed something other than text")
 }
 
+/// Files with changes that are not committed.
+pub fn uncommitted(root: &Path, below: &str) -> Result<Vec<String>> {
+    let status = git(
+        root,
+        &["status", "--porcelain", "--untracked-files=no", "--", below],
+    )?;
+    Ok(status
+        .lines()
+        .filter_map(|l| l.get(3..))
+        .map(str::to_string)
+        .collect())
+}
+
+/// Nobody else may be at work on the project's files.
+pub fn check_clean(root: &Path) -> Result<()> {
+    let dirty = uncommitted(root, ".")?;
+    if !dirty.is_empty() {
+        bail!(
+            "Somebody is working on the project's files in {}: {}. Commit or discard that first.",
+            root.display(),
+            dirty.join(", ")
+        );
+    }
+    Ok(())
+}
+
 /// Push the draft to the Miniserver and commit it. On an error the source is
 /// as it was before.
 pub fn save(
@@ -67,21 +93,7 @@ pub fn save(
     let root = ws.project.root.clone();
     git(&root, &["rev-parse", "--git-dir"])
         .map_err(|_| anyhow!("The project is not a git repository. Run `git init` in {} and commit your files, so changes can be undone.", root.display()))?;
-    let dirty = git(
-        &root,
-        &["status", "--porcelain", "--untracked-files=no", "--", "."],
-    )?;
-    if !dirty.trim().is_empty() {
-        bail!(
-            "Somebody is working on the project's files in {}: {}. Commit or discard that first.",
-            root.display(),
-            dirty
-                .lines()
-                .filter_map(|l| l.get(3..))
-                .collect::<Vec<_>>()
-                .join(", ")
-        );
-    }
+    check_clean(&root)?;
     // a mistake shows before anything is written
     say("Checking the change");
     ws.compile()?;
