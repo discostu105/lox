@@ -1,10 +1,14 @@
 name: CI
 
+# Pull requests run the tests on Linux only; macOS and Windows run on every
+# push to main (and on demand), so a failure only they show surfaces after
+# the merge, before the release: auto-release.yml waits for this workflow.
 on:
   push:
     branches: ["main"]
   pull_request:
     branches: ["main"]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -18,6 +22,9 @@ concurrency:
 env:
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: 0
+  # Line numbers in panics and backtraces, without the full debug info:
+  # smaller test binaries, faster links, smaller caches.
+  CARGO_PROFILE_DEV_DEBUG: line-tables-only
 
 jobs:
   lint:
@@ -31,15 +38,11 @@ jobs:
         with:
           components: rustfmt, clippy
 
-      - name: Cache cargo
-        uses: actions/cache@v6
+      # One cache per job (the key includes the job and toolchain), written
+      # only on main; pull requests restore main's.
+      - uses: Swatinem/rust-cache@v2
         with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            target
-          key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
-          restore-keys: ${{ runner.os }}-cargo-
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: fmt
         run: cargo fmt --check
@@ -69,41 +72,47 @@ jobs:
       # A failure on one system must not cancel the others: each shows its own.
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        os: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-latest"]' || '["ubuntu-latest", "macos-latest", "windows-latest"]') }}
+    env:
+      # Windows gives the main thread 1 MB of stack; an unoptimized lox
+      # overflows it while clap builds the command tree. 8 MB, as on Linux,
+      # for the debug binaries the tests run. Replaces target.*.rustflags in
+      # .cargo/config.toml, hence crt-static again.
+      CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: -C target-feature=+crt-static -C link-arg=/STACK:8388608
     steps:
       - uses: actions/checkout@v7
 
       - name: Install Rust stable
         uses: dtolnay/rust-toolchain@stable
 
-      - name: Cache cargo
-        uses: actions/cache@v6
+      # One cache per job (the key includes the job and toolchain), written
+      # only on main; pull requests restore main's.
+      - uses: Swatinem/rust-cache@v2
         with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            target
-          key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
-          restore-keys: ${{ runner.os }}-cargo-
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
-      - name: build
-        run: cargo build --release
+      - name: Install cargo-nextest
+        uses: taiki-e/install-action@v2
+        with:
+          tool: nextest
 
+      # The dev profile: the release profile only strips symbols, and
+      # release.yml builds the release binaries. nextest runs the test
+      # binaries in parallel; it skips doc tests, so they run on their own.
       - name: test
-        run: cargo test --release
+        run: cargo nextest run --workspace --no-fail-fast
 
-      # The build without the TUI is a supported configuration
-      - name: test (no default features)
-        if: runner.os == 'Linux'
-        run: cargo test --release -p lox --no-default-features
+      - name: doc tests
+        run: cargo test --workspace --doc
 
       # Lox Logic's CI check path (crates/loxone-config/examples/ci.sh) on the shipped
       # examples: validate, canonical format, lock currency, determinism,
-      # byte-identical expected output.
+      # byte-identical expected output. target/debug/loxl is the binary the
+      # loxone-config tests above built.
       - name: loxl check path (example module)
         if: runner.os == 'Linux'
         env:
-          LOXL: target/release/loxl
+          LOXL: target/debug/loxl
           BASE: crates/loxone-config/examples/configs/haus.Loxone
           MODULE: crates/loxone-config/examples/logic/beschattung.loxl
           LOCK: crates/loxone-config/examples/out/beschattung.lock.json
@@ -113,7 +122,7 @@ jobs:
       - name: loxl check path (example project)
         if: runner.os == 'Linux'
         env:
-          LOXL: target/release/loxl
+          LOXL: target/debug/loxl
           BASE: crates/loxone-config/examples/configs/pool.Loxone
           MODULE: crates/loxone-config/examples/project/pages
           LOCK: crates/loxone-config/examples/project/pool.lock.json
@@ -124,7 +133,31 @@ jobs:
       # must be synthetic (`loxl scan` exits 1 on any finding).
       - name: no personal data in committed configs
         if: runner.os == 'Linux'
-        run: git ls-files -z '*.Loxone' | xargs -0 -r target/release/loxl scan
+        run: git ls-files -z '*.Loxone' | xargs -0 -r target/debug/loxl scan
+
+  # The build without the TUI is a supported configuration. A job of its own
+  # so it runs alongside the main tests; clippy in Lint checks it compiles,
+  # this that the CLI behaves without the TUI.
+  test-minimal:
+    name: Test (no default features)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      - name: Install cargo-nextest
+        uses: taiki-e/install-action@v2
+        with:
+          tool: nextest
+
+      - name: test (no default features)
+        run: cargo nextest run -p lox --no-default-features --no-fail-fast
 
   msrv:
     name: Minimum Rust version
@@ -136,15 +169,11 @@ jobs:
       - name: Install Rust 1.91
         uses: dtolnay/rust-toolchain@1.91
 
-      - name: Cache cargo
-        uses: actions/cache@v6
+      # One cache per job (the key includes the job and toolchain), written
+      # only on main; pull requests restore main's.
+      - uses: Swatinem/rust-cache@v2
         with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            target
-          key: ${{ runner.os }}-msrv-${{ hashFiles('**/Cargo.lock') }}
-          restore-keys: ${{ runner.os }}-msrv-
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: check
         run: cargo check --workspace --all-targets
@@ -157,21 +186,31 @@ jobs:
 
       - name: Install Rust stable
         uses: dtolnay/rust-toolchain@stable
+        with:
+          components: llvm-tools-preview
 
-      - name: Install cargo-tarpaulin
-        run: cargo install cargo-tarpaulin
+      - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
-      # --engine llvm: the CLI tests (tests/cli_smoke.rs) run the lox binary
-      # as a subprocess; without its coverage codecov/patch fails PRs whose
-      # code is tested only that way. The llvm engine instruments that binary
-      # too. The ptrace engine's --follow-exec segfaulted in the loxone-config tests
-      # that spawn loxl.
+      - name: Install cargo-llvm-cov and cargo-nextest
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-llvm-cov,nextest
+
+      # The CLI tests (tests/cli_smoke.rs) run the lox binary as a
+      # subprocess, the loxone-config tests run loxl; cargo-llvm-cov
+      # instruments those binaries too, so code tested only that way counts
+      # (without it codecov/patch fails such PRs).
       - name: Generate coverage
-        run: cargo tarpaulin --engine llvm --out xml --output-dir coverage --root ${{ github.workspace }}
+        run: cargo llvm-cov nextest --workspace --lcov --output-path lcov.info
 
       - name: Upload to Codecov
         uses: codecov/codecov-action@v7
         with:
-          files: coverage/cobertura.xml
+          files: lcov.info
+          # Without this the uploader also picks up files that look like
+          # reports, such as crates/loxone-config/src/coverage.rs.
+          disable_search: true
           token: ${{ secrets.CODECOV_TOKEN }}
           fail_ci_if_error: false
