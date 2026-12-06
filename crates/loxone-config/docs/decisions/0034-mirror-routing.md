@@ -21,6 +21,11 @@ and page-local. All rules refuse rather than guess.
   explicitly. API distribution wires are recorded in reverse
   ([loxone-format.md](../loxone-format.md#refs-c-typeinputrefoutputref-ref)), so the redirect also applies to a
   wire's source side.
+- **Withdrawn writes.** The distribution wire serves the write that feeds the ref's `AI`. When the source
+  withdraws that write (a value instead, or no binding) and nothing else feeds the `AI`, the compile removes
+  the distribution wire and tombstones it like any withdrawn wire. Otherwise the port keeps a wire from a dead
+  ref, which beats a value the source writes there. The ref is the GUI's object and stays, unwired. A port
+  that keeps a GUI wire refuses a value.
 - **Several candidates on the page.** The wire drawn before pins the choice. It is read from the base before the
   teardown, because the lock's `extern_wires` does not record wires into managed sinks. Without a pin, the compile
   refuses and names the candidates and the explicit-extern escape hatch. Every mirror has its own output ports

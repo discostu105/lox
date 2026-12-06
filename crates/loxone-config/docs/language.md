@@ -614,7 +614,8 @@ Rules:
   block links its inputs (an `Or` ORs them, an `And` ANDs them; the simulator table says which). A
   repeated key (`In1: a, In1: b`) means the same and `fmt` writes the list.
 - A port takes a value or wires, never both: a wired input ignores its value, so
-  `In1: 2, In1: x.AQ` is an error.
+  `In1: 2, In1: x.AQ` is an error. A physical output (`Actor`) takes no value at all: the
+  Miniserver ignores a constant there (see *Hardware*).
 - Loxone Config keeps a constant under a wire, and it comes back when the wire is removed. Source does
   not write it. Decompile and adopt show it as a comment on the wire
   (`In1: x.AQ, # stale constant 2 kept under the wire`), and the compile carries it from the base
@@ -762,7 +763,9 @@ states. They are written on every compile.
   digital input or output, `11` on an analog sensor (TreeAsensor,
   LoxAIRAsensor). `off` removes it. Left out, the statistics stay as
   Loxone Config set them.
-- **Ports** are bound in the argument list (`I: klingel.Q`, `I: 30`).
+- **Ports** are bound in the argument list (`I: klingel.Q`). An output
+  refuses a constant (`I: on`), because the Miniserver ignores it: feed
+  it from a block, such as a `Not` without an input, which outputs 1.
   An output driven from several places takes a list,
   `I: [alarm.Silent, brandmelder.PreAlarmSignal]`, which Loxone Config
   ORs like any fan-in. `x.Port <- …`, `x.Port = …` and `x.title = …` on
@@ -979,7 +982,10 @@ Wires a source port onto a port of any object: the statement form of the binding
 beschatten.Q` in the sink's declaration, with the same meaning. The source must be an output, or a
 bare name standing for its default output (`jal_sued.AutoShade <- beschatten`). On an extern the port
 is open-world (it must merely exist in the base config), and the wire is recorded in the lockfile so
-removing the statement removes the wire again without touching GUI-drawn wires. On a block or
+removing the statement removes the wire again without touching GUI-drawn wires. A write the compile
+draws through a ref on the writer's page (an `OutputRef` whose `AQ` feeds the port) lands on the
+ref's `AI`. When the write leaves the source and nothing else feeds that `AI`, the ref's wire into
+the port goes too, and the ref stays on its page unwired. On a block or
 instance the module declares, the statement is folded into that block's argument list before the
 compile, so it compiles exactly like the argument; `loxl lint` reports it as `remote-binding`, since
 the argument list is where a reader looks. The form exists for a binding written in another file
@@ -993,7 +999,8 @@ jal_sued.TargetPos = 70
 
 Rewrites the port's `Def=` (a 0 removes it): the statement form of the binding `TargetPos: 70`. On
 an extern the original value is recorded in the lockfile and **restored** when the statement
-disappears from source. On a declared block it is folded into the argument list like `<-`, with the
+disappears from source. An extern port that Loxone Config wired refuses a value, since a wired
+input ignores it. On a declared block it is folded into the argument list like `<-`, with the
 same lint. A managed block's
 parameters belong in its argument list — assigning a managed port is a
 validation error pointing there. Assigning a port reference

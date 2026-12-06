@@ -1538,6 +1538,12 @@ fn remove_wire(doc: &mut LoxoneDoc, from_port: &str, to_port: &str) -> bool {
     }
 }
 
+/// Whether any wire ends on the connector `port_uuid`.
+fn port_has_inputs(doc: &mut LoxoneDoc, port_uuid: &str) -> bool {
+    find_co_mut(&mut doc.xml.root, port_uuid)
+        .is_some_and(|co| co.child_elements().any(|e| e.name == "In"))
+}
+
 /// The current (decoded) `Def=` of an extern port, if any.
 fn current_def(doc: &mut LoxoneDoc, port_uuid: &str) -> Option<String> {
     if let Some((owner, name)) = crate::settings::split_key(port_uuid) {

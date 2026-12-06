@@ -131,9 +131,30 @@ pub(super) fn apply_sets(doc: &mut LoxoneDoc, lock: &mut Lockfile, cx: &Rebuild)
             .externs()
             .find(|e| e.slug == s.target.slug)
             .map_or("", |e| e.block_type.as_str());
+        // A wired input ignores its value. The source's own wires into
+        // the port are refused statically, so this one is the GUI's.
+        if port_has_inputs(doc, &target.port_uuid) {
+            return Err(Error::Compile(format!(
+                "`{}.{}`: the port is wired in Loxone Config, and a wired input \
+                 ignores its value. Remove the wire in Loxone Config, or bind a \
+                 wire in source instead of the value.",
+                s.target.slug, s.target.port
+            )));
+        }
         let value = module
             .resolve_value_for(&s.value, extern_type, &s.target.slug, &s.target.port)?
             .into_owned();
+        // Live, firmware 17.3: a relay with `Def="1"` on its `I` and no
+        // wire stayed off; fed from an unwired `Not` it switched on. No
+        // real config carries a constant on an `Actor` port.
+        if extern_type == "Actor" && !crate::connectors::is_zero(&value) {
+            return Err(Error::Compile(format!(
+                "`{}.{}`: the Miniserver ignores a constant on an output. Feed it \
+                 from a block instead: `dauer = Not(\"Dauerstrom\")` outputs 1 \
+                 without an input, then `{}: dauer.Q`.",
+                s.target.slug, s.target.port, s.target.port
+            )));
+        }
         let original = apply_def(doc, &target.owner_uuid, &target.port_uuid, &value)?;
         lock.set_originals
             .entry(target.port_uuid)

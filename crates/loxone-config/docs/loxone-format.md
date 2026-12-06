@@ -284,6 +284,11 @@ rendered inline (`<Key>2B35</Key>`).
   when a wire is drawn onto the port. The wire supplies the input; the
   constant is what the port reads again once the wire is removed. Lox
   Logic carries it ([D77](decisions/0077-stale-constant-under-wire.md)).
+- **A physical output ignores `Def=`.** A relay (`Actor`) with
+  `<Co K="I" Def="1">` and no wire stayed off on a Miniserver with
+  firmware 17.3 for over two minutes. Fed from an unwired `Not` (Q = 1),
+  it switched on at once (live, house config). No corpus `Actor` has a
+  `Def=` on any connector, so Lox Logic refuses a value there.
 - Attribute order: `K, Def, Nc, U`. A save rewrites any other order into
   this one.
 - An `<In>` may carry `FLG="1"` (rarely `"2"`): wire metadata the
