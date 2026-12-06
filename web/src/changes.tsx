@@ -14,9 +14,9 @@ export interface Draft {
     }[]
     groups: { title: string; to?: string; lines: string[] }[]
     other: string[]
-    /** What needs a yes before it is saved */
-    careful: string[]
   } | null
+  /** What touches doors, alarms and the like */
+  delicate?: string[]
   error: string | null
 }
 
@@ -118,8 +118,8 @@ export function ChangesPage({ draft, saving, fresh, outside }: { draft?: Draft; 
   useEffect(() => look(true), [])
   const open = count(draft) > 0
   const kept = outside?.kept ?? []
-  const careful = draft?.changes?.careful ?? []
-  const save = () => (kept.length || careful.length ? setAsk(true) : run('POST', 'save'))
+  const delicate = draft?.delicate ?? []
+  const save = () => (kept.length || delicate.length ? setAsk(true) : run('POST', 'save'))
   // an undo finds out only while it runs
   const [undoing, setUndoing] = useState('')
   const running = saving?.running ?? false
@@ -191,7 +191,7 @@ export function ChangesPage({ draft, saving, fresh, outside }: { draft?: Draft; 
           }}
           cancel={() => setUndoing('')}
         >
-          <b>This may be about safety, doors or heating. Is it right?</b>
+          <b>This may be about doors, alarms or the heating:</b>
           <List of={saving.ask} />
         </Confirm>
       )}
@@ -209,16 +209,16 @@ export function ChangesPage({ draft, saving, fresh, outside }: { draft?: Draft; 
           {!running &&
             (ask ? (
               <Confirm yes="Save" done={() => run('POST', 'save', { confirmed: true })} cancel={() => setAsk(false)}>
-                {kept.length > 0 && (
+                {!!delicate.length && (
+                  <>
+                    <b>This may be about doors, alarms or the heating:</b>
+                    <List of={delicate} />
+                  </>
+                )}
+                {!!kept.length && (
                   <>
                     <b>This overwrites what somebody changed on the Miniserver:</b>
                     <List of={kept} />
-                  </>
-                )}
-                {careful.length > 0 && (
-                  <>
-                    <b>This may be about safety, doors or heating. Is it right?</b>
-                    <List of={careful} />
                   </>
                 )}
               </Confirm>

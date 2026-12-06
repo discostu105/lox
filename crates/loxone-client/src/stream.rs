@@ -864,7 +864,7 @@ pub async fn initial_states(
 }
 
 /// A state value as JSON: whole numbers as integers (`1`, not `1.0`).
-fn number(v: f64) -> serde_json::Value {
+pub fn number(v: f64) -> serde_json::Value {
     if v.fract() == 0.0 && v.abs() < 1e15 {
         serde_json::Value::from(v as i64)
     } else {

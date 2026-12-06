@@ -602,7 +602,7 @@ fn compare(project: &Project, project_file: &Path, xml: &[u8], out: &mut Outside
 }
 
 /// A line of `lox config diff` for everyone.
-pub(super) fn plain(line: &str) -> String {
+pub fn plain(line: &str) -> String {
     let line = line.trim();
     for (sign, word) in [
         ("+ block", "New:"),
@@ -669,10 +669,110 @@ pub(super) fn careful(text: &str) -> bool {
     ];
     let text = text.to_lowercase();
     WORDS.iter().any(|w| text.contains(w))
-        || text
-            .split(|c: char| !c.is_alphanumeric())
-            .any(|w| w == "tor" || w.ends_with("tor") && w != "motor")
+        || text.split(|c: char| !c.is_alphanumeric()).any(|w| {
+            // the outputs of the hardware are actors
+            let machine = ["motor", "actor", "aktor", "monitor"];
+            w.ends_with("tor") && !machine.iter().any(|m| w.ends_with(m))
+        })
 }
+
+/// What between two programs may be about safety: it changes such a thing, or
+/// has an effect on one. Moods of lights are not.
+pub fn delicate(a: &LoxoneDoc, b: &LoxoneDoc) -> Result<Vec<String>> {
+    use loxone_config::access::AccessModel;
+    if a == b {
+        return Ok(Vec::new());
+    }
+    let (old, new) = (Logic::parse(&a.to_bytes())?, Logic::parse(&b.to_bytes())?);
+    let lines = logic::diff_logic(&old, &new);
+    let mut out = Vec::new();
+    if AccessModel::read(a) != AccessModel::read(b) {
+        out.push("Users or who may open a door".to_string());
+    }
+    if house_settings(a) != house_settings(b) {
+        out.push("Settings of the house or the Miniserver".to_string());
+    }
+    let rules = super::rules::differing(a, b);
+    if out.is_empty() && rules.is_empty() && lines.iter().all(|l| l.block.is_none()) {
+        out.push("Something that lox cannot name".to_string());
+    }
+    let about = |l: &Logic, uuid: &str| {
+        l.blocks.get(uuid).is_some_and(|b| {
+            let place = [&b.device, &b.page, &b.room];
+            careful(&format!("{} {}", b.typ, b.title))
+                || place.into_iter().flatten().any(|p| careful(p))
+        })
+    };
+    let reaches = |x: &Logic, uuid: &str| {
+        let down = x.trace(uuid, false, REACH);
+        about(x, uuid) || down.iter().any(|n| about(x, &n.block))
+    };
+    // no wire leads from a rule to what it does
+    for (_, title, acts) in &rules {
+        let yes = careful(title)
+            || acts.as_ref().is_none_or(|acts| {
+                (acts.iter()).any(|t| careful(t) || reaches(&old, t) || reaches(&new, t))
+            });
+        if yes {
+            out.push(format!("Automation \"{title}\""));
+        }
+    }
+    for l in &lines {
+        let yes = match &l.block {
+            None => !l.text.starts_with(['=', '#']) && careful(&plain(&l.text)),
+            Some(uuid) => {
+                let light = [&old, &new].iter().any(|x| {
+                    let b = x.blocks.get(uuid);
+                    b.is_some_and(|b| b.typ == "LightController2")
+                });
+                let mood = light && l.text.contains(" · mood");
+                // said above; its JSON has "eventGroups"
+                let rule = l.text.contains(" · APC ") && rules.iter().any(|r| r.0 == *uuid);
+                !mood
+                    && !rule
+                    && (careful(&plain(&l.text)) || reaches(&old, uuid) || reaches(&new, uuid))
+            }
+        };
+        if yes {
+            out.push(plain(&l.text));
+        }
+    }
+    Ok(out)
+}
+
+/// The settings of the house and the Miniserver that source can change. A diff
+/// does not show them.
+pub fn house_settings(doc: &LoxoneDoc) -> Vec<Option<String>> {
+    const SETTINGS: &[&str] = &[
+        "Street",
+        "Town",
+        "PostCode",
+        "Ctry",
+        "Latitude",
+        "Longitude",
+        "SL",
+        "Timezone",
+        "Timeserver",
+        "Currency",
+        "AUE",
+        "AUM",
+        "UpdTime",
+        "FwMode",
+        "NoPwReset",
+        "ExtVal",
+        "CrashL",
+        "Title",
+    ];
+    doc.objects()
+        .iter()
+        .filter(|o| ["Document", "LoxLIVE"].contains(&o.block_type.as_str()))
+        .filter_map(|o| doc.element_at(&o.path))
+        .flat_map(|el| SETTINGS.iter().map(|s| el.attr(s).map(String::from)))
+        .collect()
+}
+
+/// How many wires further an effect is looked for.
+const REACH: usize = 4;
 
 // ── Settling ──────────────────────────────────────────────────────────────────
 
@@ -817,5 +917,20 @@ impl Backup {
             }
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_relay_is_no_gate() {
+        for yes in ["Garagentor", "Tor zu", "NfcCodeTouch", "Haustür"] {
+            assert!(careful(yes), "{yes}");
+        }
+        for no in ["TreeActor Licht", "Aktor (Relais) 4", "Motor", "Küche"] {
+            assert!(!careful(no), "{no}");
+        }
     }
 }

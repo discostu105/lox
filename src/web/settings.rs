@@ -11,7 +11,7 @@ use loxone_config::port_names::{key_or_raw, name_of};
 use loxone_config::xml::Element;
 use serde::{Deserialize, Serialize};
 
-use super::changes::{Group, Said, leads_to_safety};
+use super::changes::{Group, Said};
 use super::guard::{self, Meant};
 use super::parts::{Origin, Parts};
 use super::workspace::{Compiled, Workspace};
@@ -408,7 +408,7 @@ pub fn edit(ws: &mut Workspace, c: &Compiled, uuid: &str, edits: &[SettingEdit])
         }
     }
     parts.store(ws);
-    let after = ws.compile().context("This does not work")?;
+    let after = ws.compile_after(c).context("This does not work")?;
     guard::only(&c.doc, &after.doc, &meant)?;
     let (_, el) = element(&after.doc, uuid).context("The blind or light is gone")?;
     for e in edits {
@@ -439,14 +439,9 @@ fn said(spec: &Spec, value: Option<f64>) -> String {
 }
 
 /// What changes about settings.
-pub fn changes(
-    c: &Compiled,
-    after: &Logic,
-    names: &HashMap<String, String>,
-    covered: &mut Said,
-) -> Vec<Group> {
+pub fn changes(c: &Compiled, names: &HashMap<String, String>, covered: &mut Said) -> Vec<Group> {
     // the blinds of a template change alike
-    /// UUID, name, kind
+    // UUID, name, kind
     type Who = (String, String, &'static str);
     let mut by_lines: Vec<(Vec<String>, Vec<Who>)> = Vec::new();
     let old: HashMap<String, Vec<usize>> = (c.base.objects().into_iter())
@@ -502,14 +497,11 @@ pub fn changes(
     by_lines
         .into_iter()
         .flat_map(|(lines, who)| {
-            // a blind or a light is harmless, what a pulse starts may not be
-            let careful = (who.iter()).any(|w| w.2 == "things" && leads_to_safety(after, &w.0));
             let group = |title: String, to: Option<String>| Group {
                 subject: format!("Settings of {title}"),
                 title,
                 to,
                 lines: lines.clone(),
-                careful,
             };
             if who.len() > 3 {
                 vec![group(format!("{} {}", who.len(), who[0].2), None)]

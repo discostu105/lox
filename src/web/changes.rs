@@ -5,8 +5,7 @@ use std::collections::HashSet;
 use serde::Serialize;
 
 use super::moods::LightChange;
-use super::outside::{careful, plain};
-use crate::logic::{DiffLine, Logic};
+use crate::logic::DiffLine;
 
 /// What changes about one thing.
 #[derive(Debug, Serialize)]
@@ -19,9 +18,6 @@ pub struct Group {
     /// It in the name of a save
     #[serde(skip)]
     pub subject: String,
-    /// Saving it needs an extra yes: it may be about safety
-    #[serde(skip)]
-    pub careful: bool,
 }
 
 /// Lines of the diff that groups say in better words.
@@ -47,42 +43,15 @@ impl Said {
     }
 }
 
-/// Whether what hangs on an object may be about safety.
-pub fn leads_to_safety(logic: &Logic, uuid: &str) -> bool {
-    let ends = logic.trace(uuid, false, 6);
-    std::iter::once(uuid)
-        .chain(ends.iter().map(|n| n.block.as_str()))
-        .filter_map(|u| logic.blocks.get(u))
-        .any(|b| careful(&format!("{} {}", b.title, b.typ)))
-}
-
 #[derive(Debug, Default, Serialize)]
 pub struct Changes {
     pub lights: Vec<LightChange>,
     pub groups: Vec<Group>,
     /// Everything else, as `lox config diff` words it
     pub other: Vec<String>,
-    /// What may be about safety: saving needs an extra yes
-    pub careful: Vec<String>,
 }
 
 impl Changes {
-    pub fn new(lights: Vec<LightChange>, groups: Vec<Group>, other: Vec<String>) -> Changes {
-        let lines = groups.iter().flat_map(|g| {
-            (g.lines.iter())
-                .filter(|_| g.careful)
-                .map(|l| format!("{}: {l}", g.title))
-        });
-        Changes {
-            careful: lines
-                .chain(other.iter().map(|o| plain(o)).filter(|o| careful(o)))
-                .collect(),
-            lights,
-            groups,
-            other,
-        }
-    }
-
     /// What a save of them is called.
     pub fn subject(&self) -> String {
         let mut all: Vec<String> = Vec::new();

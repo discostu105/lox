@@ -618,7 +618,7 @@ pub fn changes(c: &Compiled, names: &HashMap<String, String>) -> Result<Changes>
     };
     let mut said = Said::default();
     let mut groups = super::switches::changes(c, &before, &after, names, &mut said);
-    groups.extend(super::settings::changes(c, &after, names, &mut said));
+    groups.extend(super::settings::changes(c, names, &mut said));
     groups.extend(super::rules::changes(c, &after, names, &mut said));
     let other = diff
         .iter()
@@ -630,7 +630,11 @@ pub fn changes(c: &Compiled, names: &HashMap<String, String>) -> Result<Changes>
     } else {
         other
     };
-    Ok(Changes::new(lights, groups, other))
+    Ok(Changes {
+        lights,
+        groups,
+        other,
+    })
 }
 
 /// The UUIDs of a light's moods, in order.

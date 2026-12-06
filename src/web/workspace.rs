@@ -136,13 +136,34 @@ impl Workspace {
 
     /// Compile against the project's base. Writes nothing.
     pub fn compile(&self) -> Result<Arc<Compiled>> {
+        self.compile_with(self.lock()?)
+    }
+
+    /// Compile a later version of what `c` is. What is new in both keeps its
+    /// UUID, so that they can be compared.
+    pub fn compile_after(&self, c: &Compiled) -> Result<Arc<Compiled>> {
+        let saved = self.lock()?;
+        let module = self.module()?;
+        let mut lock = c.lock.clone();
+        lock.rules.retain(|slug, _| {
+            saved.rules.contains_key(slug) || module.rule_decls().any(|r| r.slug == *slug)
+        });
+        // what was never saved and is gone again needs no `removed`
+        self.compile_with(lock).or_else(|_| self.compile())
+    }
+
+    fn lock(&self) -> Result<Lockfile> {
+        let p = &self.project.lock;
+        if p.exists() {
+            Ok(Lockfile::load(p)?)
+        } else {
+            Ok(Lockfile::new())
+        }
+    }
+
+    fn compile_with(&self, mut lock: Lockfile) -> Result<Arc<Compiled>> {
         let p = &self.project;
         let module = self.module()?;
-        let mut lock = if p.lock.exists() {
-            Lockfile::load(&p.lock)?
-        } else {
-            Lockfile::new()
-        };
         let bytes = std::fs::read(&p.base)
             .with_context(|| format!("Cannot read the base {}", p.base.display()))?;
         // Debug covers the files a module loads, too.

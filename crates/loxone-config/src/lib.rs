@@ -33,8 +33,9 @@
 //!   the LoxCC codec of the `sps0.LoxCC` inside them.
 //!
 //! The modules listed here are the API. A few more are public but hidden
-//! (`cli`, `lsp`, `library`, `gui_defaults`, `observed_defaults`): they serve the `loxl`
-//! binary, `lox` and the tests, and may change in any release.
+//! (`cli`, `lsp`, `library`, `blockdoc`, `port_doc`, `port_meta`, `gui_defaults`,
+//! `observed_defaults`): they serve the `loxl` binary, `lox` and the tests, and may change in any
+//! release.
 //!
 //! Transport (FTP, HTTP, WebSocket, push) is deliberately **out of scope**:
 //! it lives in the `lox` CLI (same repository), which consumes this crate.
@@ -50,7 +51,8 @@ pub(crate) mod autopilot;
 #[allow(dead_code)]
 #[rustfmt::skip]
 pub(crate) mod autopilot_caps;
-pub(crate) mod blockdoc;
+#[doc(hidden)]
+pub mod blockdoc;
 pub(crate) mod canvas_labels;
 pub mod catalogue;
 #[doc(hidden)]
@@ -76,8 +78,10 @@ pub mod observed_defaults;
 pub(crate) mod periphery;
 pub mod permissions;
 pub(crate) mod plugins;
-pub(crate) mod port_doc;
-pub(crate) mod port_meta;
+#[doc(hidden)]
+pub mod port_doc;
+#[doc(hidden)]
+pub mod port_meta;
 pub mod port_names;
 pub mod project;
 pub mod render;

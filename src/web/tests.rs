@@ -1,5 +1,7 @@
 //! Changing and saving, against a Miniserver in memory.
 
+mod ai;
+
 use super::*;
 use loxone_config::archive;
 use std::path::Path as FsPath;
@@ -256,17 +258,38 @@ async fn house(listen: &str, slow: Duration) -> House {
 /// `full` has blinds, switches and automations too.
 pub(super) async fn build(listen: &str, slow: Duration, full: bool) -> House {
     let dir = tempfile::tempdir().unwrap();
+    if full {
+        return full_at(listen, slow, dir, None).await;
+    }
     let file = project(dir.path(), SOURCE);
-    let root = file.parent().unwrap().to_path_buf();
-    let uuids = if full { extend(&root) } else { HashMap::new() };
-    let ms = Arc::new(Fake {
-        zip: Mutex::new(config_zip(
-            &std::fs::read(root.join("base.Loxone")).unwrap(),
-        )),
-        slow,
-        ..Fake::default()
-    });
-    let mut structure = json!({
+    house_at(listen, slow, dir, file, None, None).await
+}
+
+async fn full_at(
+    listen: &str,
+    slow: Duration,
+    dir: tempfile::TempDir,
+    ai: Option<super::ai::Assistant>,
+) -> House {
+    let file = project(dir.path(), SOURCE);
+    let uuids = extend(file.parent().unwrap());
+    let mut structure = structure();
+    for (slug, name, kind) in [
+        ("rollo_sued_jal", "Rollo Süd", "Jalousie"),
+        ("rollo_west_jal", "Rollo West", "Jalousie"),
+        ("leselampe", "Leselampe", "Switch"),
+        ("oeffner", "Türöffner", "Switch"),
+    ] {
+        structure["controls"][&uuids[slug]] =
+            json!({"name": name, "type": kind, "room": "r1", "states": {}});
+    }
+    let mut h = house_at(listen, slow, dir, file, Some(structure), ai).await;
+    h.uuids = uuids;
+    h
+}
+
+fn structure() -> Value {
+    json!({
         "lastModified": "2026-01-01 00:00:00",
         "msInfo": {"msName": "Demo"},
         "rooms": {"r1": {"name": "Wohnzimmer"}},
@@ -274,18 +297,26 @@ pub(super) async fn build(listen: &str, slow: Duration, full: bool) -> House {
             "name": "Licht Wohnzimmer", "type": "LightControllerV2", "room": "r1",
             "states": {"activeMoods": "s1", "moodList": "s2"},
         }}
+    })
+}
+
+/// A house with this project. `structure` is its `LoxAPP3.json`.
+async fn house_at(
+    listen: &str,
+    slow: Duration,
+    dir: tempfile::TempDir,
+    file: PathBuf,
+    structure: Option<Value>,
+    ai: Option<super::ai::Assistant>,
+) -> House {
+    let base = Project::load(&file).unwrap().base;
+    let root = file.parent().unwrap().to_path_buf();
+    let ms = Arc::new(Fake {
+        zip: Mutex::new(config_zip(&std::fs::read(base).unwrap())),
+        slow,
+        ..Fake::default()
     });
-    for (slug, name, kind) in [
-        ("rollo_sued_jal", "Rollo Süd", "Jalousie"),
-        ("rollo_west_jal", "Rollo West", "Jalousie"),
-        ("leselampe", "Leselampe", "Switch"),
-        ("oeffner", "Türöffner", "Switch"),
-    ] {
-        if let Some(uuid) = uuids.get(slug) {
-            structure["controls"][uuid] =
-                json!({"name": name, "type": kind, "room": "r1", "states": {}});
-        }
-    }
+    let structure = structure.unwrap_or_else(self::structure);
     let d = dir.path().to_path_buf();
     let hub = tokio::task::spawn_blocking(move || hub::tests::hub_of(&d, &structure))
         .await
@@ -317,6 +348,7 @@ pub(super) async fn build(listen: &str, slow: Duration, full: bool) -> House {
         saving: Mutex::default(),
         outside: Mutex::default(),
         kept: Mutex::default(),
+        ai,
     });
     let l = tokio::net::TcpListener::bind(listen).await.unwrap();
     let url = format!("http://{}/api/", l.local_addr().unwrap());
@@ -325,7 +357,7 @@ pub(super) async fn build(listen: &str, slow: Duration, full: bool) -> House {
         url,
         ms,
         root,
-        uuids,
+        uuids: HashMap::new(),
         _dir: dir,
     }
 }
@@ -1238,12 +1270,21 @@ bad = Licht(titel: \"Bad\")
 /// A house to try the pages with, without a Miniserver:
 /// `cargo test web::tests::demo -- --ignored`, then http://127.0.0.1:8490
 ///
-/// `LOX_DEMO` is what changed outside: `git`, `config` or `app`.
+/// `LOX_DEMO` is what changed outside: `git`, `config` or `app`. `ai` adds an
+/// assistant that follows a script.
+///
+/// To try the assistant with a language model and another house:
+/// `LOX_DEMO_PROJECT=<dir> LOX_WEB_AI_URL=… LOX_WEB_AI_MODEL=… LOX_WEB_AI_KEY=…`.
+/// It works on a copy, and never connects to a Miniserver. The rooms come from
+/// the newest backup ZIP next to the project's base.
 #[tokio::test(flavor = "multi_thread")]
 #[ignore]
 async fn demo() {
     let listen = std::env::var("LOX_DEMO_LISTEN").unwrap_or("127.0.0.1:8490".into());
-    let h = build(&listen, Duration::from_secs(1), true).await;
+    let h = match ai::demo(&listen).await {
+        Some(h) => h,
+        None => build(&listen, Duration::from_secs(1), true).await,
+    };
     println!("{}", h.root.display());
     match std::env::var("LOX_DEMO").as_deref() {
         Ok("git") => {

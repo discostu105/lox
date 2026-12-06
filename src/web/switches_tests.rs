@@ -177,17 +177,21 @@ async fn a_door_needs_a_yes() {
     let door = h.uuid("oeffner");
     assert_eq!(h.give(KEY3, &[act(&door, "On")]).await.0, 200);
     let d = h.get("draft").await;
-    let careful = d["changes"]["careful"].as_array().unwrap();
-    let door = "Taster Wohnzimmer, Key 3: Now: Türöffner, on";
-    assert!(careful.contains(&json!(door)), "{d}");
-    h.send("POST", "save", None).await;
-    let s = h.saved().await;
-    assert_eq!(s["error"], "This needs a confirmation.");
-    assert_eq!(s["ask"], d["changes"]["careful"]);
+    assert!(d["delicate"].to_string().contains("Türöffner"), "{d}");
+    let (status, e) = h.send("POST", "save", None).await;
+    assert_eq!(status, 422, "{e}");
+    assert_eq!(e["error"], "This needs a confirmation.");
     h.send("POST", "save", Some(json!({"confirmed": true})))
         .await;
     let s = h.saved().await;
     assert_eq!(s["error"], Value::Null, "{s}");
+    // so does its undo, and nobody asked in advance
+    let commit = h.get("saves").await[0]["commit"].clone();
+    let path = format!("saves/{}/undo", commit.as_str().unwrap());
+    h.send("POST", &path, None).await;
+    let s = h.saved().await;
+    assert_eq!(s["error"], "This needs a confirmation.");
+    assert!(s["ask"].to_string().contains("Türöffner"), "{s}");
 }
 
 #[test]

@@ -249,7 +249,7 @@ pub fn fit(
 
 /// Both changes of a file. `None` when they touch the same lines and nobody
 /// chose a side.
-fn merge(edit: &Edit, theirs: &str, choice: Option<Side>) -> Result<Option<String>> {
+pub fn merge(edit: &Edit, theirs: &str, choice: Option<Side>) -> Result<Option<String>> {
     struct Dir(PathBuf);
     impl Drop for Dir {
         fn drop(&mut self) {

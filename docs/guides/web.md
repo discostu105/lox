@@ -7,7 +7,8 @@ nav_order: 2
 
 # Web UI
 
-> **Status: in progress.** You can change the moods of lights, wall switches, blinds and automations.
+> **Status: in progress.** You can change the moods of lights, wall switches, blinds and automations, and ask the
+> assistant for anything else.
 
 ```bash
 lox web serve      # open http://127.0.0.1:8480
@@ -37,7 +38,7 @@ Open a light to change its moods. This needs a Lox Logic project in a git reposi
 
 Unsaved changes are in `web/draft.json` in the data directory. They survive a restart of lox.
 
-A change that may be about doors, alarms, users or heating needs an extra yes.
+When a change may be about doors, alarms, users or heating, **Save** asks once more.
 
 Save refuses when the project has uncommitted changes. If the upload fails, the source stays as it was and you keep your changes.
 
@@ -74,6 +75,49 @@ A value that comes from logic changes in the source.
 - The times of schedules (`schedule`) and of daily pulses.
 
 A rule can control lights, blinds and switches that the app shows. The first rule of a house must come from the app.
+
+## The assistant
+
+Type what you wish for into the search at the bottom, or tap the speech bubble. German and English work:
+
+- *Make the kitchen light warmer in the evening*
+- *Why did the hall light go on last night?*
+
+The assistant reads the house and its source, and prepares the change. It never saves. You look at the change with
+**Review**, or take it back with **Undo**. Questions work without a project, changes need one.
+
+While it works, you can close the page. You cannot change anything else yourself once it starts changing the source.
+**Stop** ends it, and nothing is changed. lox keeps conversations for 30 days, in `web/chats/` in the data directory.
+
+### Setting it up
+
+It needs a language model behind an OpenAI-compatible API:
+
+```bash
+export LOX_WEB_AI_URL=https://gateway.example/v1     # without /chat/completions
+export LOX_WEB_AI_MODEL=openrouter/anthropic/…
+export LOX_WEB_AI_KEY=…
+lox web serve
+```
+
+lox sends the key as the virtual key of a [Bifrost](https://docs.getbifrost.ai) gateway (`x-bf-vk`). For other
+services, set `LOX_WEB_AI_AUTH=bearer`. Without a key there is no assistant.
+
+### What the language model sees
+
+It gets what it asks for: names of rooms and devices, their values, what switched them, and source files.
+
+lox hides the following, and the assistant cannot change it:
+
+- users, groups, and who may open which door
+- addresses, keys, passwords, serial numbers, and the location of the house
+- all texts in C programs
+
+lox recognizes keys and passwords by their names and looks. A password that looks like a plain word, in a place that
+does not say so, is not recognized. Do not keep such a thing in the source.
+
+The assistant has no tool to switch something, upload, or reach another computer. A name or comment in the house that
+tries to give it orders can at worst lead to a change that you see before you save.
 
 ## Changes from outside
 

@@ -105,6 +105,7 @@ async fn one_blind_gets_its_own_value() {
             .await
             .contains("rollo_sued.jal.SunriseOffset = 20min")
     );
+    assert_eq!(h.get("draft").await["delicate"], json!([]));
     let s = h.store(false).await;
     assert_eq!(s["error"], Value::Null, "{s}");
     let s = h.undo().await;
@@ -227,6 +228,7 @@ async fn an_automation_comes_changes_and_goes() {
     }
     let d = h.get("draft").await;
     assert_eq!(d["changes"]["other"], json!([]), "{d}");
+    assert_eq!(d["delicate"], json!([]));
     let lines = &d["changes"]["groups"][0]["lines"];
     assert_eq!(lines[1], "When: at sunset and weekdays, or the sun shines");
     assert!(
@@ -236,6 +238,7 @@ async fn an_automation_comes_changes_and_goes() {
             .contains("Rollo Süd: close, wait 30 s"),
         "{lines}"
     );
+    assert_eq!(h.get("draft").await["delicate"], json!([]));
     let s = h.store(false).await;
     assert_eq!(s["error"], Value::Null, "{s}");
     let r = h.rules().await;
@@ -254,6 +257,7 @@ async fn an_automation_comes_changes_and_goes() {
         json!(["Renamed from \"Rollos am Abend\"", "Switched off"]),
         "{d}"
     );
+    assert_eq!(h.get("draft").await["delicate"], json!([]));
     assert_eq!(h.store(false).await["error"], Value::Null);
     assert_eq!(h.undo().await["error"], Value::Null);
     let r = h.rules().await;
@@ -271,6 +275,7 @@ async fn an_automation_comes_changes_and_goes() {
         json!(["Deleted"]),
         "{d}"
     );
+    assert_eq!(h.get("draft").await["delicate"], json!([]));
     let s = h.store(false).await;
     assert_eq!(s["error"], Value::Null, "{s}");
     assert_eq!(h.rules().await.len(), 2);
@@ -320,7 +325,8 @@ async fn an_automation_for_a_door_needs_a_yes() {
     let mut r = evening();
     r["then"] = json!([{"kind": "control", "target": h.uuids["oeffner"], "command": "on"}]);
     h.ok("POST", "automations", r).await;
-    assert_eq!(h.store(false).await["error"], "This needs a confirmation.");
+    h.refuses("POST", "save", json!({"confirmed": false}), "confirmation")
+        .await;
     assert_eq!(h.store(true).await["error"], Value::Null);
 }
 
@@ -469,4 +475,28 @@ fn every_setting_of_a_project() {
     for (what, (ok, refused)) in all {
         println!("{what}: {ok} done, {refused} refused");
     }
+}
+
+#[tokio::test]
+async fn what_is_not_saved_yet_stays_the_same_thing() {
+    let h = start().await;
+    let mut new = evening();
+    new["then"] = json!([{"kind": "control", "target": LIGHT, "command": "reset"}]);
+    h.ok("POST", "automations", new.clone()).await;
+    let blind = format!("settings/{}", h.uuids["rollo_sued_jal"]);
+    // the UUIDs of new things hold the second they are made in
+    let later = || tokio::time::sleep(Duration::from_millis(1100));
+    later().await;
+    new["title"] = json!("A");
+    h.ok("POST", "automations", new.clone()).await;
+    later().await;
+    h.ok("PUT", &blind, json!([{"key": "Dir", "value": 100}]))
+        .await;
+    later().await;
+    let key = "switches/218a0c71-0280-5145-ffffed57184a04d2";
+    h.ok("PUT", key, json!([])).await;
+    later().await;
+    let (status, e) = h.send("DELETE", "automations/a", None).await;
+    assert_eq!(status, 200, "{e}");
+    assert_eq!(h.rules().await.len(), 3);
 }

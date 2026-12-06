@@ -11,10 +11,9 @@ use loxone_config::logic::{
 };
 use serde::{Deserialize, Serialize};
 
-use super::changes::{Group, Said, leads_to_safety};
+use super::changes::{Group, Said};
 use super::guard::{self, Meant};
 use super::moods;
-use super::outside::careful;
 use super::parts::Parts;
 use super::workspace::{Compiled, Workspace};
 use crate::logic::Logic;
@@ -391,8 +390,11 @@ fn targets(doc: &LoxoneDoc, logic: &Logic, names: &HashMap<String, String>) -> V
     out
 }
 
+/// What a rule says, or why lox cannot read it.
+type Declared = std::result::Result<RuleDecl, String>;
+
 /// The rules of a program: UUID, title and, if lox understands it, what it says.
-fn rules(doc: &LoxoneDoc) -> BTreeMap<String, (String, std::result::Result<RuleDecl, String>)> {
+fn rules(doc: &LoxoneDoc) -> BTreeMap<String, (String, Declared)> {
     doc.objects()
         .into_iter()
         .filter(|o| o.block_type == "AutopilotRule")
@@ -701,7 +703,7 @@ pub fn edit(ws: &mut Workspace, c: &Compiled, id: Option<&str>, edit: &RuleEdit)
 }
 
 fn check(ws: &Workspace, c: &Compiled, mut meant: Meant) -> Result<()> {
-    let after = ws.compile().context("This does not work")?;
+    let after = ws.compile_after(c).context("This does not work")?;
     meant.wired.extend(container(&after.doc));
     guard::only(&c.doc, &after.doc, &meant)
 }
@@ -937,8 +939,37 @@ pub fn edit_schedule(ws: &mut Workspace, c: &Compiled, id: &str, lines: &[Line])
             .collect(),
         ..Meant::default()
     };
-    let after = ws.compile().context("This does not work")?;
+    let after = ws.compile_after(c).context("This does not work")?;
     guard::only(&c.doc, &after.doc, &meant)
+}
+
+/// The rules that differ between two programs: UUID, title, and the blocks and
+/// modes each can act on. `None`: lox cannot tell.
+pub fn differing(a: &LoxoneDoc, b: &LoxoneDoc) -> Vec<(String, String, Option<Vec<String>>)> {
+    let (old, new) = (rules(a), rules(b));
+    let acts = |d: &RuleDecl| -> Vec<String> {
+        d.stmts()
+            .filter_map(|s| match &s.kind {
+                RuleStmtKind::Then { target, .. } => Some(target.clone()),
+                RuleStmtKind::ThenMode { mode, .. } => Some(match mode {
+                    ModeName::Slug(x) | ModeName::Title(x) => x.clone(),
+                }),
+                _ => None,
+            })
+            .collect()
+    };
+    let uuids: std::collections::BTreeSet<&String> = old.keys().chain(new.keys()).collect();
+    uuids
+        .into_iter()
+        .filter(|u| old.get(*u) != new.get(*u))
+        .map(|u| {
+            let sides: Vec<_> = old.get(u).into_iter().chain(new.get(u)).collect();
+            let title = sides.last().map_or(String::new(), |s| s.0.clone());
+            let all: Option<Vec<Vec<String>>> =
+                sides.iter().map(|s| s.1.as_ref().ok().map(acts)).collect();
+            (u.clone(), title, all.map(|x| x.concat()))
+        })
+        .collect()
 }
 
 // ── What a draft changes ──────────────────────────────────────────────────────
@@ -1019,32 +1050,12 @@ pub fn changes(
     if old != new {
         said.objects.extend(container(&c.doc));
     }
-    let risky = |title: &str, r: &std::result::Result<RuleDecl, String>| {
-        careful(title)
-            || match r {
-                Ok(d) => d.stmts().any(|s| match &s.kind {
-                    RuleStmtKind::Then { target, .. } => {
-                        match after.blocks.get(target).map(|b| b.typ.as_str()) {
-                            Some(
-                                "LightController2" | "AutoJalousie" | "CentralLight"
-                                | "CentralShade",
-                            ) => false,
-                            _ => leads_to_safety(after, target),
-                        }
-                    }
-                    RuleStmtKind::ThenMode { .. } => careful(&text(s)),
-                    _ => false,
-                }),
-                Err(_) => true,
-            }
-    };
-    let mut group = |title: &str, lines: Vec<String>, careful: bool| {
+    let mut group = |title: &str, lines: Vec<String>| {
         out.push(Group {
             title: format!("Automation \"{title}\""),
             to: Some("/automations".into()),
             subject: format!("Automation {title}"),
             lines,
-            careful,
         });
     };
     for (uuid, (title, rule)) in &new {
@@ -1053,7 +1064,7 @@ pub fn changes(
             continue;
         }
         let mut lines = Vec::new();
-        let on = |r: &std::result::Result<RuleDecl, String>| r.as_ref().ok().map(active);
+        let on = |r: &Declared| r.as_ref().ok().map(active);
         let (was, now) = (before.and_then(|b| on(&b.1)), on(rule));
         match before {
             None => lines.push("New".to_string()),
@@ -1083,12 +1094,12 @@ pub fn changes(
             continue;
         }
         said.objects.insert(uuid.clone());
-        group(title, lines, risky(title, rule));
+        group(title, lines);
     }
-    for (uuid, (title, rule)) in &old {
+    for (uuid, (title, _)) in &old {
         if !new.contains_key(uuid) {
             said.objects.insert(uuid.clone());
-            group(title, vec!["Deleted".into()], risky(title, rule));
+            group(title, vec!["Deleted".into()]);
         }
     }
     let mut times: Vec<Group> = Vec::new();
@@ -1108,7 +1119,6 @@ pub fn changes(
             Some(g) => g.lines.push(line),
             None => times.push(Group {
                 subject: format!("Times of {name}"),
-                careful: leads_to_safety(after, &p.object_uuid),
                 to: Some("/automations".into()),
                 title: name,
                 lines: vec![line],

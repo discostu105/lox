@@ -9,7 +9,7 @@ use loxone_config::xml::Element;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use super::changes::{Group, Said, leads_to_safety};
+use super::changes::{Group, Said};
 use super::guard::{self, Meant};
 use super::moods;
 use super::parts::{Parts, Site};
@@ -561,7 +561,7 @@ pub fn edit(ws: &mut Workspace, c: &Compiled, key: &str, acts: &[Act]) -> Result
     }
     meant.disconnect = gone;
     parts.store(ws);
-    let after = ws.compile().context("This does not work")?;
+    let after = ws.compile_after(c).context("This does not work")?;
     guard::only(&c.doc, &after.doc, &meant)
 }
 
@@ -578,7 +578,7 @@ pub fn changes(
     let (old, new) = (before.connections(), after.connections());
     let mut groups: Vec<Group> = Vec::new();
     for k in find_keys(&c.doc, after) {
-        let (mut lines, mut careful) = (Vec::new(), false);
+        let mut lines = Vec::new();
         for (a, b, logic, doc, word, sign) in [
             (&old, &new, before, &c.base, "No longer", '-'),
             (&new, &old, after, &c.doc, "Now", '+'),
@@ -598,8 +598,6 @@ pub fn changes(
                 };
                 let target = names.get(&w[2]).unwrap_or(&t.title);
                 lines.push(format!("{word}: {target}, {}", x.does));
-                // a button may open a door at the end of some logic
-                careful |= kind_of(&t.typ) == Some("switch") && leads_to_safety(logic, &w[2]);
                 said.lines
                     .insert(format!("{sign} wire   {}", logic.connection_label(w)));
             }
@@ -610,7 +608,6 @@ pub fn changes(
                 to: Some("/switches".into()),
                 subject: format!("Switch {}", k.panel_name),
                 lines,
-                careful,
             });
         }
     }
