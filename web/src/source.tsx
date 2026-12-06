@@ -1,10 +1,10 @@
 import { codeFolding, foldGutter, foldService, HighlightStyle, StreamLanguage, syntaxHighlighting } from '@codemirror/language'
-import { EditorState, StateEffect, StateField, type Range, type Text } from '@codemirror/state'
+import { EditorState, StateEffect, StateField, type Range } from '@codemirror/state'
 import { Decoration, EditorView, lineNumbers, type BlockInfo, type DecorationSet } from '@codemirror/view'
 import { tags as t } from '@lezer/highlight'
 import { useEffect, useRef, useState } from 'react'
 import { useLoad } from './api'
-import { outline, sourcePath, type Lines } from './files'
+import { foldEnd, sourcePath, type Lines } from './files'
 import type { SourceFile } from './model'
 import { Link, Wait } from './ui'
 
@@ -99,19 +99,13 @@ function markLines(state: EditorState, lines?: Lines): DecorationSet {
   return Decoration.set(at)
 }
 
-const ends = new WeakMap<Text, Map<number, number>>()
-
-/** Folds what the outline shows. */
+/** Folds blocks and sets. */
 export const folding = [
   foldService.of((state, from) => {
-    const line = state.doc.lineAt(from)
-    let all = ends.get(state.doc)
-    if (!all) {
-      all = new Map(outline(state.doc.toString()).map((e) => [e.lines[0], e.lines[1]]))
-      ends.set(state.doc, all)
-    }
-    const end = all.get(line.number)
-    return end && end > line.number && end <= state.doc.lines ? { from: line.to, to: state.doc.line(end).to } : null
+    const doc = state.doc
+    const line = doc.lineAt(from)
+    const end = foldEnd((n) => doc.line(n).text, line.number, doc.lines)
+    return end ? { from: line.to, to: doc.line(end).to } : null
   }),
   codeFolding(),
   foldGutter(),

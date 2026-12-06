@@ -80,15 +80,30 @@ async function put(file: string, before: string, after: string): Promise<Sent> {
 
 const key = (file: string) => `unstored:${file}`
 
-const server: Server = {
-  send: put,
-  keep: (file, copy) => {
+/** To write into the browser: a long file takes a while */
+const toKeep = new Map<string, Copy | undefined>()
+let keeping: ReturnType<typeof setTimeout> | undefined
+
+function keepNow() {
+  clearTimeout(keeping)
+  keeping = undefined
+  for (const [file, copy] of toKeep)
     try {
       if (copy) localStorage.setItem(key(file), JSON.stringify(copy))
       else localStorage.removeItem(key(file))
     } catch {
       // the browser blocks it
     }
+  toKeep.clear()
+}
+addEventListener('pagehide', keepNow)
+addEventListener('visibilitychange', keepNow)
+
+const server: Server = {
+  send: put,
+  keep: (file, copy) => {
+    toKeep.set(file, copy)
+    keeping ??= setTimeout(keepNow, 400)
   },
   kept: (file) => {
     try {

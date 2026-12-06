@@ -30,6 +30,8 @@ const LOOK: Duration = Duration::from_secs(10);
 const PACE: Duration = Duration::from_secs(1);
 const REREAD: Duration = Duration::from_secs(15 * 60);
 const SAVE: Duration = Duration::from_secs(30);
+/// How long a save waits for the connection: [`CALM`] and a slow login.
+const CONNECT: Duration = Duration::from_secs(120);
 
 /// Controls whose states are nobody's business in a browser: who opened
 /// which door, and with which code or tag.
@@ -49,6 +51,8 @@ pub struct House {
     pub json: Value,
     owners: HashMap<String, Owner>,
     pub with_history: Vec<String>,
+    /// The state that says when the Automatic Designer's rules changed
+    rules: Option<String>,
 }
 
 impl House {
@@ -101,6 +105,11 @@ impl House {
             }),
             owners,
             with_history,
+            rules: st["autopilot"]
+                .as_object()
+                .and_then(|a| a.values().next())
+                .and_then(|a| a["states"]["changed"].as_str())
+                .map(String::from),
         }
     }
 }
@@ -140,7 +149,11 @@ pub struct Hub {
     client: Option<Arc<LoxClient>>,
     house: RwLock<Arc<House>>,
     values: RwLock<HashMap<String, Value>>,
+    /// When the Automatic Designer's rules changed, as this connection says
+    rules: watch::Sender<Option<String>>,
     online: RwLock<bool>,
+    /// A save restarts the program: offline for a minute, as planned
+    restarting: RwLock<bool>,
     pub journal: Mutex<Journal>,
     program: tokio::sync::Mutex<Option<Arc<Program>>>,
     /// Messages for the open pages: (event, JSON)
@@ -188,7 +201,9 @@ impl Hub {
             client: Some(Arc::new(client)),
             house: RwLock::new(Arc::new(House::new(structure))),
             values: RwLock::default(),
+            rules: watch::channel(None).0,
             online: RwLock::new(false),
+            restarting: RwLock::new(false),
             journal: Mutex::new(journal),
             program: tokio::sync::Mutex::new(None),
             tx: broadcast::channel(256).0,
@@ -209,13 +224,35 @@ impl Hub {
         let mut v = self.house().json.clone();
         v["values"] = json!(*self.values.read().unwrap());
         v["online"] = (*self.online.read().unwrap()).into();
+        v["restarting"] = (*self.restarting.read().unwrap()).into();
         v
     }
 
     /// Disconnect from the Miniserver until the result is dropped.
     pub fn pause(self: &Arc<Self>) -> Pause {
         self.paused.send_replace(true);
+        self.rules.send_replace(None);
+        self.set_restarting(true);
         Pause(self.clone())
+    }
+
+    /// When the Automatic Designer's rules changed (unix seconds), waiting for
+    /// the connection. Not on an async worker.
+    pub fn rules_changed(&self) -> Result<Option<i64>> {
+        if self.house().rules.is_none() {
+            return Ok(None);
+        }
+        let until = std::time::Instant::now() + CONNECT;
+        loop {
+            let disconnected = *self.paused.borrow();
+            if let Some(raw) = self.rules.borrow().as_ref().filter(|_| !disconnected) {
+                return Ok(Some(crate::inventory::parse_changed(raw)?.0));
+            }
+            if std::time::Instant::now() >= until {
+                anyhow::bail!("The Miniserver is not connected.");
+            }
+            std::thread::sleep(Duration::from_millis(200));
+        }
     }
 
     async fn program_runs(&self) -> bool {
@@ -241,7 +278,19 @@ impl Hub {
         let _ = self.tx.send((event, v.to_string()));
     }
 
+    fn set_restarting(&self, yes: bool) {
+        if std::mem::replace(&mut *self.restarting.write().unwrap(), yes) != yes {
+            self.send("restarting", &yes.into());
+        }
+    }
+
     fn set_online(&self, online: bool) {
+        if online && !*self.paused.borrow() {
+            self.set_restarting(false);
+        }
+        if !online {
+            self.rules.send_replace(None);
+        }
         if std::mem::replace(&mut *self.online.write().unwrap(), online) != online {
             self.send("online", &online.into());
         }
@@ -260,6 +309,12 @@ impl Hub {
                     StateEvent::TextState { uuid, text, .. } => (uuid, json!(text)),
                     _ => continue,
                 };
+                if house.rules.as_ref() == Some(&uuid) && !*self.paused.borrow() {
+                    let raw = value
+                        .as_str()
+                        .map_or_else(|| value.to_string(), String::from);
+                    self.rules.send_replace(Some(raw));
+                }
                 let Some(owner) = house.owners.get(&uuid) else {
                     continue;
                 };
@@ -518,8 +573,36 @@ pub mod tests {
         let pause = hub.pause();
         assert!(session.has_changed().unwrap());
         assert!(*session.borrow());
+        hub.set_online(false);
+        assert_eq!(hub.snapshot()["restarting"], true);
         drop(pause);
         assert!(!*hub.paused.borrow());
+        // until it is connected again
+        assert_eq!(hub.snapshot()["restarting"], true);
+        hub.set_online(true);
+        assert_eq!(hub.snapshot()["restarting"], false);
+    }
+
+    #[test]
+    fn rules_come_from_the_connection_and_end_with_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let st = json!({"autopilot": {"a": {"states": {"changed": "ch"}}}});
+        let hub = Arc::new(hub_of(dir.path(), &st));
+        hub.apply(vec![value("ch", 1700000000.0)]);
+        assert_eq!(hub.rules_changed().unwrap(), Some(1_700_000_000));
+        // an old value says nothing after a restart
+        let pause = hub.pause();
+        hub.apply(vec![value("ch", 1700000001.0)]);
+        drop(pause);
+        assert_eq!(*hub.rules.borrow(), None);
+        hub.apply(vec![value("ch", 1700000002.0)]);
+        assert_eq!(hub.rules_changed().unwrap(), Some(1_700_000_002));
+        hub.set_online(false);
+        assert_eq!(*hub.rules.borrow(), None);
+        // no Automatic Designer
+        let dir = tempfile::tempdir().unwrap();
+        let none = hub_of(dir.path(), &json!({}));
+        assert_eq!(none.rules_changed().unwrap(), None);
     }
 
     fn value(uuid: &str, value: f64) -> StateEvent {
