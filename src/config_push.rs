@@ -404,7 +404,7 @@ pub(crate) fn push_saying(
     if compiled == live_xml {
         say("Nothing to push: the Miniserver already runs the compiled module.");
         if opts.force {
-            record_app_changes(ms, &project.root)?;
+            record_app_changes(ms, &project.root, say)?;
         }
         return Ok(report);
     }
@@ -571,7 +571,7 @@ pub(crate) fn push_saying(
         &project_file,
         set_base(&src, &project_path(&post_path, &project.root))?,
     )?;
-    record_app_changes(ms, &project.root)?;
+    record_app_changes(ms, &project.root, say)?;
     say(&format!(
         "Pushed and verified. {} now points at {}; commit the lock, lox.toml and {APP_CHANGES_FILE}.",
         project_file.display(),
@@ -1144,18 +1144,31 @@ fn check_app_changes(
 
 /// Record the rules' change time after a verified push, for the next push's
 /// guard. Read after the upload is loaded, since loading moves it too.
-fn record_app_changes(ms: &dyn Miniserver, root: &Path) -> Result<()> {
-    match ms.rules_changed() {
+///
+/// Right after a restart the Miniserver may not send states yet, so it is
+/// asked again: without the new time the next push refuses.
+fn record_app_changes(ms: &dyn Miniserver, root: &Path, say: &dyn Fn(&str)) -> Result<()> {
+    let mut tries = 6;
+    let changed = loop {
+        match ms.rules_changed() {
+            Err(_) if tries > 1 => tries -= 1,
+            answer => break answer,
+        }
+        if !cfg!(test) {
+            std::thread::sleep(Duration::from_secs(3));
+        }
+    };
+    match changed {
         Ok(Some(changed)) => {
             let path = root.join(APP_CHANGES_FILE);
             fs::write(&path, format!("{changed}\n"))
                 .with_context(|| format!("Cannot write {}", path.display()))?;
         }
         Ok(None) => {}
-        Err(e) => eprintln!(
+        Err(e) => say(&format!(
             "Warning: cannot record when the rules last changed ({e:#}). The next push refuses \
              until it runs with --allow-app-changes."
-        ),
+        )),
     }
     Ok(())
 }
@@ -1581,6 +1594,8 @@ mod tests {
         custom: Option<Vec<(String, Vec<u8>)>>,
         /// The rules' change time; `Err` when reading it fails
         rules_changed: RefCell<Result<Option<i64>, String>>,
+        /// How many reads of it fail after loading an upload
+        silent_after_load: std::cell::Cell<usize>,
     }
 
     impl FakeMiniserver {
@@ -1594,6 +1609,7 @@ mod tests {
                 restarts: RefCell::new(0),
                 custom: Some(Vec::new()),
                 rules_changed: RefCell::new(Ok(Some(1_000))),
+                silent_after_load: Default::default(),
             }
         }
     }
@@ -1669,6 +1685,11 @@ mod tests {
             Ok(bytes)
         }
         fn rules_changed(&self) -> Result<Option<i64>> {
+            let silent = self.silent_after_load.get();
+            if self.applies() > 0 && silent > 0 {
+                self.silent_after_load.set(silent - 1);
+                bail!("Timeout waiting for state");
+            }
             self.rules_changed.borrow().clone().map_err(|e| anyhow!(e))
         }
     }
@@ -1842,6 +1863,15 @@ mod tests {
         let staged = push(&ms, &options(dir.path(), false), true).unwrap();
         assert_eq!(staged.outcome, "staged");
         assert!(staged.app_changes.is_none());
+    }
+
+    #[test]
+    fn a_push_records_the_change_time_once_the_miniserver_tells_it() {
+        let dir = project();
+        let ms = FakeMiniserver::new(config_zip(&base(dir.path())));
+        ms.silent_after_load.set(3);
+        push(&ms, &options(dir.path(), true), true).unwrap();
+        assert_eq!(recorded(dir.path()).as_deref(), Some("1100\n"));
     }
 
     #[test]

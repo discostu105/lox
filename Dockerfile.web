@@ -1,0 +1,14 @@
+# lox with git, for `lox web serve` on a project in a git repository
+FROM rust:1-alpine AS builder
+RUN apk add --no-cache musl-dev
+WORKDIR /src
+COPY Cargo.toml Cargo.lock ./
+COPY src/ src/
+COPY crates/ crates/
+RUN cargo build --release --bin lox
+
+FROM alpine:3
+RUN apk add --no-cache git openssh-client tzdata && adduser -D -u 10001 lox
+COPY --from=builder /src/target/release/lox /usr/local/bin/lox
+USER 10001
+ENTRYPOINT ["lox"]

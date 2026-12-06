@@ -87,6 +87,7 @@ pub fn save(
     ws.compile()?;
 
     let uploaded = std::cell::Cell::new(false);
+    let warned = std::cell::RefCell::new(None);
     let pushed = write(&ws, draft, |e| &e.after).and_then(|()| {
         let opts = PushOptions {
             project: root.clone(),
@@ -102,6 +103,9 @@ pub fn save(
         push_saying(ms, &opts, &|msg| {
             if msg.starts_with("Uploading") {
                 uploaded.set(true);
+            }
+            if let Some(w) = msg.strip_prefix("Warning: cannot record") {
+                *warned.borrow_mut() = Some(format!("Cannot record{w}"));
             }
             if let Some(step) = step(msg) {
                 say(step);
@@ -122,7 +126,8 @@ pub fn save(
     let warning = commit(&ws, project_file, draft, subject, undoes)
         .and_then(|()| publish(&root))
         .err()
-        .map(|e| format!("{e:#}"));
+        .map(|e| format!("{e:#}"))
+        .or(warned.into_inner());
     Ok(Saved { warning })
 }
 

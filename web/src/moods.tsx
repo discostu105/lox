@@ -106,6 +106,12 @@ function Editor({ uuid, light, open, close }: { uuid: string; light: LightMoods;
         }}
       >
         <Wash levels={Object.values(levels)} />
+        <header>
+          <span className="m">{open.isNew ? 'New mood' : 'Mood'}</span>
+          <button type="button" className="ib" aria-label="Close" onClick={close}>
+            <Icon name="close" />
+          </button>
+        </header>
         <label className="name">
           <span className="vh">Name</span>
           <input value={name} placeholder="Name of the mood" maxLength={60} onChange={(e) => setName(e.target.value)} />

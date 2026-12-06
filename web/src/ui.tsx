@@ -19,6 +19,9 @@ const PATHS = {
   look: 'M12 8v5M12 16.500v.1M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z',
   find: 'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM16 16l4.500 4.500',
   tap: 'M9 11V6a2 2 0 0 1 4 0v5l4.500 1.200c1 .3 1.600 1.200 1.400 2.200L18 20h-8l-4-5c-.8-1.200.6-2.600 1.800-1.800L9 14z',
+  down: 'M7 10l5 5 5-5',
+  close: 'M6 6l12 12M18 6L6 18',
+  panel: 'M4 5h16v14H4zM9.500 5v14M16 10l-2 2 2 2',
   plus: 'M12 5v14M5 12h14',
   check: 'M5 12.500l4.500 4.500L19 7.500',
   user: 'M12 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM4 20c1-4 4-6 8-6s7 2 8 6',
@@ -32,14 +35,14 @@ export const Icon = ({ name }: { name: IconName }) => (
   </svg>
 )
 
-export function Link({ to, className, children }: { to: string; className?: string; children: ReactNode }) {
+export function Link({ to, className, title, children }: { to: string; className?: string; title?: string; children: ReactNode }) {
   const click = (e: MouseEvent) => {
     if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button) return
     e.preventDefault()
     go(to)
   }
   return (
-    <a href={to} className={className} onClick={click}>
+    <a href={to} className={className} title={title} onClick={click}>
       {children}
     </a>
   )

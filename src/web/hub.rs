@@ -19,6 +19,10 @@ use crate::logic::Logic;
 /// Wait this long after a control changed before reading its history: the
 /// Miniserver writes the entry a moment later, and changes come in bursts.
 const SETTLE: Duration = Duration::from_secs(2);
+/// After a connect: a Miniserver that just started has enough to do.
+const REST: Duration = Duration::from_secs(60);
+/// Between two reads of history.
+const PACE: Duration = Duration::from_millis(150);
 const REREAD: Duration = Duration::from_secs(15 * 60);
 const SAVE: Duration = Duration::from_secs(30);
 
@@ -231,6 +235,10 @@ impl Hub {
     /// Read the history of these controls into the journal.
     async fn read_history(&self, controls: Vec<String>) {
         for uuid in controls {
+            tokio::time::sleep(PACE).await;
+            if !*self.online.read().unwrap() {
+                return; // everything is read again after a while
+            }
             let u = uuid.clone();
             match self
                 .with_client(move |c| control_history::read(c, &u))
@@ -313,13 +321,21 @@ impl Hub {
             let live = self.clone();
             let touch = touch.clone();
             let started = std::time::Instant::now();
+            let connected = Arc::new(std::sync::OnceLock::new());
+            let up = connected.clone();
             let res = loxone_client::stream::stream_session(
                 &self.cfg.connection(),
                 stop.clone(),
-                move || live.set_online(true),
+                move || {
+                    let _ = connected.set(std::time::Instant::now());
+                    live.set_online(true)
+                },
                 move |batch| {
-                    for c in hub.apply(batch) {
-                        let _ = touch.send(c);
+                    let changed = hub.apply(batch);
+                    if up.get().is_some_and(|t| t.elapsed() > REST) {
+                        for c in changed {
+                            let _ = touch.send(c);
+                        }
                     }
                     true
                 },
@@ -345,12 +361,16 @@ impl Hub {
     /// Keep the journal: everything at the start and now and then, a control
     /// soon after it changed.
     async fn record(self: Arc<Self>, mut touched: mpsc::UnboundedReceiver<String>) {
-        let mut all = tokio::time::interval(REREAD);
+        let mut all = tokio::time::interval_at(tokio::time::Instant::now() + SETTLE, REREAD);
         let mut save = tokio::time::interval(SAVE);
         let mut failed = false;
         loop {
             tokio::select! {
                 _ = all.tick() => {
+                    if !*self.online.read().unwrap() {
+                        all.reset_after(SETTLE);
+                        continue;
+                    }
                     let uuids = self.house().with_history.clone();
                     self.read_history(uuids).await;
                 }

@@ -1,8 +1,8 @@
-import { StrictMode, useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
+import { StrictMode, useEffect, useRef, useState, type CSSProperties, type FormEvent, type KeyboardEvent } from 'react'
 import { createRoot } from 'react-dom/client'
 import { load, useLive, useLoad } from './api'
-import { ChangesPage, DraftBar, type Draft } from './changes'
-import { color, isOn, kindOf, rooms, search, type House } from './model'
+import { ChangesPage, count, DraftBar, type Draft } from './changes'
+import { color, inRoom, isOn, kindOf, rooms, search, temperature, type House } from './model'
 import { ActivityPage, ControlPage, Devices, Home, RoomPage, SourcePage } from './pages'
 import { go, usePath } from './router'
 import './style.css'
@@ -114,6 +114,70 @@ function Search({ house }: { house: House }) {
   )
 }
 
+/** The sidebar of a wide screen. */
+function Rail(p: { house?: House; page: string; id?: string; room?: string; unsaved: number; theme: string; flip: () => void }) {
+  const [mini, setMini] = useState(stored('rail') === 'mini')
+  const [folded, setFolded] = useState(stored('rooms') === 'folded')
+  const resize = () => {
+    stored('rail', mini ? 'full' : 'mini')
+    setMini(!mini)
+  }
+  const fold = () => {
+    stored('rooms', folded ? 'open' : 'folded')
+    setFolded(!folded)
+  }
+  return (
+    <nav className={mini ? 'rail mini' : 'rail'} aria-label="Main">
+      <Link to="/" className="logo">
+        <span>lox</span>
+      </Link>
+      <div className="rb">
+        {NAV.map(([to, icon, title]) => {
+          const on = to === p.page && !(to === 'activity' && p.id)
+          return (
+            <Link key={to} to={`/${to}`} className={on ? 'ri on' : 'ri'} title={mini ? title : undefined}>
+              <Icon name={icon} />
+              <span>{title}</span>
+              {to === 'changes' && p.unsaved > 0 && <em aria-label={`${p.unsaved} not saved`}>{p.unsaved}</em>}
+            </Link>
+          )
+        })}
+        {p.house && !mini && (
+          <>
+            <button className="rh" aria-expanded={!folded} onClick={fold}>
+              Rooms
+              <Icon name="down" />
+            </button>
+            {rooms(p.house)
+              .filter((r) => !folded || r.uuid === p.room)
+              .map((r) => {
+                const lit = inRoom(p.house!, r.uuid).find((c) => kindOf(c) === 'light' && isOn(c, p.house!.values))
+                return (
+                  <Link key={r.uuid} to={`/room/${r.uuid}`} className={r.uuid === p.room ? 'ri on' : 'ri'}>
+                    <i className="dot" style={lit && ({ '--c': color(lit, p.house!.values) } as CSSProperties)} />
+                    <span>{r.name}</span>
+                    {lit && <small className="vh">light on</small>}
+                    <small className="tn">{temperature(p.house!, r.uuid)}</small>
+                  </Link>
+                )
+              })}
+          </>
+        )}
+      </div>
+      <div className="rf">
+        <button className="ri" onClick={p.flip} aria-label="Switch between light and dark">
+          <Icon name="theme" />
+          <span>{p.theme === 'dark' ? 'Light' : 'Dark'}</span>
+        </button>
+        <button className="ri" onClick={resize} aria-label={mini ? 'Expand the sidebar' : 'Collapse the sidebar'}>
+          <Icon name="panel" />
+          <span>Collapse</span>
+        </button>
+      </div>
+    </nav>
+  )
+}
+
 const NAV: [string, IconName, string][] = [
   ['', 'room', 'Home'],
   ['activity', 'activity', 'Activity'],
@@ -168,26 +232,16 @@ function App() {
   if (open === undefined) return null
   if (!open) return <Login done={() => setOpen(true)} />
 
+  const flip = () => {
+    const next = theme === 'dark' ? 'light' : 'dark'
+    stored('theme', next)
+    setTheme(next)
+  }
   const props = house && { house, fresh: live.activity, draft: live.draft, busy: live.saving?.running ?? false }
   const back = page === 'control' && control?.room ? `/room/${control.room}` : page === 'activity' && id ? `/room/${id}` : '/'
   return (
     <div className="frame">
-      <nav className="rail" aria-label="Main">
-        <span className="logo">lox</span>
-        {NAV.map(([p, icon, title]) => (
-          <Link key={p} to={`/${p}`} className={p === page && !(p === 'activity' && id) ? 'on' : ''}>
-            <Icon name={icon} />
-            {title}
-          </Link>
-        ))}
-        <hr />
-        {house &&
-          rooms(house).map((r) => (
-            <Link key={r.uuid} to={`/room/${r.uuid}`} className={r.uuid === room ? 'on' : ''}>
-              {r.name}
-            </Link>
-          ))}
-      </nav>
+      <Rail house={house} page={page} id={id} room={room} unsaved={count(draft)} theme={theme} flip={flip} />
       <main className="app">
         <div className="top">
           {page ? (
@@ -217,13 +271,11 @@ function App() {
               </span>
             )
           )}
-          <button
-            className="ib"
-            aria-label="Switch between light and dark"
-            onClick={() => setTheme(stored('theme', theme === 'dark' ? 'light' : 'dark') ?? (theme === 'dark' ? 'light' : 'dark'))}
-          >
-            <Icon name="theme" />
-          </button>
+          <span className="only-small">
+            <button className="ib" aria-label="Switch between light and dark" onClick={flip}>
+              <Icon name="theme" />
+            </button>
+          </span>
         </div>
         {house && (live.error || !house.online) && (
           <p className="note" role="status">
