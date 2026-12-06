@@ -27,7 +27,7 @@ const CALM: Duration = Duration::from_secs(30);
 /// Between two looks at whether the program runs.
 const LOOK: Duration = Duration::from_secs(10);
 /// Between two reads of history.
-const PACE: Duration = Duration::from_millis(150);
+const PACE: Duration = Duration::from_secs(1);
 const REREAD: Duration = Duration::from_secs(15 * 60);
 const SAVE: Duration = Duration::from_secs(30);
 
@@ -419,14 +419,14 @@ impl Hub {
     /// Keep the journal: everything at the start and now and then, a control
     /// soon after it changed.
     async fn record(self: Arc<Self>, mut touched: mpsc::UnboundedReceiver<String>) {
-        let mut all = tokio::time::interval_at(tokio::time::Instant::now() + SETTLE, REREAD);
+        let mut all = tokio::time::interval_at(tokio::time::Instant::now() + REST, REREAD);
         let mut save = tokio::time::interval(SAVE);
         let mut failed = false;
         loop {
             tokio::select! {
                 _ = all.tick() => {
                     if !*self.online.read().unwrap() {
-                        all.reset_after(SETTLE);
+                        all.reset_after(REST);
                         continue;
                     }
                     let uuids = self.house().with_history.clone();
