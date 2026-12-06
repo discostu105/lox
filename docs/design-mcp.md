@@ -116,6 +116,13 @@ check its type, build an `actions::Action`, confirm it if needed (§5), and send
 | `run_scene` | scene name | — (user-authored); reports progress, stops on cancel |
 | `send_command` | raw Loxone command | only listed with `--allow-raw`; confirmed on risky types |
 
+`blind` `up`/`down` go through `blind::full_travel`, shared with `lox blind`: it reads `/all` first, stops a
+blind moving the other way (Loxone takes a full move against the running direction as a stop), sends nothing to
+one already moving that way, and polls for 2 s that `StateUp`/`StateDown` comes on. If not, it sends the command
+once more (`retried: true`); still nothing gives `ok: false`, a `message`, and an error result. Every `blind`
+result and `get_control` on a blind carry `position_percent` (0 = up, 100 = down), `moving` (`up`/`down`/`null`)
+and `shade_position_percent` next to the raw states, so a model need not decode `StatePos` and `StateDown`.
+
 User-management tools take their own arguments; every one is confirmed (§5) and accepts `dry_run`.
 Each change is sent once, without retries, and its result carries the note that the change may live
 only in the Miniserver's custom changes until Loxone Config saves the program.

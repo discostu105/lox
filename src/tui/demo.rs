@@ -882,6 +882,21 @@ impl Sim {
         }
     }
 
+    /// The UUID of the control `name` in `room`.
+    #[cfg(test)]
+    pub fn control_uuid(&self, room: &str, name: &str) -> Option<String> {
+        self.names
+            .get(&(room.to_string(), name.to_string()))
+            .cloned()
+    }
+
+    /// The value of a control's state, by its structure name (`position`).
+    #[cfg(test)]
+    pub fn state_value(&self, ctrl: &str, state: &str) -> Option<f64> {
+        let uuid = self.ctrls.get(ctrl)?.1.get(state)?;
+        self.values.get(uuid).copied()
+    }
+
     fn get(&self, room: &str, name: &str, state: &str) -> f64 {
         self.su(room, name, state)
             .and_then(|u| self.values.get(&u).copied())
@@ -1153,6 +1168,15 @@ impl Sim {
                 }
             }
             "Jalousie" => {
+                // like a real Jalousie: a full-travel command against the
+                // running direction only stops it
+                let running = |s: &str| self.values.get(&st(s)).copied().unwrap_or(0.0) != 0.0;
+                let against = match head {
+                    "FullUp" => running("down"),
+                    "FullDown" => running("up"),
+                    _ => false,
+                };
+                let head = if against { "stop" } else { head };
                 let target = match (head, argf) {
                     ("FullUp", _) | ("up", _) => Some(0.0),
                     ("FullDown", _) | ("down", _) => Some(1.0),
@@ -1162,7 +1186,9 @@ impl Sim {
                         self.put(&st("shadePosition"), p / 100.0);
                         None
                     }
-                    ("off", _) | ("stop", _) => {
+                    // seen live: a Jalousie answers `off` with 200 and keeps moving
+                    ("off", _) => return Ok(ok_reply(uuid, cmd)),
+                    ("stop", _) => {
                         self.moving.remove(uuid);
                         self.put(&st("up"), 0.0);
                         self.put(&st("down"), 0.0);

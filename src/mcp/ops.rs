@@ -14,6 +14,7 @@ use std::sync::Arc;
 
 use super::Profile;
 use crate::actions::{self, Action, Risk, RiskTarget};
+use crate::blind::{self, BlindInfo, BlindState};
 use crate::config::Config;
 use crate::inventory::{is_energy_type, is_sensor_type};
 use crate::scene::{Scene, SceneStep};
@@ -283,9 +284,15 @@ pub struct ControlState {
     pub control: ControlRef,
     /// Main value (number when numeric)
     pub value: Value,
-    /// State attributes, e.g. StatePos for blinds (0 = open, 1 = closed)
+    /// Raw state attributes as the Miniserver reports them. For a blind
+    /// (Jalousie): StatePos 0-1 (0 = up/open, 1 = down/closed), StateUp/StateDown
+    /// 1 while the motor runs that way, StateShade the slats. Prefer the
+    /// interpreted position_percent and moving fields
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub states: BTreeMap<String, Value>,
+    /// Blinds only: the states in plain terms
+    #[serde(flatten, skip_serializing_if = "Option::is_none")]
+    pub blind: Option<BlindInfo>,
     /// Named outputs of the control
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub outputs: BTreeMap<String, Value>,
@@ -380,6 +387,16 @@ pub struct ActionResult {
     /// Miniserver response value
     #[serde(skip_serializing_if = "Option::is_none")]
     pub value: Option<Value>,
+    /// Blinds only: the state after the command
+    #[serde(flatten, skip_serializing_if = "Option::is_none")]
+    pub blind: Option<BlindInfo>,
+    /// Blinds, up/down: the blind did not move after the first command, so it
+    /// was sent again
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub retried: bool,
+    /// Why ok is false, or a note on what was (not) sent
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub message: Option<String>,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
@@ -629,10 +646,15 @@ pub fn get_control(lox: &mut Lox, name: &str, room: Option<&str>) -> Result<Cont
     let ctrl = resolve(lox, name, room)?;
     let xml = lox.get_all(&ctrl.uuid)?;
     let (value, states, outputs) = parse_all_xml(&xml);
+    let blind = blind::is_blind_type(&ctrl.typ)
+        .then(|| BlindState::from_states(&states))
+        .flatten()
+        .map(|s| s.info());
     Ok(ControlState {
         control: ControlRef::from(&ctrl),
         value: value.unwrap_or(Value::Null),
         states,
+        blind,
         outputs,
         secured: ctrl.is_secured,
     })
@@ -1117,6 +1139,9 @@ pub fn planned(ctrl: &Control, action: &Action) -> ActionResult {
         confirmed: false,
         code: None,
         value: None,
+        blind: None,
+        retried: false,
+        message: None,
     }
 }
 
@@ -1128,8 +1153,20 @@ pub fn send(
     out: &mut ActionResult,
 ) -> Result<()> {
     let mut last = Value::Null;
-    for cmd in action.commands() {
-        last = lox.send_cmd(&ctrl.uuid, &cmd)?;
+    let mut io = blind::ClientIo {
+        lox,
+        uuid: &ctrl.uuid,
+    };
+    let mut travel = None;
+    if let Some(dir) = blind::travel_direction(action) {
+        let t = blind::full_travel(&mut io, dir)?;
+        out.commands = t.commands.clone();
+        last = t.last.clone();
+        travel = Some((dir, t));
+    } else {
+        for cmd in action.commands() {
+            last = io.lox.send_cmd(&ctrl.uuid, &cmd)?;
+        }
     }
     let code = code_of(&last).map(|c| c.to_string());
     let value = last.pointer("/LL/value").and_then(json_val_str);
@@ -1146,6 +1183,22 @@ pub fn send(
     }
     out.code = code.map(|c| typed(&c));
     out.value = value.map(|v| typed(&v));
+    if let Some((dir, t)) = travel {
+        out.blind = t.state.map(|s| s.info());
+        out.retried = t.retried;
+        if !t.ok {
+            out.ok = false;
+            out.message = Some(t.failure(&ctrl.name, dir));
+        } else if t.commands.is_empty() {
+            out.message = Some(format!("Already moving {}: nothing sent", dir.as_str()));
+        }
+    } else if matches!(action, Action::Blind(_)) && blind::is_blind_type(&ctrl.typ) {
+        // the answer still says where the blind is; a failed read is no failure
+        out.blind = blind::settled_state(&mut io)
+            .ok()
+            .flatten()
+            .map(|s| s.info());
+    }
     Ok(())
 }
 
@@ -1302,6 +1355,7 @@ mod tests {
                 tool: None,
             },
             value: json!(0),
+            blind: None,
             states: BTreeMap::new(),
             outputs: BTreeMap::from([("Rot (1)".to_string(), json!(383))]),
             secured: false,

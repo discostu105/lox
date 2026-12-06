@@ -193,7 +193,7 @@ lox light color "LED Strip" "temp(80,2700)"     # white: brightness %, color tem
 ```bash
 lox blind "Beschattung Süd" up          # all the way up (FullUp); also: open, full-up
 lox blind "Beschattung Süd" down        # all the way down (FullDown); also: close, full-down
-lox blind "Beschattung Süd" stop        # stop moving (off)
+lox blind "Beschattung Süd" stop        # stop moving (stop)
 lox blind "Beschattung Süd" pos 50      # to a position, 0 = open, 100 = closed (manualPosition/50)
 lox blind "Beschattung Süd" 50          # same as pos 50
 lox blind "Beschattung Süd" shade       # automatic shading (AutomaticDown); also: auto
@@ -201,6 +201,14 @@ lox blind "Beschattung Süd" shade 40    # slat angle, 0 = horizontal, 100 = ver
 ```
 
 `up` and `down` are full moves: the blind runs to its end position unless it is stopped. They are not jog steps; for those send the raw commands (`lox send "Beschattung Süd" up`, then `lox send "Beschattung Süd" UpOff`).
+
+`up` and `down` check that the blind moves:
+
+- A blind moving the other way is stopped first, then sent the command. Loxone takes a full move against the running direction as a stop, so `FullUp` alone would only stop a blind on its way down.
+- A blind already moving that way gets nothing: a second `FullDown` could stop it.
+- If the motor has not started within 2 s (and the blind is not at that end already), the command is sent once more. If it still does not move, `lox blind` fails with exit code 1.
+
+With `-o json`, every blind action answers with the blind's state in plain terms: `position_percent` (0 = up/open, 100 = down/closed), `moving` (`"up"`, `"down"` or `null`) and `shade_position_percent`; `up` and `down` add `commands` (what was sent) and `retried`. `lox get` shows the same fields for a blind.
 
 ---
 

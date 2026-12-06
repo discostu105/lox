@@ -141,7 +141,7 @@ impl Action {
             Action::Blind(b) => match b {
                 BlindCmd::Up => one("FullUp"),
                 BlindCmd::Down => one("FullDown"),
-                BlindCmd::Stop => one("off"),
+                BlindCmd::Stop => one("stop"),
                 BlindCmd::Shade => one("AutomaticDown"),
                 BlindCmd::Lamella(p) => vec![format!("manualLamella/{:.4}", p)],
                 BlindCmd::Position(p) => vec![format!("manualPosition/{:.4}", p)],
@@ -766,7 +766,7 @@ mod tests {
                 "{down}"
             );
         }
-        assert_eq!(cmds(&parse_blind("stop", None).unwrap()), ["off"]);
+        assert_eq!(cmds(&parse_blind("stop", None).unwrap()), ["stop"]);
         assert_eq!(
             cmds(&parse_blind("shade", None).unwrap()),
             ["AutomaticDown"]
