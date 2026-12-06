@@ -681,7 +681,7 @@ async fn get_draft(State(app): S) -> Api {
             json!({"files": draft.files, "changes": changes, "delicate": delicate, "error": null})
         }
         Err(e) => {
-            let (d, message) = (draft.clone(), format!("{:#}", e.1));
+            let (d, message) = (draft.clone(), editor::plain_error(&e.1));
             let m = message.clone();
             let place = blocking(move || Ok(editor::mistake(&project, &d, &m))).await?;
             json!({"files": draft.files, "changes": null, "error": message, "place": place})

@@ -291,7 +291,7 @@ function App() {
         ) : page === 'changes' ? (
           <ChangesPage draft={draft} saving={live.saving} fresh={live.draft} outside={outside} />
         ) : page === 'source' ? (
-          <SourcePage draft={draft} again={live.draft} />
+          <SourcePage again={`${live.draft} ${live.outside} ${live.saving?.running}`} />
         ) : (
           <p className="m">This page does not exist.</p>
         )}

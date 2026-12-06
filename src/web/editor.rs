@@ -341,8 +341,13 @@ impl Desk {
         }
         let after = self.ws.compile().context("lox cannot rename this here")?;
         let d = diff::diff(&before.doc, &after.doc);
-        if !d.added.is_empty() || !d.removed.is_empty() || !d.param_changes.is_empty() {
-            bail!("Another name would change the program. If it is new, save your changes first.");
+        // what the draft adds gets new ids with every compile
+        let base = before.base.index().by_uuid;
+        let same = d.added.len() == d.removed.len()
+            && d.removed.iter().all(|o| !base.contains_key(&o.uuid))
+            && d.param_changes.is_empty();
+        if !same {
+            bail!("Another name would change the program.");
         }
         Ok(self.ws.draft())
     }
@@ -376,6 +381,17 @@ pub fn delicate(c: &Compiled) -> Result<Vec<String>> {
         .map(|l| outside::plain(l))
         .filter(|l| outside::careful(l))
         .collect())
+}
+
+/// Why a draft does not compile, without how lox found out.
+pub fn plain_error(e: &anyhow::Error) -> String {
+    let text = format!("{e:#}");
+    let text = text
+        .strip_prefix("Compiling the module failed: ")
+        .unwrap_or(&text);
+    text.strip_prefix("compile error: ")
+        .unwrap_or(text)
+        .to_string()
 }
 
 /// Where in the source an error of [`Workspace::compile`] is.

@@ -197,3 +197,22 @@ export function grep(files: SourceFile[], query: string, max = 300): { found: { 
   }
   return { found, more: false }
 }
+
+// ── C ────────────────────────────────────────────────────────────────────────
+
+/** The brackets of a C program without a partner: where they are in the text. */
+export function unpaired(text: string): number[] {
+  const open: number[] = []
+  const alone: number[] = []
+  // comments and texts hide brackets
+  for (const m of text.matchAll(/\/\/.*|\/\*[^]*?(?:\*\/|$)|"(?:[^"\\\n]|\\.)*"?|'(?:[^'\\\n]|\\.)*'?|[()[\]{}]/g)) {
+    const i = '([{'.indexOf(m[0])
+    if (i >= 0) open.push(m.index)
+    else if (')]}'.includes(m[0])) {
+      const at = open.at(-1)
+      if (at !== undefined && '([{'.indexOf(text[at]) === ')]}'.indexOf(m[0])) open.pop()
+      else alone.push(m.index)
+    }
+  }
+  return [...open, ...alone].sort((a, b) => a - b)
+}
