@@ -128,7 +128,7 @@ const CAPTION_PUSH_DEVICES: &str = "28";
 /// The app writes them, and losing them silently stops the phone's notifications.
 ///
 /// - A `PuDe` change is folded when the program has the phone: all attributes
-///   but `WF=` are copied over.
+///   but `V=` are copied over, and `WF=` without the app's mark.
 /// - The phones' caption is folded when it differs only by [`WF_CHANGED`] and
 ///   all its phones are folded.
 /// - Anything else, a newly registered phone too, stays a custom change.
@@ -171,10 +171,20 @@ fn counterpart<'a>(doc: &'a mut LoxoneDoc, frag: &Element) -> Option<&'a mut Ele
     (el.attr("Type") == frag.attr("Type")).then_some(el)
 }
 
-/// The app's mark: the fragment's `WF=` is the program's plus [`WF_CHANGED`].
-fn marked_changed(program: &Element, frag: &Element) -> bool {
+/// The app's mark: the fragment's `WF=` has [`WF_CHANGED`] and every bit of
+/// the program's. Returns the `WF=` to keep, the fragment's without the mark.
+/// Since firmware 17.3 the app also sets `0x40` on a phone (live, 2026-11-28).
+fn marked_changed(program: &Element, frag: &Element) -> Option<i64> {
     let wf = |e: &Element| e.attr("WF").map_or(Some(0), |v| v.parse::<i64>().ok());
-    matches!((wf(program), wf(frag)), (Some(p), Some(f)) if p & WF_CHANGED == 0 && f == p | WF_CHANGED)
+    let (p, f) = (wf(program)?, wf(frag)?);
+    (p & WF_CHANGED == 0 && f & WF_CHANGED != 0 && f & p == p).then_some(f & !WF_CHANGED)
+}
+
+/// Attributes the fold does not take from the fragment: `WF=` (see
+/// [`marked_changed`]) and `V=`, the format version of the file. Firmware 17.3
+/// writes its custom changes as `V="179"` into a program saved as `V="178"`.
+fn kept_from_program(name: &str) -> bool {
+    name == "WF" || name == "V"
 }
 
 fn fold_device(doc: &mut LoxoneDoc, frag: &Element) -> bool {
@@ -184,16 +194,24 @@ fn fold_device(doc: &mut LoxoneDoc, frag: &Element) -> bool {
     let Some(el) = counterpart(doc, frag) else {
         return false;
     };
-    if el.child_elements().next().is_some() || !marked_changed(el, frag) {
+    if el.child_elements().next().is_some() {
         return false;
     }
-    let wf = el.attr("WF").map(str::to_string);
+    let Some(wf) = marked_changed(el, frag) else {
+        return false;
+    };
+    let version = el.attr("V").map(str::to_string);
     el.attrs = frag.attrs.clone();
-    match wf {
-        Some(wf) => el.set_attr_raw("WF", &wf),
+    match version {
+        Some(v) => el.set_attr_raw("V", &v),
         None => {
-            el.remove_attr("WF");
+            el.remove_attr("V");
         }
+    }
+    if wf == 0 {
+        el.remove_attr("WF");
+    } else {
+        el.set_attr_raw("WF", &wf.to_string());
     }
     true
 }
@@ -206,11 +224,11 @@ fn fold_device_caption(doc: &mut LoxoneDoc, frag: &Element) -> bool {
         let rest = |e: &Element| -> Vec<(String, String)> {
             e.attrs
                 .iter()
-                .filter(|a| a.name != "WF")
+                .filter(|a| !kept_from_program(&a.name))
                 .map(|a| (a.name.clone(), a.value.clone()))
                 .collect()
         };
-        if rest(el) != rest(frag) || !marked_changed(el, frag) {
+        if rest(el) != rest(frag) || marked_changed(el, frag).is_none() {
             return false;
         }
     }
@@ -341,6 +359,44 @@ mod tests {
             out,
             WITH_PHONE.replacen(r#"PCfg="-388""#, r#"PCfg="-385""#, 1)
         );
+    }
+
+    #[test]
+    fn firmware_17_3_custom_changes_are_folded_too() {
+        // Live, 2026-11-28: firmware 17.3 writes the phone as `V="179"` with a
+        // new `LCfg=` and `0x40` set besides the app's mark, into a program
+        // saved as `V="178"`.
+        let phone = PHONE_CHANGED
+            .replace(r#"V="178""#, r#"V="179""#)
+            .replace(r#"WF="20987904""#, r#"WF="20987968""#)
+            .replace(r#"PCfg="-385""#, r#"PCfg="-385" LCfg="1""#);
+        let caption = CAPTION_CHANGED
+            .replace(r#"V="178""#, r#"V="179""#)
+            .replace(r#"WF="20987904""#, r#"WF="20987968""#)
+            .replace(r#"PCfg="-385""#, r#"PCfg="-385" LCfg="1""#);
+        let files = [
+            file("0f000000-0000-0011-ffff000000000000", &phone),
+            file("0f000000-0000-0010-ffff000000000000", &caption),
+        ];
+        let (folded, out) = fold(WITH_PHONE, &files);
+        assert_eq!(folded.len(), 2);
+        // The program keeps its V; the phone takes LCfg and the 0x40 bit.
+        assert_eq!(
+            out,
+            WITH_PHONE.replacen(
+                r#"WF="4210688" pTkn="t1" PCfg="-388""#,
+                r#"WF="4210752" pTkn="t1" PCfg="-385" LCfg="1""#,
+                1
+            )
+        );
+    }
+
+    #[test]
+    fn a_fragment_that_drops_a_program_bit_is_not_folded() {
+        let phone = PHONE_CHANGED.replace(r#"WF="20987904""#, r#"WF="16793600""#);
+        let (folded, out) = fold(WITH_PHONE, &[file("x", &phone)]);
+        assert!(folded.is_empty());
+        assert_eq!(out, WITH_PHONE);
     }
 
     #[test]
