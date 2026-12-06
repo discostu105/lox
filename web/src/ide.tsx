@@ -4,7 +4,7 @@ import type { Draft } from './changes'
 import { base, entryAt, fileAt, folders, grep, linesAt, outline, parent, sourcePath, tabName, treeRows, type Entry, type Lines } from './files'
 import type { SourceFile } from './model'
 import { go, useHash, usePathname } from './router'
-import { Code, type Snapshot } from './source'
+import { Code, isC, type Snapshot } from './source'
 import { stored } from './stored'
 import { Icon, Link, plainClick, Wait } from './ui'
 
@@ -27,7 +27,7 @@ function Ide({ project, files, changed }: { project: boolean; files: SourceFile[
   const lines = linesAt(useHash())
   const file = files.find((f) => f.name === name)
   const names = useMemo(() => files.map((f) => f.name), [files])
-  const entries = useMemo(() => outline(file?.text ?? ''), [file?.text])
+  const entries = useMemo(() => (file && !isC(file.name) ? outline(file.text) : []), [file])
 
   const [panel, setPanel] = useState<'files' | 'search'>('files')
   const [filter, setFilter] = useState('')

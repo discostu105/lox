@@ -510,12 +510,14 @@ async fn files(app: &App) -> Result<(bool, Vec<source::File>)> {
             // a draft that no longer fits is reported where it is edited
             let ws =
                 Workspace::open(&p, &draft).or_else(|_| Workspace::open(&p, &Draft::default()))?;
-            anyhow::Ok(
-                ws.files
-                    .into_iter()
-                    .map(|(name, text)| source::File { name, text })
-                    .collect(),
-            )
+            let mut files: Vec<_> = ws
+                .files
+                .into_iter()
+                .map(|(name, text)| source::File { name, text })
+                .collect();
+            files.extend(source::programs(&ws.project)?);
+            files.sort_by(|a, b| a.name.cmp(&b.name));
+            anyhow::Ok(files)
         })
         .await??;
         return Ok((true, files));
@@ -537,7 +539,8 @@ async fn source(State(app): S) -> Api {
 }
 
 async fn source_of(State(app): S, Path(uuid): Path<String>) -> Api {
-    let (_, files) = files(&app).await?;
+    let (_, mut files) = files(&app).await?;
+    files.retain(|f| !f.name.ends_with(".c"));
     let place = match &app.project {
         Some(p) => Project::load(p)
             .ok()

@@ -34,6 +34,39 @@ const loxl = StreamLanguage.define({
   },
 })
 
+const C_KEYWORDS = new Set(
+  'break case char const continue default do double else enum float for goto if int long return short sizeof static struct switch typedef union unsigned void while'.split(
+    ' ',
+  ),
+)
+
+/** The C of a Program block. */
+const c = StreamLanguage.define<{ comment: boolean }>({
+  startState: () => ({ comment: false }),
+  token(s, state) {
+    if (state.comment || s.match('/*')) {
+      state.comment = !s.match(/.*?\*\//)
+      if (state.comment) s.skipToEnd()
+      return 'comment'
+    }
+    if (s.eatSpace()) return null
+    if (s.match(/\/\/.*/)) return 'comment'
+    if (s.sol() && s.match(/#\s*\w+/)) return 'keyword'
+    if (s.match(/"(?:[^"\\]|\\.)*"?/) || s.match(/'(?:[^'\\]|\\.)*'?/)) return 'string'
+    if (s.match(/0x[\da-f]+/i) || s.match(/\d+(\.\d+)?/)) return 'number'
+    const word = s.match(/[A-Za-z_]\w*/)
+    if (word && word !== true) {
+      if (C_KEYWORDS.has(word[0])) return 'keyword'
+      return /^\s*\(/.test(s.string.slice(s.pos)) ? 'typeName' : 'variableName'
+    }
+    s.next()
+    return null
+  },
+})
+
+/** Whether a file is a C program. */
+export const isC = (name?: string) => !!name?.endsWith('.c')
+
 const colors = HighlightStyle.define([
   { tag: t.comment, color: 'var(--mute)', fontStyle: 'italic' },
   { tag: t.string, color: 'var(--str)' },
@@ -121,7 +154,7 @@ export function Code({ text, first = 1, className, label, mark, jump, scrolled, 
         doc: text,
         extensions: [
           lineNumbers({ formatNumber: (n) => String(n + first - 1), domEventHandlers: click }),
-          whole ? folding(text) : [],
+          whole && !isC(label) ? folding(text) : [],
           EditorState.readOnly.of(true),
           EditorView.editable.of(false),
           // so that the keyboard can scroll it
@@ -134,7 +167,7 @@ export function Code({ text, first = 1, className, label, mark, jump, scrolled, 
           EditorState.tabSize.of(4),
           EditorView.lineWrapping,
           marked,
-          loxl,
+          isC(label) ? c : loxl,
           syntaxHighlighting(colors),
         ],
       }),

@@ -33,13 +33,26 @@ pub fn module_dir(p: &Project) -> PathBuf {
 
 /// The `.loxl` files of a project, by path below its module directory.
 pub fn project_files(p: &Project) -> Result<Vec<File>> {
-    fn walk(dir: &Path, out: &mut Vec<PathBuf>) -> Result<()> {
+    files_named(p, "loxl")
+}
+
+/// The C programs of a project's `Program` blocks (`Code: file("x.c")`).
+pub fn programs(p: &Project) -> Result<Vec<File>> {
+    if p.module.is_dir() {
+        files_named(p, "c")
+    } else {
+        Ok(Vec::new())
+    }
+}
+
+fn files_named(p: &Project, ending: &str) -> Result<Vec<File>> {
+    fn walk(dir: &Path, ending: &str, out: &mut Vec<PathBuf>) -> Result<()> {
         for e in std::fs::read_dir(dir).with_context(|| format!("Cannot read {}", dir.display()))? {
             let e = e?;
             // not through links, which can lead out of the project or in circles
             if e.file_type()?.is_dir() {
-                walk(&e.path(), out)?;
-            } else if e.file_type()?.is_file() && e.path().extension().is_some_and(|x| x == "loxl")
+                walk(&e.path(), ending, out)?;
+            } else if e.file_type()?.is_file() && e.path().extension().is_some_and(|x| x == ending)
             {
                 out.push(e.path());
             }
@@ -48,7 +61,7 @@ pub fn project_files(p: &Project) -> Result<Vec<File>> {
     }
     let mut paths = Vec::new();
     if p.module.is_dir() {
-        walk(&p.module, &mut paths)?;
+        walk(&p.module, ending, &mut paths)?;
     } else {
         paths.push(p.module.clone());
     }
@@ -252,5 +265,19 @@ hall_not = Not(title: \"Hall #1 (\")
         }];
         assert_eq!(locate(&files, "hall").unwrap().ranges, [(8, 11)]);
         assert_eq!(locate(&files, "pump").unwrap().ranges, [(7, 7)]);
+    }
+
+    #[test]
+    fn finds_the_c_programs() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir(dir.path().join("pages")).unwrap();
+        let toml = "base = \"b.Loxone\"\nmodule = \"pages\"\n";
+        std::fs::write(dir.path().join("lox.toml"), toml).unwrap();
+        let p = Project::load(dir.path()).unwrap();
+        std::fs::write(p.module.join("hall.loxl"), "").unwrap();
+        std::fs::write(p.module.join("lamp.c"), "int x;").unwrap();
+        let names = |f: Vec<File>| f.into_iter().map(|f| f.name).collect::<Vec<_>>();
+        assert_eq!(names(project_files(&p).unwrap()), ["hall.loxl"]);
+        assert_eq!(names(programs(&p).unwrap()), ["lamp.c"]);
     }
 }

@@ -54,6 +54,11 @@ pub(crate) trait Miniserver {
     /// When the Automatic Designer's rules last changed (unix seconds);
     /// `None` without an Automatic Designer.
     fn rules_changed(&self) -> Result<Option<i64>>;
+    /// When the program started, as far back as the system log goes (unix
+    /// seconds).
+    fn program_starts(&self) -> Result<Vec<i64>> {
+        Ok(Vec::new())
+    }
 }
 
 /// The Miniserver of the connection settings: FTP for configs, HTTP for the
@@ -163,6 +168,41 @@ impl Miniserver for LiveMiniserver {
     fn rules_changed(&self) -> Result<Option<i64>> {
         crate::inventory::rules_changed(&mut self.cfg.client()?)
     }
+
+    fn program_starts(&self) -> Result<Vec<i64>> {
+        Ok(program_starts(&self.cfg.client()?.log()?))
+    }
+}
+
+/// The `Program started` lines of the system log. The log has the house's
+/// local time, read as this computer's.
+fn program_starts(log: &str) -> Vec<i64> {
+    log.lines()
+        .filter_map(|l| {
+            let (time, what) = l.split_once(';')?;
+            what.starts_with("Program started").then_some(())?;
+            let time = chrono::NaiveDateTime::parse_from_str(time, "%Y-%m-%d %H:%M:%S%.f").ok()?;
+            let time = time.and_local_timezone(chrono::Local).earliest()?;
+            Some(time.timestamp())
+        })
+        .collect()
+}
+
+/// A program start moves the rules' change time within seconds (2 s on
+/// firmware 17.3).
+const START_MOVES_TIME_SECS: i64 = 10;
+
+/// Whether a moved change time comes from a restart alone: the program is the
+/// base, the app left no changes, and the time is that of a program start.
+/// Anything that cannot be read counts as a change.
+fn only_restarted(ms: &dyn Miniserver, project: &Project, live_xml: &[u8], changed: i64) -> bool {
+    fs::read(&project.base).is_ok_and(|base| base == live_xml)
+        && ms.custom_changes().is_ok_and(|files| files.is_empty())
+        && ms.program_starts().is_ok_and(|starts| {
+            starts
+                .iter()
+                .any(|s| (0..=START_MOVES_TIME_SECS).contains(&(changed - s)))
+        })
 }
 
 /// `/jdev/sps/state` while the program runs (the Web Services list: 5 =
@@ -306,7 +346,7 @@ pub(crate) fn push_saying(
     fs::write(file("pre-push.zip"), &live_zip)?;
     fs::write(&live_path, &live_xml)?;
 
-    let app_changes = check_app_changes(ms, opts, &project, say)?;
+    let app_changes = check_app_changes(ms, opts, &project, &live_xml, say)?;
 
     // 2. Drift: nobody else may have changed the logic since the base.
     let mut kept_as_live = Vec::new();
@@ -1088,11 +1128,13 @@ fn local_time(secs: i64) -> String {
 ///
 /// - With `--force`, a moved time or a failed read stops the push unless
 ///   `--allow-app-changes`; a staging run only warns.
+/// - A time that only a restart moved stops nothing.
 /// - No recorded time (before the first verified push) stops nothing.
 fn check_app_changes(
     ms: &dyn Miniserver,
     opts: &PushOptions,
     project: &Project,
+    live_xml: &[u8],
     say: &dyn Fn(&str),
 ) -> Result<Option<AppChanges>> {
     let guard = opts.force && !opts.allow_app_changes;
@@ -1111,7 +1153,8 @@ fn check_app_changes(
         }
     };
     let recorded = recorded_app_changes(&project.root)?;
-    let moved = recorded.is_some_and(|r| r != changed);
+    let moved =
+        recorded.is_some_and(|r| r != changed && !only_restarted(ms, project, live_xml, changed));
     match recorded {
         Some(rec) if moved => {
             let msg = format!(
@@ -1596,6 +1639,7 @@ mod tests {
         rules_changed: RefCell<Result<Option<i64>, String>>,
         /// How many reads of it fail after loading an upload
         silent_after_load: std::cell::Cell<usize>,
+        starts: Vec<i64>,
     }
 
     impl FakeMiniserver {
@@ -1610,6 +1654,7 @@ mod tests {
                 custom: Some(Vec::new()),
                 rules_changed: RefCell::new(Ok(Some(1_000))),
                 silent_after_load: Default::default(),
+                starts: Vec::new(),
             }
         }
     }
@@ -1691,6 +1736,9 @@ mod tests {
                 bail!("Timeout waiting for state");
             }
             self.rules_changed.borrow().clone().map_err(|e| anyhow!(e))
+        }
+        fn program_starts(&self) -> Result<Vec<i64>> {
+            Ok(self.starts.clone())
         }
     }
 
@@ -1840,6 +1888,54 @@ mod tests {
         };
         assert_eq!(push(&ms, &opts, true).unwrap().outcome, "pushed");
         assert_eq!(recorded(dir.path()).as_deref(), Some("1100\n"));
+    }
+
+    #[test]
+    fn push_goes_ahead_when_the_miniserver_only_restarted() {
+        let dir = project();
+        fs::write(dir.path().join(APP_CHANGES_FILE), "900\n").unwrap();
+        let mut ms = FakeMiniserver::new(config_zip(&base(dir.path())));
+        ms.starts = vec![500, 998];
+        let opts = options(dir.path(), true);
+
+        // the app left a change, or cannot be asked
+        ms.custom = Some(vec![("x.LoxCC".into(), Vec::new())]);
+        assert!(push(&ms, &opts, true).is_err());
+        ms.custom = None;
+        assert!(push(&ms, &opts, true).is_err());
+        ms.custom = Some(Vec::new());
+
+        // the time is not that of a start
+        ms.starts = vec![500, 980, 1_001];
+        assert!(push(&ms, &opts, true).is_err());
+        assert_eq!(ms.applies(), 0);
+
+        ms.starts = vec![500, 998];
+        let report = push(&ms, &opts, true).unwrap();
+        assert_eq!(report.outcome, "pushed");
+        assert!(!report.app_changes.unwrap().moved);
+        assert_eq!(recorded(dir.path()).as_deref(), Some("1100\n"));
+    }
+
+    #[test]
+    fn a_restart_does_not_excuse_another_program() {
+        let dir = project();
+        let project = Project::load(&Project::find(dir.path()).unwrap()).unwrap();
+        let mut ms = FakeMiniserver::new(config_zip(&base(dir.path())));
+        ms.starts = vec![998];
+        assert!(only_restarted(&ms, &project, &base(dir.path()), 1_000));
+        assert!(!only_restarted(&ms, &project, b"<other/>", 1_000));
+    }
+
+    #[test]
+    fn program_starts_come_from_the_log() {
+        let log = "\u{feff}2009-01-01 01:00:30.524;PRG Start 13.1\r\n\
+                   2026-12-06 21:43:19.834;Program started: /lx/prog/a.LoxCC\r\nbroken\r\n";
+        let at = chrono::NaiveDate::from_ymd_opt(2026, 12, 6)
+            .and_then(|d| d.and_hms_opt(21, 43, 19))
+            .and_then(|t| t.and_local_timezone(chrono::Local).earliest())
+            .unwrap();
+        assert_eq!(program_starts(log), [at.timestamp()]);
     }
 
     #[test]
