@@ -1,2 +1,0 @@
-- **`lox logic compile`** takes `Circuit<n>: "lumitech"` on a light controller, Loxone Config's *Lumitech DMX* kind. Its moods take `temp(…)` and `rgb(…)`, and its output carries that value for logic, such as a program block that drives Hue lamps. A Lumitech circuit may drive a logic block or nothing.
-  - `lox logic diff` shows a circuit whose kind changed.

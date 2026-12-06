@@ -10,6 +10,17 @@ when it is released.
 
 ## [Unreleased]
 
+## [0.90.0] — 2026-12-06
+
+### Added
+- **`lox logic compile`** takes `Circuit<n>: "lumitech"` on a light controller, Loxone Config's *Lumitech DMX* kind. Its moods take `temp(…)` and `rgb(…)`, and its output carries that value for logic, such as a program block that drives Hue lamps. A Lumitech circuit may drive a logic block or nothing.
+  - `lox logic diff` shows a circuit whose kind changed.
+
+### Fixed
+- **`lox config push`** keeps the push settings of registered phones under firmware 17.3 too. 17.3 writes them in a newer format, and the push refused instead of carrying them into the upload
+- **`lox logic compile`** removes a ref's wire into an actor when the source drops the write that fed the ref or replaces it with a value. Before, the actor kept that wire next to the value, and the wire won. A value on a port that Loxone Config wired is refused.
+- **`lox logic compile`** refuses a value on a physical output (`I: on` on a relay), since the Miniserver ignores it and the relay stays off. Feed the output from a block, such as a `Not` without an input.
+
 ## [0.89.0] — 2026-12-06
 
 ### Added
