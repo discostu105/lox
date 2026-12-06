@@ -26,7 +26,7 @@
 //! moods "Viel Licht" and "Aus" and their behaviour defaults ([`seed`]).
 
 use super::ast::{Module, MoodLine, MoodSetting, MoodsClaim, MoodsDecl, Value};
-use crate::connectors::{CIRCUIT_KINDS, circuit_param};
+use crate::connectors::{CIRCUIT_KINDS, LUMITECH_PREFIX, circuit_param};
 use crate::doc::LoxoneDoc;
 use crate::error::{Error, Result};
 use crate::moods::{MoodValue, Moods, OFF_SID, encode, settings};
@@ -133,10 +133,7 @@ struct Declared {
 }
 
 /// The declared circuits of every managed LightController2, by controller
-/// UUID. A circuit without a name yet is named the way the mood editor
-/// names it: after the actuator `AQ<n>` drives, directly or through an
-/// `OutputRef` (oracle sessions 33 and 45). Anything else that editor
-/// was never seen to name is refused.
+/// UUID. A circuit without a name yet is named by [`circuit_name`].
 fn circuits(
     doc: &LoxoneDoc,
     module: &Module,
@@ -180,69 +177,7 @@ fn circuits(
             let name = if el.attr(&format!("NameAI{}", n - 1)).is_some() {
                 None // the controller's own: an earlier compile or Loxone Config named it
             } else {
-                let port = crate::doc::ports(el)
-                    .into_iter()
-                    .find(|p| p.key == format!("AQ{n}"));
-                let driven: Vec<&crate::doc::ObjectSummary> = port
-                    .and_then(|p| feeds.get(&p.uuid))
-                    .into_iter()
-                    .flatten()
-                    .map(|&i| &objects[i])
-                    .collect();
-                let [o] = driven[..] else {
-                    return Err(fail(
-                        n,
-                        if driven.is_empty() {
-                            format!(
-                                "AQ{n} drives no actuator, and the circuit is named after it. \
-                                 Wire AQ{n} to the light first"
-                            )
-                        } else {
-                            format!(
-                                "AQ{n} drives {} objects, and Lox Logic does not know which one \
-                                 Loxone Config names the circuit after. Set the circuit up in \
-                                 Loxone Config's mood editor",
-                                driven.len()
-                            )
-                        },
-                    ));
-                };
-                // An `OutputRef` stands for the actuator it names.
-                let actuator = match o.block_type.as_str() {
-                    "OutputRef" => doc
-                        .element_at(&o.path)
-                        .and_then(|e| e.attr("Ref"))
-                        .and_then(|r| objects.iter().find(|x| x.uuid == r)),
-                    _ => Some(o),
-                }
-                .filter(|a| matches!(a.block_type.as_str(), "Actor" | "TreeAactor"));
-                let Some(a) = actuator else {
-                    return Err(fail(
-                        n,
-                        format!(
-                            "AQ{n} drives a {}, not a relay or Tree actuator, which is all \
-                             Lox Logic has seen the mood editor name a circuit after",
-                            o.block_type
-                        ),
-                    ));
-                };
-                let a_el = doc.element_at(&a.path).expect("path from objects()");
-                if a_el.attr("CCap").is_some() {
-                    return Err(fail(
-                        n,
-                        format!(
-                            "AQ{n} drives a colour actuator, and Lox Logic declares switch and \
-                             dimmer circuits only. Set the circuit up in Loxone Config's mood editor"
-                        ),
-                    ));
-                }
-                let Some(title) = a.title.clone().filter(|t| !t.is_empty()) else {
-                    return Err(fail(
-                        n,
-                        format!("AQ{n} drives an actuator without a title. Give it one"),
-                    ));
-                };
-                Some(title)
+                circuit_name(doc, &objects, &feeds, el, n, prefix).map_err(|m| fail(n, m))?
             };
             circuits.push((n, prefix, name));
         }
@@ -255,6 +190,82 @@ fn circuits(
         );
     }
     Ok(out)
+}
+
+/// The name a declared circuit without one takes: the title of the
+/// actuator `AQ<n>` drives, directly or through an `OutputRef`, as the
+/// mood editor names it (oracle sessions 33 and 45). A Lumitech circuit's
+/// value is meant for logic: one that drives no actuator stays unnamed,
+/// like such circuits in the house config. Anything else the editor was
+/// never seen to name is refused.
+fn circuit_name<'a>(
+    doc: &LoxoneDoc,
+    objects: &'a [crate::doc::ObjectSummary],
+    feeds: &BTreeMap<String, Vec<usize>>,
+    el: &Element,
+    n: usize,
+    prefix: u32,
+) -> std::result::Result<Option<String>, String> {
+    let lumitech = prefix == LUMITECH_PREFIX;
+    let port = crate::doc::ports(el)
+        .into_iter()
+        .find(|p| p.key == format!("AQ{n}"));
+    let driven: Vec<&'a crate::doc::ObjectSummary> = port
+        .and_then(|p| feeds.get(&p.uuid))
+        .into_iter()
+        .flatten()
+        .map(|&i| &objects[i])
+        .collect();
+    // An `OutputRef` stands for the object it names.
+    let actuator = |o: &'a crate::doc::ObjectSummary| -> Option<&'a crate::doc::ObjectSummary> {
+        match o.block_type.as_str() {
+            "OutputRef" => doc
+                .element_at(&o.path)
+                .and_then(|e| e.attr("Ref"))
+                .and_then(|r| objects.iter().find(|x| x.uuid == r)),
+            _ => Some(o),
+        }
+        .filter(|a| matches!(a.block_type.as_str(), "Actor" | "TreeAactor"))
+    };
+    if lumitech && !driven.iter().any(|o| actuator(o).is_some()) {
+        return Ok(None);
+    }
+    let [o] = driven[..] else {
+        return Err(if driven.is_empty() {
+            format!(
+                "AQ{n} drives no actuator, and the circuit is named after it. \
+                 Wire AQ{n} to the light first"
+            )
+        } else {
+            format!(
+                "AQ{n} drives {} objects, and Lox Logic does not know which one \
+                 Loxone Config names the circuit after. Set the circuit up in \
+                 Loxone Config's mood editor",
+                driven.len()
+            )
+        });
+    };
+    let Some(a) = actuator(o) else {
+        return Err(format!(
+            "AQ{n} drives a {}, not a relay or Tree actuator, which is all \
+             Lox Logic has seen the mood editor name a circuit after. \
+             A circuit whose value goes to logic is `\"lumitech\"`",
+            o.block_type
+        ));
+    };
+    let a_el = doc.element_at(&a.path).expect("path from objects()");
+    if a_el.attr("CCap").is_some() {
+        return Err(format!(
+            "AQ{n} drives a colour actuator, and Lox Logic declares switch, dimmer \
+             and Lumitech circuits only. Set the circuit up in Loxone Config's mood editor"
+        ));
+    }
+    let Some(title) = a.title.clone().filter(|t| !t.is_empty()) else {
+        return Err(format!(
+            "AQ{n} drives an actuator without a title. Give it one"
+        ));
+    };
+    Ok(Some(title))
 }
 
 /// Write the declared circuits onto the controller the way the mood

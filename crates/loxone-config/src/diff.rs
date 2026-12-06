@@ -568,6 +568,16 @@ pub fn diff(a: &LoxoneDoc, b: &LoxoneDoc) -> DocDiff {
                     crate::moods::mood_fields(a, oa),
                     crate::moods::mood_fields(b, ob),
                 );
+                // The circuit kinds too: a mood reads the same on a
+                // dimmer as on a colour circuit of another kind.
+                let (ma, mb) = (
+                    ma.into_iter()
+                        .chain(crate::moods::circuit_fields(a, oa))
+                        .collect::<BTreeMap<_, _>>(),
+                    mb.into_iter()
+                        .chain(crate::moods::circuit_fields(b, ob))
+                        .collect::<BTreeMap<_, _>>(),
+                );
                 for key in ma.keys().chain(mb.keys()).collect::<BTreeSet<_>>() {
                     let (from, to) = (ma.get(key), mb.get(key));
                     if from != to {

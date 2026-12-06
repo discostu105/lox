@@ -1756,8 +1756,14 @@ pub fn circuit_param(block_type: &str, key: &str) -> Option<usize> {
 }
 
 /// The circuit kinds source can declare and the mood prefix each stores
-/// (`Q<n> >> 28`): the editor's *Schalter* and *Dimmer 0-100%*.
-pub const CIRCUIT_KINDS: &[(&str, u32)] = &[("switch", 0), ("dimmer", 1)];
+/// (`Q<n> >> 28`): the editor's *Schalter*, *Dimmer 0-100%* and
+/// *Lumitech DMX*.
+pub const CIRCUIT_KINDS: &[(&str, u32)] =
+    &[("switch", 0), ("dimmer", 1), ("lumitech", LUMITECH_PREFIX)];
+
+/// The mood prefix of a Lumitech circuit: its output carries the mood's
+/// colour value, packed like the mood, for logic to read.
+pub const LUMITECH_PREFIX: u32 = 5;
 
 /// Attribute parameters holding program text — the only bindings that
 /// take a `file("…")` value: a PicoC program is hundreds of lines,

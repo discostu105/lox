@@ -1,6 +1,6 @@
 # D96: Light controller circuits from source
 
-Status: accepted (2026-11-01)
+Status: accepted (2026-11-01), amended 2026-12-06 (Lumitech circuits)
 
 ## Context
 
@@ -21,7 +21,8 @@ Oracle sessions 45 and 46 and the corpus show what the editor writes
 
 ## Decision
 
-- `Circuit1:` … `Circuit5:` on a managed `LightController2` take `"switch"` or `"dimmer"`.
+- `Circuit1:` … `Circuit5:` on a managed `LightController2` take `"switch"`, `"dimmer"` or `"lumitech"`
+  (prefix 5, see *Lumitech circuits*).
 - A declared circuit gets `NameAI<n-1>=` with the actuator's title and `PresM<n-1>="65535"` when it has no
   name yet. A name already there stays: Loxone Config or the user gave it.
 - Each mood's `Q<n>` gets the kind's prefix. When the prefix changes, the value is cleared, as the
@@ -34,10 +35,25 @@ Oracle sessions 45 and 46 and the corpus show what the editor writes
 - Decompile lifts `Circuit<n>:` from a named circuit with prefix 0 or 1. `loxl coverage` counts
   `NameAI<n>`/`PresM<n>` as owned by the circuit's parameter.
 
+## Lumitech circuits
+
+A circuit whose value goes to logic, such as a PicoC program that drives Hue lamps, needs the colour value
+on its output. The house config shows the difference live: on prefix 5 the output carries the mood's packed
+value (`200000000 + 10000·brightness% + kelvin`, or the RGB packing), named circuit or not. A prefix 6
+circuit without a smart actuator outputs only 1 or 0.
+
+- Prefix 5 is *Lumitech DMX*. Not confirmed in the editor: the evidence is the order of *Typ*. *Schalter*
+  is 0 and *Dimmer 0-100%* 1. *Smart-Aktor* is the seventh entry and prefix 6 is the one every `CapAI`
+  sits on. *Lumitech DMX*, the sixth entry, is prefix 5. The corpus has no prefix 5 circuit. The house has two, on
+  one controller.
+- A Lumitech circuit that drives no actuator stays unnamed, like the house's unnamed one. One that drives a
+  single actuator is named after it, as the other kinds are.
+- `"rgb"` stays refused: whether prefix 4 is *RGB* and what its output carries is not known.
+
 ## Not decided
 
-- The prefixes of *Dimmer 0-10V*, *Dimmer 1-10V*, *RGB*, *Lumitech DMX* and *Smart-Aktor* are unknown, so
-  those kinds are refused.
+- The prefixes of *Dimmer 0-10V*, *Dimmer 1-10V*, *RGB* and *Smart-Aktor* are not confirmed, so those
+  kinds are refused.
 - No real config shows the circuit settings of `AQ6` and up, so `Circuit6:` and up are refused.
 - Dimming on a Miniserver is not tested: uploads were not allowed. #284 stays open for it.
 

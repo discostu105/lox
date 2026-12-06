@@ -2642,13 +2642,19 @@ fn not_simulated(block_type: &str, key: &str) -> String {
 /// The output value of a mood's circuit: off is 0, a switch circuit's
 /// `on` (stored 1) reads 1 (live Miniserver read), a percentage that value
 /// on a circuit with an actuator (`named`, Loxone Config's simulation) and
-/// 1 on one without (live: 20 % read 1); colour values have no documented
-/// output encoding.
+/// 1 on one without (live: 20 % read 1). A Lumitech circuit outputs the
+/// colour value as the mood packs it, named or not (live, house config);
+/// other colour values have no documented output encoding.
 fn mood_output(mood: &str, n: usize, q: u32, named: bool) -> Result<f64, String> {
     use crate::moods::MoodValue;
     match crate::moods::decode(q) {
         MoodValue::Off => Ok(0.0),
         MoodValue::On => Ok(1.0),
+        MoodValue::Rgb(..) | MoodValue::Temp(..)
+            if q >> 28 == crate::connectors::LUMITECH_PREFIX =>
+        {
+            Ok(f64::from(q & 0x0fff_ffff))
+        }
         MoodValue::Pct(p) if q >> 28 <= 1 && !named => Ok(if p > 0 { 1.0 } else { 0.0 }),
         MoodValue::Pct(p) if q >> 28 <= 1 => Ok(f64::from(p)),
         v => Err(format!(
