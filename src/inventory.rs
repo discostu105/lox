@@ -6,7 +6,6 @@
 //! module returns data.
 
 use anyhow::{Context, Result, bail};
-use std::time::Duration;
 
 use loxone_client::client::{Control, LoxClient};
 use loxone_client::stream::{self, StateEvent};
@@ -105,17 +104,17 @@ pub fn resolve_mood_list(
     Ok((ctrl, mood_list_uuid))
 }
 
-/// Wait (max 10 s) for the `moodList` text state in the WebSocket state dump.
+/// Wait for the `moodList` text state in the WebSocket state dump.
 pub async fn fetch_mood_list_json(
     conn: &loxone_client::connection::Connection,
     mood_list_uuid: &str,
 ) -> Result<String> {
     tokio::time::timeout(
-        Duration::from_secs(10),
+        stream::CONNECT_TIMEOUT,
         fetch_mood_list_via_ws(conn, mood_list_uuid),
     )
     .await
-    .map_err(|_| anyhow::anyhow!("Timeout waiting for moodList state (10s)"))?
+    .map_err(|_| anyhow::anyhow!("Timeout waiting for moodList state"))?
 }
 
 /// Connect to the Miniserver WebSocket, subscribe to binary states,
@@ -138,14 +137,14 @@ async fn fetch_mood_list_via_ws(
     .context("moodList state not received in initial state dump")
 }
 
-/// One state's current value from the WebSocket state dump (max 10 s): text
+/// One state's current value from the WebSocket state dump: text
 /// states as text, value states as a number.
 pub fn read_state(conn: &loxone_client::connection::Connection, uuid: &str) -> Result<String> {
     let target = uuid.to_string();
     let rt = tokio::runtime::Runtime::new()?;
     rt.block_on(async {
         let found = tokio::time::timeout(
-            Duration::from_secs(10),
+            stream::CONNECT_TIMEOUT,
             stream::stream_events_until(conn, |ev| match ev {
                 StateEvent::ValueState { uuid, value } if *uuid == target => {
                     Some(value.to_string())
@@ -155,7 +154,7 @@ pub fn read_state(conn: &loxone_client::connection::Connection, uuid: &str) -> R
             }),
         )
         .await
-        .map_err(|_| anyhow::anyhow!("Timeout waiting for state {} (10 s)", target))??;
+        .map_err(|_| anyhow::anyhow!("Timeout waiting for state {}", target))??;
         Ok(found)
     })
 }

@@ -323,8 +323,6 @@ const RECONNECT_MAX_SECS: u64 = 30;
 const RECONNECT_AFTER_OUT_OF_SERVICE_SECS: u64 = 5;
 /// Give up when the Miniserver stays unreachable this long.
 const RECONNECT_GIVE_UP_SECS: u64 = 30 * 60;
-/// Connecting and authenticating one stream session.
-const STREAM_CONNECT_TIMEOUT_SECS: u64 = 20;
 
 fn matches_filters(
     info: &stream::StateUuidInfo,
@@ -442,7 +440,7 @@ pub fn cmd_stream(
         let mut out_of_service = false;
         let result = rt.block_on(stream::stream_events_while(
             &cfg.connection(),
-            Duration::from_secs(STREAM_CONNECT_TIMEOUT_SECS),
+            stream::CONNECT_TIMEOUT,
             |events| {
                 ever_live = true;
                 if let Some(since) = offline_since.take() {

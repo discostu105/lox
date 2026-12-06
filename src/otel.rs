@@ -40,7 +40,7 @@ const RECONNECT_MIN_SECS: u64 = 1;
 const RECONNECT_MAX_SECS: u64 = 60;
 /// Connecting and logging in must finish in this time. A Miniserver that
 /// accepts the connection while it starts up would hold the daemon forever.
-const STREAM_CONNECT_TIMEOUT: Duration = Duration::from_secs(20);
+const STREAM_CONNECT_TIMEOUT: Duration = stream::CONNECT_TIMEOUT;
 /// The SD card test reads and writes the card, so it runs at most this
 /// often, whatever the export interval.
 const SD_TEST_EVERY: Duration = Duration::from_secs(600);
@@ -1092,7 +1092,7 @@ pub fn push(cfg: &Config, export: &Export) -> Result<()> {
 
     let collect_result = rt.block_on(async {
         tokio::time::timeout(
-            Duration::from_secs(10),
+            STREAM_CONNECT_TIMEOUT,
             stream::stream_events(&cfg.connection(), |events| {
                 let mut state = store_ws.lock().unwrap();
                 let mut collected = false;

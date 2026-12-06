@@ -627,9 +627,11 @@ pub type LearnConnector = Arc<
 fn websocket_learn() -> LearnConnector {
     Arc::new(|cfg| {
         Box::pin(async move {
-            let session =
-                loxone_client::stream::Session::open(&cfg.connection(), Duration::from_secs(20))
-                    .await?;
+            let session = loxone_client::stream::Session::open(
+                &cfg.connection(),
+                loxone_client::stream::CONNECT_TIMEOUT,
+            )
+            .await?;
             Ok(Box::new(session) as Box<dyn LearnIo>)
         })
     })
