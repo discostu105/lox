@@ -6,6 +6,7 @@
 //! messages only; diagnostics go to stderr. Design: `docs/design-mcp.md`.
 
 mod config_tools;
+mod live;
 mod ops;
 pub mod profile;
 mod server;
