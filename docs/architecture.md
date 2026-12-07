@@ -84,7 +84,7 @@ CLI commands use `reqwest::blocking`. `main()` runs on tokio because the WebSock
 1. Fetch the Miniserver's RSA public key over HTTP
 2. Send an RSA-encrypted AES session key over WebSocket (`keyexchange`)
 3. `getkey2`, then hash the credentials with HMAC (SHA-1 or SHA-256, as the Miniserver reports)
-4. `gettoken`: the token is stored per context in `token.json` (mode 0600), valid ~20 days
+4. `getjwt`, encrypted: the token is stored per context in `token.json` (mode 0600), valid ~20 days
 
 WebSocket sessions reuse the stored token (`authwithtoken`) and only request a new one when it is missing, expired
 or rejected. HTTP requests use Basic Auth.

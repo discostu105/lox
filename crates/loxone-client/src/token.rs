@@ -7,6 +7,8 @@ use rand::RngCore;
 use rsa::{Pkcs1v15Encrypt, RsaPublicKey, pkcs8::DecodePublicKey};
 use sha1::Sha1 as Sha1Digest;
 use sha2::{Digest, Sha256};
+use std::collections::BTreeMap;
+use std::sync::Mutex;
 use std::time::Duration;
 use tokio_tungstenite::tungstenite::Message;
 
@@ -16,6 +18,10 @@ use crate::ws::LoxWsClient;
 
 const TOKEN_EXPIRY_MARGIN_SECS: u64 = 300;
 const WS_TIMEOUT_SECS: u64 = 5;
+/// A Miniserver with many tokens takes its time to find one: 13 s on firmware
+/// 17.3 with 3.8 MB of them. It seemed to restart now and then when lox hung up
+/// meanwhile.
+const LOGIN_TIMEOUT_SECS: u64 = 60;
 const HTTP_TIMEOUT_SECS: u64 = 10;
 /// gettoken permission: 4 = long-lived "app" token (2 = short-lived web token).
 const TOKEN_PERMISSION_APP: u8 = 4;
@@ -29,6 +35,39 @@ pub struct TokenStore {
     pub token: String,
     pub key: String,
     pub valid_until: u64,
+}
+
+/// Tokens that could not be stored, by host and user. Without them, a
+/// long-running process with a read-only config directory would request a
+/// token for every session, and the Miniserver keeps each for weeks.
+static UNSTORED: Mutex<BTreeMap<(String, String), TokenStore>> = Mutex::new(BTreeMap::new());
+
+fn unstored() -> std::sync::MutexGuard<'static, BTreeMap<(String, String), TokenStore>> {
+    UNSTORED.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+fn account(conn: &Connection) -> (String, String) {
+    (conn.host.clone(), conn.user.clone())
+}
+
+/// The token for the next session: this process's own, else the stored one.
+fn known_token(conn: &Connection) -> Option<TokenStore> {
+    unstored()
+        .get(&account(conn))
+        .cloned()
+        .or_else(|| TokenStore::load_for(conn))
+        .filter(TokenStore::is_valid)
+}
+
+/// Keep a token for the next session: stored, else in memory.
+fn keep_token(conn: &Connection, ts: &TokenStore) {
+    let stored = conn.token_path.is_some() && ts.save_for(conn).is_ok();
+    let mut unstored = unstored();
+    if stored {
+        unstored.remove(&account(conn));
+    } else {
+        unstored.insert(account(conn), ts.clone());
+    }
 }
 
 impl TokenStore {
@@ -154,11 +193,6 @@ fn credential_hash(user: &str, pass: &str, s: &UserSalt) -> String {
         .hmac_hex(&s.key, format!("{}:{}", user, pw_hash).as_bytes())
 }
 
-/// Token hash for `authwithtoken`: `HMAC-alg(key, token)`, hex.
-fn token_auth_hash(token: &str, s: &UserSalt) -> String {
-    s.alg.hmac_hex(&s.key, token.as_bytes())
-}
-
 /// Hash for a secured command (`jdev/sps/ios/{hash}/{uuid}/{cmd}`) from the
 /// answer to `jdev/sys/getvisusalt/{user}` and the user's visualization
 /// password: `HMAC-alg(key, UPPER(alg(visuPw + ":" + salt)))`, hex. The key
@@ -220,8 +254,46 @@ fn parse_public_key(pem_in: &str) -> Result<RsaPublicKey> {
     RsaPublicKey::from_public_key_pem(&pem).map_err(|e| crate::error::err!("RSA parse: {}", e))
 }
 
+/// The AES-256 key of a WebSocket session, for encrypted commands.
+struct SessionKey {
+    key: [u8; 32],
+    iv: [u8; 16],
+}
+
+impl SessionKey {
+    /// `cmd` as an encrypted command. The answer comes in plain text.
+    fn command(&self, cmd: &str) -> String {
+        let mut salt = [0u8; 8];
+        rand::thread_rng().fill_bytes(&mut salt);
+        let cipher = self.encrypt(&format!("salt/{}/{cmd}", hex::encode(salt)));
+        let b64 = base64::Engine::encode(&base64::engine::general_purpose::STANDARD, cipher);
+        let b64 = b64
+            .replace('+', "%2B")
+            .replace('/', "%2F")
+            .replace('=', "%3D");
+        format!("jdev/sys/enc/{b64}")
+    }
+
+    /// AES-256-CBC. The text ends with at least one zero byte.
+    fn encrypt(&self, text: &str) -> Vec<u8> {
+        use aes::cipher::{BlockEncrypt, KeyInit, generic_array::GenericArray};
+        let cipher = aes::Aes256::new(&GenericArray::from(self.key));
+        let mut data = text.as_bytes().to_vec();
+        data.resize((data.len() / 16 + 1) * 16, 0);
+        let mut last = self.iv;
+        for block in data.as_chunks_mut::<16>().0 {
+            for (b, l) in block.iter_mut().zip(last) {
+                *b ^= l;
+            }
+            cipher.encrypt_block(GenericArray::from_mut_slice(block));
+            last = *block;
+        }
+        data
+    }
+}
+
 /// Send a random AES-256 session key (RSA-PKCS1v15 encrypted) via `keyexchange`.
-async fn key_exchange(ws: &mut WsStream, pub_key: &RsaPublicKey) -> Result<()> {
+async fn key_exchange(ws: &mut WsStream, pub_key: &RsaPublicKey) -> Result<SessionKey> {
     let mut aes_key = [0u8; 32];
     let mut aes_iv = [0u8; 16];
     rand::thread_rng().fill_bytes(&mut aes_key);
@@ -242,7 +314,10 @@ async fn key_exchange(ws: &mut WsStream, pub_key: &RsaPublicKey) -> Result<()> {
     )))
     .await?;
     ws_read_value(ws, "keyexchange").await?;
-    Ok(())
+    Ok(SessionKey {
+        key: aes_key,
+        iv: aes_iv,
+    })
 }
 
 async fn get_user_salt(ws: &mut WsStream, user: &str) -> Result<UserSalt> {
@@ -260,22 +335,67 @@ fn loxone_to_unix(valid_until: u64) -> u64 {
     }
 }
 
+/// Who asks for a token. The Miniserver lists tokens by client, so the same
+/// token file is always the same client; without one, each process is its own.
+fn client_uuid(conn: &Connection) -> String {
+    let mut bytes = [0; 16];
+    let Some(path) = &conn.token_path else {
+        rand::thread_rng().fill_bytes(&mut bytes);
+        return loxone_uuid(&bytes);
+    };
+    let host = std::fs::read_to_string("/etc/hostname").unwrap_or_default();
+    let id = format!("{host}\n{}\n{}\n{}", path.display(), conn.host, conn.user);
+    bytes.copy_from_slice(&Sha256::digest(id.as_bytes())[..16]);
+    loxone_uuid(&bytes)
+}
+
+/// Loxone writes a UUID without its last dash.
+fn loxone_uuid(bytes: &[u8; 16]) -> String {
+    let h = hex::encode(bytes);
+    format!("{}-{}-{}-{}", &h[..8], &h[8..12], &h[12..16], &h[16..])
+}
+
 /// Request a new long-lived (permission 4, "app") token with the password.
 /// On success the WS session is authenticated as well.
-async fn request_token(ws: &mut WsStream, conn: &Connection) -> Result<TokenStore> {
+///
+/// A JSON Web Token, as firmware 10.2 and later has it.
+async fn request_token(
+    ws: &mut WsStream,
+    session: &SessionKey,
+    conn: &Connection,
+) -> Result<TokenStore> {
+    match ask_for_token(ws, session, conn, "getjwt").await? {
+        WsReply::Ok(val) => token_of(&val),
+        WsReply::Rejected(msg) if msg.starts_with("getjwt failed (401)") => bail!("{msg}"),
+        WsReply::Rejected(_) => match ask_for_token(ws, session, conn, "gettoken").await? {
+            WsReply::Ok(val) => token_of(&val),
+            WsReply::Rejected(msg) => bail!("{msg}"),
+        },
+    }
+}
+
+async fn ask_for_token(
+    ws: &mut WsStream,
+    session: &SessionKey,
+    conn: &Connection,
+    command: &str,
+) -> Result<WsReply> {
     let salt = get_user_salt(ws, &conn.user).await?;
     let sig = credential_hash(&conn.user, &conn.pass, &salt);
-    let client_uuid = uuid::Uuid::new_v4().to_string();
-    ws.send(Message::text(format!(
-        "jdev/sys/gettoken/{}/{}/{}/{}/{}",
-        sig, conn.user, TOKEN_PERMISSION_APP, client_uuid, TOKEN_CLIENT_INFO
-    )))
-    .await?;
-    let val = ws_read_value(ws, "gettoken").await?;
+    let client_uuid = client_uuid(conn);
+    let cmd = format!(
+        "jdev/sys/{command}/{sig}/{}/{TOKEN_PERMISSION_APP}/{client_uuid}/{TOKEN_CLIENT_INFO}",
+        conn.user
+    );
+    ws.send(Message::text(session.command(&cmd))).await?;
+    ws_reply_within(ws, command, LOGIN_TIMEOUT_SECS).await
+}
+
+fn token_of(val: &serde_json::Value) -> Result<TokenStore> {
     let token = val
         .get("token")
         .and_then(|t| t.as_str())
-        .ok_or_else(|| crate::error::err!("no token field in gettoken response"))?;
+        .ok_or_else(|| crate::error::err!("the Miniserver sent no token"))?;
     Ok(TokenStore {
         token: token.to_string(),
         key: val
@@ -292,17 +412,14 @@ async fn request_token(ws: &mut WsStream, conn: &Connection) -> Result<TokenStor
 /// rejected it (revoked, expired, other user).
 async fn auth_with_token(
     ws: &mut WsStream,
+    session: &SessionKey,
     conn: &Connection,
     ts: &TokenStore,
 ) -> Result<Option<TokenStore>> {
-    let salt = get_user_salt(ws, &conn.user).await?;
-    let hash = token_auth_hash(&ts.token, &salt);
-    ws.send(Message::text(format!(
-        "authwithtoken/{}/{}",
-        hash, conn.user
-    )))
-    .await?;
-    match ws_reply(ws, "authwithtoken").await? {
+    // The token itself, encrypted (since firmware 11.2)
+    let cmd = format!("authwithtoken/{}/{}", ts.token, conn.user);
+    ws.send(Message::text(session.command(&cmd))).await?;
+    match ws_reply_within(ws, "authwithtoken", LOGIN_TIMEOUT_SECS).await? {
         WsReply::Ok(val) => {
             let mut ts = ts.clone();
             if let Some(until) = val.get("validUntil").and_then(|v| v.as_u64()) {
@@ -333,15 +450,15 @@ pub fn token_reuse_rejected() -> bool {
 /// sessions don't pile up long-lived tokens on the Miniserver.
 pub async fn authenticate_ws(ws: &mut WsStream, conn: &Connection) -> Result<()> {
     let pub_key = fetch_public_key(conn).await?;
-    key_exchange(ws, &pub_key).await?;
+    let session = key_exchange(ws, &pub_key).await?;
 
     use std::sync::atomic::Ordering;
     if !TOKEN_REUSE_REJECTED.load(Ordering::Relaxed)
-        && let Some(ts) = TokenStore::load_for(conn).filter(|t| t.is_valid())
+        && let Some(ts) = known_token(conn)
     {
-        match auth_with_token(ws, conn, &ts).await {
+        match auth_with_token(ws, &session, conn, &ts).await {
             Ok(Some(refreshed)) => {
-                let _ = refreshed.save_for(conn);
+                keep_token(conn, &refreshed);
                 return Ok(());
             }
             Ok(None) => {
@@ -359,11 +476,10 @@ pub async fn authenticate_ws(ws: &mut WsStream, conn: &Connection) -> Result<()>
         }
     }
 
-    let ts = request_token(ws, conn).await?;
+    let ts = request_token(ws, &session, conn).await?;
     // With the new token stored, the next session can reuse a token again.
-    if ts.save_for(conn).is_ok() {
-        TOKEN_REUSE_REJECTED.store(false, Ordering::Relaxed);
-    }
+    keep_token(conn, &ts);
+    TOKEN_REUSE_REJECTED.store(false, Ordering::Relaxed);
     Ok(())
 }
 
@@ -390,8 +506,8 @@ pub async fn acquire_token(conn: &Connection) -> Result<TokenStore> {
     let mut ws = ws.ok_or_else(|| crate::error::err!("WS connect failed after retries"))?;
 
     // 3. Key exchange, then gettoken on the same connection (getkey2 is session-specific)
-    key_exchange(&mut ws, &pub_key).await?;
-    let ts = request_token(&mut ws, conn).await?;
+    let session = key_exchange(&mut ws, &pub_key).await?;
+    let ts = request_token(&mut ws, &session, conn).await?;
     ts.save_for(conn)?;
     Ok(ts)
 }
@@ -405,8 +521,12 @@ enum WsReply {
 /// Read WS messages until a command response (`LL.Code`) arrives. Binary
 /// frames and code-less text are skipped.
 async fn ws_reply(ws: &mut WsStream, label: &str) -> Result<WsReply> {
+    ws_reply_within(ws, label, WS_TIMEOUT_SECS).await
+}
+
+async fn ws_reply_within(ws: &mut WsStream, label: &str, secs: u64) -> Result<WsReply> {
     for _ in 0..10 {
-        match tokio::time::timeout(Duration::from_secs(WS_TIMEOUT_SECS), ws.next()).await {
+        match tokio::time::timeout(Duration::from_secs(secs), ws.next()).await {
             Ok(Some(Ok(Message::Text(t)))) => {
                 let v: serde_json::Value = serde_json::from_str(&t).unwrap_or_default();
                 let code = v
@@ -461,6 +581,90 @@ async fn ws_read_value(ws: &mut WsStream, label: &str) -> Result<serde_json::Val
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_token_that_cannot_be_stored_is_reused() {
+        let dir = tempfile::tempdir().unwrap();
+        // a file where the directory should be
+        let file = dir.path().join("config");
+        std::fs::write(&file, "").unwrap();
+        let mut conn = Connection::new("http://read-only", "u", "p");
+        conn.token_path = Some(file.join("token.json"));
+        keep_token(&conn, &make_store(u64::MAX / 2));
+        assert_eq!(known_token(&conn).unwrap().token, "test_token");
+        let other = Connection::new("http://read-only", "other", "p");
+        assert!(known_token(&other).is_none());
+
+        // once it can be stored, the file counts
+        conn.token_path = Some(dir.path().join("token.json"));
+        keep_token(&conn, &make_store(u64::MAX / 2));
+        assert!(unstored().get(&account(&conn)).is_none());
+        assert!(known_token(&conn).is_some());
+
+        conn.token_path = None;
+        keep_token(&conn, &make_store(0));
+        assert!(known_token(&conn).is_none(), "expired");
+    }
+
+    #[test]
+    fn commands_are_encrypted_as_the_miniserver_reads_them() {
+        use aes::cipher::{BlockDecrypt, KeyInit, generic_array::GenericArray};
+        let s = SessionKey {
+            key: [7; 32],
+            iv: [9; 16],
+        };
+        // also a text that fills its last block
+        for text in ["jdev/sys/getjwt/x", "0123456789abcdef", ""] {
+            let cipher = s.encrypt(text);
+            assert_eq!(cipher.len() % 16, 0);
+            let aes = aes::Aes256::new(&GenericArray::from(s.key));
+            let mut last = s.iv.to_vec();
+            let mut plain = Vec::new();
+            for block in cipher.chunks(16) {
+                let mut b = *GenericArray::from_slice(block);
+                aes.decrypt_block(&mut b);
+                plain.extend(b.iter().zip(&last).map(|(b, l)| b ^ l));
+                last = block.to_vec();
+            }
+            let plain = String::from_utf8(plain).unwrap();
+            assert!(plain.ends_with('\0'));
+            assert_eq!(plain.trim_end_matches('\0'), text);
+        }
+        let cmd = s.command("x");
+        let sent = cmd.strip_prefix("jdev/sys/enc/").unwrap();
+        assert!(!sent.contains(['/', '+', '=']), "{sent}");
+        assert_ne!(cmd, s.command("x"), "salted");
+    }
+
+    /// AES-256-CBC, NIST SP 800-38A F.2.5, first block
+    #[test]
+    fn encryption_is_aes_256_cbc() {
+        let key = "603deb1015ca71be2b73aef0857d77811f352c073b6108d72d9810a30914dff4";
+        let mut s = SessionKey {
+            key: [0; 32],
+            iv: std::array::from_fn(|i| i as u8),
+        };
+        hex::decode_to_slice(key, &mut s.key).unwrap();
+        // the standard's plain text is not text, so feed it through the IV
+        let plain = hex::decode("6bc1bee22e409f96e93d7e117393172a").unwrap();
+        for (iv, p) in s.iv.iter_mut().zip(plain) {
+            *iv ^= p ^ b'a';
+        }
+        assert_eq!(
+            hex::encode(&s.encrypt("aaaaaaaaaaaaaaaa")[..16]),
+            "f58c4c04d6e5f1ba779eabfb5f7bfbd6"
+        );
+    }
+
+    #[test]
+    fn a_token_file_is_always_the_same_client() {
+        let mut conn = Connection::new("http://ms", "u", "p");
+        assert_ne!(client_uuid(&conn), client_uuid(&conn));
+        conn.token_path = Some("/home/u/.lox/token.json".into());
+        assert_eq!(client_uuid(&conn), client_uuid(&conn));
+        let other = Connection::new("http://ms", "other", "p");
+        assert_ne!(client_uuid(&conn), client_uuid(&other));
+    }
 
     fn make_store(valid_until: u64) -> TokenStore {
         TokenStore {
@@ -572,18 +776,6 @@ mod tests {
     fn test_visu_hash_needs_a_key() {
         assert!(visu_hash("pw", &serde_json::json!({"salt": "00"})).is_err());
         assert!(visu_hash("pw", &serde_json::json!({"key": "zz", "salt": "00"})).is_err());
-    }
-
-    #[test]
-    fn test_token_auth_hash() {
-        assert_eq!(
-            token_auth_hash("my-token", &salt(HashAlg::Sha256)),
-            "07de40ad0a1f7b97690e265cea766f16087637d9750946a941544e25f1a69664"
-        );
-        assert_eq!(
-            token_auth_hash("my-token", &salt(HashAlg::Sha1)),
-            "605b80084c8b7d10c7ae009703b230f9cdc64999"
-        );
     }
 
     #[test]

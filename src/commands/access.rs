@@ -391,9 +391,11 @@ fn cmd_learn(
     }
     let rt = tokio::runtime::Runtime::new()?;
     let learned = rt.block_on(async {
-        let mut session =
-            loxone_client::stream::Session::open(&cfg.connection(), Duration::from_secs(20))
-                .await?;
+        let mut session = loxone_client::stream::Session::open(
+            &cfg.connection(),
+            loxone_client::stream::CONNECT_TIMEOUT,
+        )
+        .await?;
         let ctrl_c = async {
             // without a handler, never fire (Ctrl-C then ends the process)
             if tokio::signal::ctrl_c().await.is_err() {

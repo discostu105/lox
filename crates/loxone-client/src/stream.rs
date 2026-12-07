@@ -584,6 +584,10 @@ async fn open_subscribed(conn: &Connection) -> Result<WsStream> {
     Ok(ws)
 }
 
+/// How long connecting may take. Logging in with a token can take a Miniserver
+/// more than 15 s, and hanging up meanwhile may restart it.
+pub const CONNECT_TIMEOUT: Duration = Duration::from_secs(75);
+
 /// Keepalive interval: the Miniserver drops sockets that send nothing for ~5 min.
 const KEEPALIVE_SECS: u64 = 30;
 /// No traffic at all (keepalive answers included) for this long: dead socket.
@@ -689,7 +693,7 @@ pub async fn stream_session<F>(
 where
     F: FnMut(Vec<StateEvent>) -> bool,
 {
-    let mut ws = tokio::time::timeout(Duration::from_secs(20), open_subscribed(conn))
+    let mut ws = tokio::time::timeout(CONNECT_TIMEOUT, open_subscribed(conn))
         .await
         .map_err(|_| Error::Timeout("connect timeout".into()))??;
     on_live();
@@ -837,7 +841,7 @@ pub async fn initial_states(
     if uuids.is_empty() {
         return Ok(found);
     }
-    let mut ws = tokio::time::timeout(wait, open_subscribed(conn))
+    let mut ws = tokio::time::timeout(CONNECT_TIMEOUT, open_subscribed(conn))
         .await
         .map_err(|_| Error::Timeout("connect timeout".into()))??;
     let collect = pump(&mut ws, |events| {
@@ -860,7 +864,7 @@ pub async fn initial_states(
 }
 
 /// A state value as JSON: whole numbers as integers (`1`, not `1.0`).
-fn number(v: f64) -> serde_json::Value {
+pub fn number(v: f64) -> serde_json::Value {
     if v.fract() == 0.0 && v.abs() < 1e15 {
         serde_json::Value::from(v as i64)
     } else {

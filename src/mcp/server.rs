@@ -627,9 +627,11 @@ pub type LearnConnector = Arc<
 fn websocket_learn() -> LearnConnector {
     Arc::new(|cfg| {
         Box::pin(async move {
-            let session =
-                loxone_client::stream::Session::open(&cfg.connection(), Duration::from_secs(20))
-                    .await?;
+            let session = loxone_client::stream::Session::open(
+                &cfg.connection(),
+                loxone_client::stream::CONNECT_TIMEOUT,
+            )
+            .await?;
             Ok(Box::new(session) as Box<dyn LearnIo>)
         })
     })
@@ -641,6 +643,7 @@ pub struct LoxMcp {
     state: Arc<Mutex<State>>,
     pending: Arc<Mutex<HashMap<String, Pending>>>,
     learn_io: LearnConnector,
+    live: super::live::Live,
     /// Runs `lox logic` and `lox config` for the config-as-code tools.
     runner: config_tools::Runner,
     tool_router: ToolRouter<Self>,
@@ -716,6 +719,7 @@ impl LoxMcp {
             opts,
             pending: Arc::new(Mutex::new(HashMap::new())),
             learn_io: websocket_learn(),
+            live: super::live::Live::new(),
             runner: config_tools::Runner::current(),
             tool_router,
         }
@@ -1152,11 +1156,13 @@ impl LoxMcp {
         };
         if let Some(live) = live {
             let wait = std::time::Duration::from_secs(10);
-            match loxone_client::stream::initial_states(&cfg.connection(), &live.uuids(), wait)
+            match self
+                .live
+                .values(cfg.connection(), &live.uuids(), wait)
                 .await
             {
                 Ok(values) => ops::apply_live_states(&mut state, &live, &values),
-                Err(e) => return fail(e.into()),
+                Err(e) => return fail(e),
             }
         }
         respond(Ok(state))
@@ -1277,10 +1283,9 @@ impl LoxMcp {
         };
         if let Some(plan) = plan.filter(|p| !p.uuids.is_empty()) {
             let wait = std::time::Duration::from_secs(10);
-            match loxone_client::stream::initial_states(&cfg.connection(), &plan.uuids, wait).await
-            {
+            match self.live.values(cfg.connection(), &plan.uuids, wait).await {
                 Ok(values) => ops::apply_live_plan(&mut wiring, &plan, &values),
-                Err(e) => wiring.live_error = Some(format!("{:#}", anyhow::Error::from(e))),
+                Err(e) => wiring.live_error = Some(format!("{e:#}")),
             }
         }
         respond(Ok(wiring))
