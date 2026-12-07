@@ -148,7 +148,9 @@ pub fn extract_and_decompress(zip_data: &[u8]) -> Result<Vec<u8>> {
         let mut file = archive
             .by_index(i)
             .map_err(zip_err("Invalid ZIP archive"))?;
-        if file.name().to_lowercase().contains("sps0.loxcc") {
+        let name = file.name().map_err(zip_err("Invalid ZIP archive"))?;
+        if name.to_lowercase().contains("sps0.loxcc") {
+            drop(name);
             let mut buf = Vec::new();
             file.read_to_end(&mut buf)?;
             return decompress_loxcc(&buf);
@@ -248,7 +250,7 @@ pub fn stage_upload_zip_replacing(
     for (name, _) in &entries {
         let hits = template
             .file_names()
-            .filter(|n| n.eq_ignore_ascii_case(name))
+            .filter(|n| n.as_ref().is_ok_and(|n| n.eq_ignore_ascii_case(name)))
             .count();
         if hits != 1 {
             return Err(err(format!(
@@ -263,14 +265,15 @@ pub fn stage_upload_zip_replacing(
         let entry = template
             .by_index_raw(i)
             .map_err(zip_err("Invalid template ZIP archive"))?;
-        let new = entries
-            .iter()
-            .find(|(name, _)| entry.name().eq_ignore_ascii_case(name));
+        let name = entry
+            .name()
+            .map_err(zip_err("Invalid template ZIP archive"))?
+            .into_owned();
+        let new = entries.iter().find(|(n, _)| name.eq_ignore_ascii_case(n));
         if let Some((_, content)) = new {
             let options = zip::write::SimpleFileOptions::default()
                 .compression_method(entry.compression())
                 .last_modified_time(mtime);
-            let name = entry.name().to_string();
             drop(entry);
             writer.start_file(name, options).map_err(&write_err)?;
             writer.write_all(content)?;
@@ -308,7 +311,11 @@ pub fn read_entry(zip_data: &[u8], name: &str) -> Result<Option<Vec<u8>>> {
         let mut file = archive
             .by_index(i)
             .map_err(zip_err("Invalid ZIP archive"))?;
-        if file.name().eq_ignore_ascii_case(name) {
+        let found = file
+            .name()
+            .map_err(zip_err("Invalid ZIP archive"))?
+            .eq_ignore_ascii_case(name);
+        if found {
             let mut buf = Vec::new();
             file.read_to_end(&mut buf)?;
             return Ok(Some(buf));
@@ -567,7 +574,7 @@ mod tests {
                 let mut entry = archive.by_index_raw(i).unwrap();
                 let mut raw = Vec::new();
                 entry.read_to_end(&mut raw).unwrap();
-                let name = entry.name().to_string();
+                let name = entry.name().unwrap().into_owned();
                 (name, entry.compression(), entry.last_modified(), raw)
             })
             .collect()

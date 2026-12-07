@@ -665,7 +665,16 @@ impl House {
         let lf = "core.autocrlf=false";
         git(
             dir,
-            &["clone", "-q", "-c", lf, "-b", branch.trim(), &remote, "copy"],
+            &[
+                "clone",
+                "-q",
+                "-c",
+                lf,
+                "-b",
+                branch.trim(),
+                &remote,
+                "copy",
+            ],
         );
         for (k, v) in [
             ("user.name", "Other"),
