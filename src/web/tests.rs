@@ -661,11 +661,15 @@ impl House {
         let remote = server.to_string_lossy();
         git(&self.root, &["remote", "add", "origin", &remote]);
         git(&self.root, &["push", "-qu", "origin", branch.trim()]);
-        git(dir, &["clone", "-q", "-b", branch.trim(), &remote, "copy"]);
+        // set before the checkout, or Windows changes the line endings
+        let lf = "core.autocrlf=false";
+        git(
+            dir,
+            &["clone", "-q", "-c", lf, "-b", branch.trim(), &remote, "copy"],
+        );
         for (k, v) in [
             ("user.name", "Other"),
             ("user.email", "other@example.com"),
-            ("core.autocrlf", "false"),
             ("commit.gpgsign", "false"),
         ] {
             git(&copy, &["config", k, v]);
