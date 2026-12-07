@@ -7,14 +7,21 @@ use tokio_tungstenite::Connector;
 use tokio_tungstenite::connect_async_tls_with_config;
 use tokio_tungstenite::tungstenite::http::Request;
 
-use rand::RngCore as _;
+use rand::Rng as _;
 
 use crate::connection::Connection;
 
 // ── TLS (accept all) ─────────────────────────────────────────────────────────
 
+/// ring builds everywhere without a C toolchain. Post-quantum key exchange,
+/// which it lacks, is no gain while the certificate is not checked.
+#[allow(deprecated)]
+fn crypto() -> rustls::crypto::CryptoProvider {
+    ring::default_provider()
+}
+
 fn make_tls_config() -> Arc<ClientConfig> {
-    let _ = ring::default_provider().install_default();
+    let _ = crypto().install_default();
     // No roots: the verifier below accepts every certificate.
     let mut tls = ClientConfig::builder()
         .with_root_certificates(rustls::RootCertStore::empty())
@@ -55,7 +62,7 @@ impl rustls::client::danger::ServerCertVerifier for NoCertVerifier {
         Ok(rustls::client::danger::HandshakeSignatureValid::assertion())
     }
     fn supported_verify_schemes(&self) -> Vec<rustls::SignatureScheme> {
-        ring::default_provider()
+        crypto()
             .signature_verification_algorithms
             .supported_schemes()
     }
@@ -122,7 +129,7 @@ impl LoxWsClient {
 
 fn generate_ws_key() -> String {
     let mut bytes = [0u8; 16];
-    rand::thread_rng().fill_bytes(&mut bytes);
+    rand::rng().fill_bytes(&mut bytes);
     base64::Engine::encode(&base64::engine::general_purpose::STANDARD, bytes)
 }
 

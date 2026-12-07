@@ -210,6 +210,8 @@ fn otlp_signal_url(endpoint: &str, signal_path: &str) -> String {
 /// built-in crypto provider: install ring, as the Miniserver connection does.
 /// A provider installed before stays.
 fn install_tls_provider() {
+    // deprecated for its lack of post-quantum key exchange; the alternative needs a C toolchain
+    #[allow(deprecated)]
     let _ = rustls::crypto::ring::default_provider().install_default();
 }
 

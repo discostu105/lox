@@ -3,7 +3,7 @@
 use crate::error::{Result, bail};
 use futures_util::{SinkExt, StreamExt};
 use hmac::{Hmac, KeyInit, Mac};
-use rand::RngCore;
+use rand::Rng as _;
 use rsa::{Pkcs1v15Encrypt, RsaPublicKey, pkcs8::DecodePublicKey};
 use sha1::Sha1 as Sha1Digest;
 use sha2::{Digest, Sha256};
@@ -264,7 +264,7 @@ impl SessionKey {
     /// `cmd` as an encrypted command. The answer comes in plain text.
     fn command(&self, cmd: &str) -> String {
         let mut salt = [0u8; 8];
-        rand::thread_rng().fill_bytes(&mut salt);
+        rand::rng().fill_bytes(&mut salt);
         let cipher = self.encrypt(&format!("salt/{}/{cmd}", hex::encode(salt)));
         let b64 = base64::Engine::encode(&base64::engine::general_purpose::STANDARD, cipher);
         let b64 = b64
@@ -276,8 +276,8 @@ impl SessionKey {
 
     /// AES-256-CBC. The text ends with at least one zero byte.
     fn encrypt(&self, text: &str) -> Vec<u8> {
-        use aes::cipher::{BlockEncrypt, KeyInit, generic_array::GenericArray};
-        let cipher = aes::Aes256::new(&GenericArray::from(self.key));
+        use aes::cipher::{Array, BlockCipherEncrypt, KeyInit};
+        let cipher = aes::Aes256::new(&Array::from(self.key));
         let mut data = text.as_bytes().to_vec();
         data.resize((data.len() / 16 + 1) * 16, 0);
         let mut last = self.iv;
@@ -285,7 +285,7 @@ impl SessionKey {
             for (b, l) in block.iter_mut().zip(last) {
                 *b ^= l;
             }
-            cipher.encrypt_block(GenericArray::from_mut_slice(block));
+            cipher.encrypt_block(block.into());
             last = *block;
         }
         data
@@ -296,13 +296,13 @@ impl SessionKey {
 async fn key_exchange(ws: &mut WsStream, pub_key: &RsaPublicKey) -> Result<SessionKey> {
     let mut aes_key = [0u8; 32];
     let mut aes_iv = [0u8; 16];
-    rand::thread_rng().fill_bytes(&mut aes_key);
-    rand::thread_rng().fill_bytes(&mut aes_iv);
+    rand::rng().fill_bytes(&mut aes_key);
+    rand::rng().fill_bytes(&mut aes_iv);
     // Loxone expects key:iv as HEX strings (not base64)
     let key_info = format!("{}:{}", hex::encode(aes_key), hex::encode(aes_iv));
     let enc = pub_key
         .encrypt(
-            &mut rand::thread_rng(),
+            &mut rsa::rand_core::OsRng,
             Pkcs1v15Encrypt,
             key_info.as_bytes(),
         )
@@ -340,7 +340,7 @@ fn loxone_to_unix(valid_until: u64) -> u64 {
 fn client_uuid(conn: &Connection) -> String {
     let mut bytes = [0; 16];
     let Some(path) = &conn.token_path else {
-        rand::thread_rng().fill_bytes(&mut bytes);
+        rand::rng().fill_bytes(&mut bytes);
         return loxone_uuid(&bytes);
     };
     let host = std::fs::read_to_string("/etc/hostname").unwrap_or_default();
@@ -608,7 +608,7 @@ mod tests {
 
     #[test]
     fn commands_are_encrypted_as_the_miniserver_reads_them() {
-        use aes::cipher::{BlockDecrypt, KeyInit, generic_array::GenericArray};
+        use aes::cipher::{Array, BlockCipherDecrypt, KeyInit};
         let s = SessionKey {
             key: [7; 32],
             iv: [9; 16],
@@ -617,11 +617,11 @@ mod tests {
         for text in ["jdev/sys/getjwt/x", "0123456789abcdef", ""] {
             let cipher = s.encrypt(text);
             assert_eq!(cipher.len() % 16, 0);
-            let aes = aes::Aes256::new(&GenericArray::from(s.key));
+            let aes = aes::Aes256::new(&Array::from(s.key));
             let mut last = s.iv.to_vec();
             let mut plain = Vec::new();
             for block in cipher.chunks(16) {
-                let mut b = *GenericArray::from_slice(block);
+                let mut b = Array::try_from(block).unwrap();
                 aes.decrypt_block(&mut b);
                 plain.extend(b.iter().zip(&last).map(|(b, l)| b ^ l));
                 last = block.to_vec();
