@@ -10,6 +10,39 @@ when it is released.
 
 ## [Unreleased]
 
+## [0.92.0] — 2026-12-07 — your house in the browser
+
+`lox web serve` shows rooms, live values and why something switched, on the phone too. Change the moods of your lights there.
+
+### Added
+- **`lox web serve`**: a web UI for phone and desktop. See rooms and live values, what switched and why, your
+  devices, and the Lox Logic source behind every control. Change the moods
+  of lights, what wall switches do, the sun automatic of blinds, and automations, or edit the source. Review the
+  changes, save them to the Miniserver and undo them.
+  An assistant turns wishes such as "make the kitchen light warmer" into changes to review, with a language model
+  of your choice.
+  Changes from git and Loxone Config show up there, to take over or overwrite. See the
+  [guide](https://github.com/discostu105/lox/blob/main/docs/guides/web.md)
+- **`lox logic lsp`**: completes keywords, rooms, categories and the parameters of templates
+- **`lox config push`** keeps users made or changed in the Loxone app, and their groups. Before, it refused to push
+
+### Changed
+- **Lox Logic `moods`**: `"New" was "Old": …` renames a mood. It keeps its number, so switches still find it
+- **`lox config push`**: looks for changes made in the app once more right before the upload, and refuses if there
+  are new ones
+
+### Fixed
+- **`lox config push`**: waits longer for a restarted Miniserver to tell when its rules changed. Before, the next
+  push could refuse for no reason
+- **`lox config push`**: goes ahead after a mere restart of the Miniserver. Before, it took the restart for a rule
+  change made in the app
+- **`lox tui`**, **`lox stream`** and other live connections give the Miniserver time to check the stored token. Before,
+  they hung up after 5 seconds and asked for another token each time. With thousands of them, the check takes longer
+- **`lox mcp serve`** and other long-running commands keep their token when the config directory is read-only
+- Logins over the WebSocket use a JSON Web Token and are encrypted
+- **`lox mcp serve`** reads live values over one connection. Before, each read logged in again, and many at once could
+  restart the Miniserver
+
 ## [0.91.1] — 2026-12-06
 
 ### Fixed
