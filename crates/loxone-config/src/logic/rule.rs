@@ -1325,6 +1325,52 @@ fn rewrite(
     Ok(new)
 }
 
+/// The rule with this UUID as a declaration that names blocks and modes by
+/// their UUIDs. `Err` says why it cannot be one.
+pub fn read_rule(doc: &LoxoneDoc, uuid: &str) -> std::result::Result<RuleDecl, String> {
+    let rule = doc
+        .objects()
+        .into_iter()
+        .find(|o| o.uuid == uuid && o.block_type == RULE_BLOCK_TYPE)
+        .ok_or("the config has no such rule")?;
+    let apc = doc
+        .element_at(&rule.path)
+        .and_then(|el| el.attr_decoded("APC"))
+        .unwrap_or_default();
+    let mut decl = lift(uuid, &apc, doc, &|u| Some(u.to_string()))?;
+    decl.title = rule.title;
+    Ok(decl)
+}
+
+/// What a rule can do to a block that the app shows.
+#[derive(Debug, Clone, PartialEq)]
+pub struct RuleTarget {
+    /// Its type in the app (`Jalousie`)
+    pub control_type: String,
+    /// The commands it takes; `<val0>` stands for a number
+    pub commands: Vec<&'static str>,
+    /// The states a rule can wait for
+    pub states: Vec<&'static str>,
+}
+
+/// The blocks that rules can control or watch, by lowercase UUID.
+pub fn rule_targets(doc: &LoxoneDoc) -> BTreeMap<String, RuleTarget> {
+    crate::catalogue::app_controls(doc)
+        .into_iter()
+        .filter_map(|(uuid, (control_type, _))| {
+            let cap = CAPABILITIES
+                .iter()
+                .find(|c| c.control_types.contains(&control_type.as_str()))?;
+            let target = RuleTarget {
+                commands: cap.actions.iter().map(|a| a.command).collect(),
+                states: cap.events.iter().filter_map(|e| e.state).collect(),
+                control_type,
+            };
+            Some((uuid, target))
+        })
+        .collect()
+}
+
 /// A rule's payload as a `rule` declaration, with `slug_of` naming the
 /// blocks. `Err` says why it cannot be one.
 pub(crate) fn lift(

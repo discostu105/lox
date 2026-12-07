@@ -166,7 +166,7 @@ schedule-claim = ref "." "schedule" "=" slug [ comment ] ;
 moods      = "moods" slug [ comment ]              (* LightController2 moods *)
              { comment | mood }
              "end" [ comment ] ;
-mood       = string ":" mood-set { "," mood-set } [ comment ] ;
+mood       = string [ "was" string ] ":" mood-set { "," mood-set } [ comment ] ;
 mood-set   = ( "all" | "AQ" integer ) mood-value ;  (* `all` first; AQ1 … *)
 mood-value = "on" | "off" | integer "%"
            | "rgb" "(" integer [ "%" ] "," integer [ "%" ] "," integer [ "%" ] ")"
@@ -1992,6 +1992,8 @@ A mood keeps its identity by **name**:
 
 - A mood the controller already has keeps its UUID, scene id and flags and only gets the set's
   values, so buttons and the app still address it.
+- **Renaming** takes `was`: `"Buch" was "Lesen": AQ1 80%`. The controller's "Lesen" becomes "Buch" and keeps
+  its identity. Once the controller has a "Buch", `was` does nothing and can go.
 - A new mood gets the next free scene id, the way Loxone Config numbers them.
 - A mood the set leaves out is deleted. The built-in "Viel Licht" (the motion mood) and any mood the
   controller's motion settings name must stay in the set, with values of your choice.

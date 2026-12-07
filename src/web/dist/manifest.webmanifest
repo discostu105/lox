@@ -1,0 +1,9 @@
+{
+  "name": "lox",
+  "short_name": "lox",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#161b1b",
+  "theme_color": "#18221f",
+  "icons": [{ "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml" }]
+}

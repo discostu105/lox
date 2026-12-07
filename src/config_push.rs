@@ -54,6 +54,11 @@ pub(crate) trait Miniserver {
     /// When the Automatic Designer's rules last changed (unix seconds);
     /// `None` without an Automatic Designer.
     fn rules_changed(&self) -> Result<Option<i64>>;
+    /// When the program started, as far back as the system log goes (unix
+    /// seconds).
+    fn program_starts(&self) -> Result<Vec<i64>> {
+        Ok(Vec::new())
+    }
 }
 
 /// The Miniserver of the connection settings: FTP for configs, HTTP for the
@@ -163,11 +168,63 @@ impl Miniserver for LiveMiniserver {
     fn rules_changed(&self) -> Result<Option<i64>> {
         crate::inventory::rules_changed(&mut self.cfg.client()?)
     }
+
+    fn program_starts(&self) -> Result<Vec<i64>> {
+        Ok(program_starts(&self.cfg.client()?.log()?))
+    }
+}
+
+/// The `Program started` lines of the system log. The log has the house's
+/// local time, read as this computer's.
+fn program_starts(log: &str) -> Vec<i64> {
+    log.lines()
+        .filter_map(|l| {
+            let (time, what) = l.split_once(';')?;
+            what.starts_with("Program started").then_some(())?;
+            let time = chrono::NaiveDateTime::parse_from_str(time, "%Y-%m-%d %H:%M:%S%.f").ok()?;
+            let time = time.and_local_timezone(chrono::Local).earliest()?;
+            Some(time.timestamp())
+        })
+        .collect()
+}
+
+/// A program start moves the rules' change time within seconds (2 s on
+/// firmware 17.3).
+const START_MOVES_TIME_SECS: i64 = 10;
+
+/// Whether a moved change time comes from a restart alone: the program is the
+/// base, the app changed no rules, and the time is that of a program start.
+/// Anything that cannot be read counts as a change.
+fn only_restarted(ms: &dyn Miniserver, project: &Project, live_xml: &[u8], changed: i64) -> bool {
+    fs::read(&project.base).is_ok_and(|base| base == live_xml)
+        && ms.custom_changes().is_ok_and(|files| {
+            files.is_empty()
+                || parse(live_xml).is_ok_and(|mut doc| {
+                    custom_changes::fold_app_owned(&mut doc, &files).len() == files.len()
+                })
+        })
+        && ms.program_starts().is_ok_and(|starts| {
+            starts
+                .iter()
+                .any(|s| (0..=START_MOVES_TIME_SECS).contains(&(changed - s)))
+        })
+}
+
+/// Whether the rules' change time says that they changed since the last
+/// verified push.
+pub(crate) fn rules_moved(
+    ms: &dyn Miniserver,
+    project: &Project,
+    live_xml: &[u8],
+    changed: i64,
+) -> Result<bool> {
+    Ok(recorded_app_changes(&project.root)?
+        .is_some_and(|r| r != changed && !only_restarted(ms, project, live_xml, changed)))
 }
 
 /// `/jdev/sps/state` while the program runs (the Web Services list: 5 =
 /// "PLC running").
-const PLC_RUNNING: &str = "5";
+pub(crate) const PLC_RUNNING: &str = "5";
 
 /// The project file that holds the rules' change time after the last
 /// verified push (unix seconds).
@@ -243,7 +300,7 @@ pub(crate) struct PushReport {
     pub verified: Option<PathBuf>,
     /// Users changed live that the program file does not hold: loading the
     /// upload deletes these changes
-    pub user_changes_pending: Vec<crate::commands::push_users::PendingUserChange>,
+    pub user_changes_pending: Vec<crate::push_users::PendingUserChange>,
     /// The Automatic Designer's change time against the recorded one
     #[serde(skip_serializing_if = "Option::is_none")]
     pub app_changes: Option<AppChanges>,
@@ -266,12 +323,21 @@ pub(crate) struct AppChanges {
     pub moved: bool,
 }
 
+/// Push, with its progress on stderr unless `quiet`.
 pub(crate) fn push(ms: &dyn Miniserver, opts: &PushOptions, quiet: bool) -> Result<PushReport> {
-    let say = |msg: &str| {
+    push_saying(ms, opts, &|msg| {
         if !quiet {
             eprintln!("{msg}");
         }
-    };
+    })
+}
+
+/// Push, with its progress told to `say`.
+pub(crate) fn push_saying(
+    ms: &dyn Miniserver,
+    opts: &PushOptions,
+    say: &dyn Fn(&str),
+) -> Result<PushReport> {
     let project_file = Project::find(&opts.project).ok_or_else(|| {
         anyhow!(
             "No lox.toml in {}. `lox config push` deploys a Lox Logic project: see `lox logic help`.",
@@ -297,7 +363,7 @@ pub(crate) fn push(ms: &dyn Miniserver, opts: &PushOptions, quiet: bool) -> Resu
     fs::write(file("pre-push.zip"), &live_zip)?;
     fs::write(&live_path, &live_xml)?;
 
-    let app_changes = check_app_changes(ms, opts, &project, &say)?;
+    let app_changes = check_app_changes(ms, opts, &project, &live_xml, say)?;
 
     // 2. Drift: nobody else may have changed the logic since the base.
     let mut kept_as_live = Vec::new();
@@ -337,10 +403,10 @@ pub(crate) fn push(ms: &dyn Miniserver, opts: &PushOptions, quiet: bool) -> Resu
                 // Users and access rights belong to Loxone Config and the app:
                 // whatever changed there since the base is kept, and named.
                 kept_as_live = drift.access.iter().map(|c| c.to_string()).collect();
-                if !quiet && !kept_as_live.is_empty() {
-                    eprintln!("Kept as live (users and access, base → live):");
+                if !kept_as_live.is_empty() {
+                    say("Kept as live (users and access, base → live):");
                     for line in &kept_as_live {
-                        eprintln!("  {line}");
+                        say(&format!("  {line}"));
                     }
                 }
             }
@@ -367,7 +433,8 @@ pub(crate) fn push(ms: &dyn Miniserver, opts: &PushOptions, quiet: bool) -> Resu
     }
     let mut compiled = compiled_doc.to_bytes();
     lock.save(&scratch_lock)?;
-    let (pending, kept_custom) = check_custom_changes(ms, opts, &live_xml, &mut compiled, &say)?;
+    let (pending, kept_custom, seen) =
+        check_custom_changes(ms, opts, &live_xml, &mut compiled, say)?;
     let compiled_path = file("push.Loxone");
     fs::write(&compiled_path, &compiled)?;
 
@@ -395,16 +462,14 @@ pub(crate) fn push(ms: &dyn Miniserver, opts: &PushOptions, quiet: bool) -> Resu
     if compiled == live_xml {
         say("Nothing to push: the Miniserver already runs the compiled module.");
         if opts.force {
-            record_app_changes(ms, &project.root)?;
+            record_app_changes(ms, &project.root, say)?;
         }
         return Ok(report);
     }
     report.changes = change_lines(&live_xml, &compiled)?;
-    if !quiet {
-        eprintln!("Changes (live → compiled):");
-        for line in &report.changes {
-            eprintln!("  {line}");
-        }
+    say("Changes (live → compiled):");
+    for line in &report.changes {
+        say(&format!("  {line}"));
     }
     report.compiled = Some(compiled_path.clone());
     let (live_doc, compiled_doc) = (parse(&live_xml)?, parse(&compiled)?);
@@ -477,7 +542,7 @@ pub(crate) fn push(ms: &dyn Miniserver, opts: &PushOptions, quiet: bool) -> Resu
     let staged_path = file("push.zip");
     fs::write(&staged_path, &staged)?;
     report.staged = Some(staged_path.clone());
-    report.user_changes_pending = user_changes(ms, &live_xml, opts, &say)?;
+    report.user_changes_pending = user_changes(ms, &compiled, opts, say)?;
     if !opts.force {
         report.outcome = "staged";
         say(&format!(
@@ -487,6 +552,10 @@ pub(crate) fn push(ms: &dyn Miniserver, opts: &PushOptions, quiet: bool) -> Resu
             compiled_path.display()
         ));
         return Ok(report);
+    }
+
+    if !opts.discard_custom_changes {
+        check_still(ms, seen)?;
     }
 
     // 6. Upload, then load it: a program restart, or a reboot.
@@ -536,7 +605,7 @@ pub(crate) fn push(ms: &dyn Miniserver, opts: &PushOptions, quiet: bool) -> Resu
             None => c.live.clone(),
         };
         report.app_catalogue_rebuilt =
-            check_served_catalogue(ms, &uploaded, c.content.is_some(), &say);
+            check_served_catalogue(ms, &uploaded, c.content.is_some(), say);
     }
 
     // 8. The verified state is the project's new base, with the lock of a
@@ -564,7 +633,7 @@ pub(crate) fn push(ms: &dyn Miniserver, opts: &PushOptions, quiet: bool) -> Resu
         &project_file,
         set_base(&src, &project_path(&post_path, &project.root))?,
     )?;
-    record_app_changes(ms, &project.root)?;
+    record_app_changes(ms, &project.root, say)?;
     say(&format!(
         "Pushed and verified. {} now points at {}; commit the lock, lox.toml and {APP_CHANGES_FILE}.",
         project_file.display(),
@@ -582,6 +651,9 @@ pub(crate) struct MergeOptions {
     pub dry_run: bool,
     /// Where the download goes (default: `backups/` in the project).
     pub backup_dir: Option<PathBuf>,
+    /// Where live changed what the source owns, keep the source as it is. The
+    /// next push overwrites the live change.
+    pub source_wins: bool,
 }
 
 /// A rule declaration [`merge`] rewrote from the live rule.
@@ -696,34 +768,15 @@ pub(crate) fn merge(ms: &dyn Miniserver, opts: &MergeOptions, quiet: bool) -> Re
 
     let base_xml = fs::read(&project.base)
         .with_context(|| format!("Cannot read the base {}", project.base.display()))?;
-    let lock = if project.lock.exists() {
-        Lockfile::load(&project.lock)?
-    } else {
-        Lockfile::new()
-    };
-    let serial = project
-        .serial
-        .clone()
-        .or_else(|| lock.target.miniserver_serial.clone())
-        .context("No serial in lox.toml and none recorded in the lockfile")?;
-    let compile_opts = CompileOptions {
-        machine: loxone_config::uuid::parse_serial(&serial)?,
-        accept_version: None,
-        mint_time_unix: chrono::Utc::now().timestamp(),
-        page_title: project.page.clone(),
-        allow_removals: false,
-        relayout: Vec::new(),
-    };
     let sources =
         loxone_config::cli::module_sources(&project.module).map_err(|e| anyhow!("{e}"))?;
-    let plan = loxone_config::logic::merge_rules(
+    let plan = plan_merge(
+        &project,
         &sources,
         &parse(&base_xml)?,
         &live_doc,
-        &lock,
-        &compile_opts,
+        opts.source_wins,
     )
-    .map_err(|e| anyhow!("{e}"))
     .with_context(|| format!("Cannot merge {}", live_path.display()))?;
 
     let rebased = live_xml != base_xml;
@@ -821,6 +874,33 @@ pub(crate) fn merge(ms: &dyn Miniserver, opts: &MergeOptions, quiet: bool) -> Re
         );
     }
     Ok(report)
+}
+
+/// What [`merge`] would write for these module files.
+pub(crate) fn plan_merge(
+    project: &Project,
+    sources: &[(PathBuf, String)],
+    base: &LoxoneDoc,
+    live: &LoxoneDoc,
+    source_wins: bool,
+) -> Result<loxone_config::logic::RuleMerge> {
+    use loxone_config::logic::{merge_rules, merge_rules_keeping_source};
+    let lock = load_lock(project)?;
+    let opts = compile_options(project, &lock, false, None)?;
+    let merge = if source_wins {
+        merge_rules_keeping_source
+    } else {
+        merge_rules
+    };
+    merge(sources, base, live, &lock, &opts).map_err(|e| anyhow!("{e}"))
+}
+
+pub(crate) fn load_lock(project: &Project) -> Result<Lockfile> {
+    Ok(if project.lock.exists() {
+        Lockfile::load(&project.lock)?
+    } else {
+        Lockfile::new()
+    })
 }
 
 /// One check of [`sync`].
@@ -1081,11 +1161,13 @@ fn local_time(secs: i64) -> String {
 ///
 /// - With `--force`, a moved time or a failed read stops the push unless
 ///   `--allow-app-changes`; a staging run only warns.
+/// - A time that only a restart moved stops nothing.
 /// - No recorded time (before the first verified push) stops nothing.
 fn check_app_changes(
     ms: &dyn Miniserver,
     opts: &PushOptions,
     project: &Project,
+    live_xml: &[u8],
     say: &dyn Fn(&str),
 ) -> Result<Option<AppChanges>> {
     let guard = opts.force && !opts.allow_app_changes;
@@ -1104,7 +1186,7 @@ fn check_app_changes(
         }
     };
     let recorded = recorded_app_changes(&project.root)?;
-    let moved = recorded.is_some_and(|r| r != changed);
+    let moved = rules_moved(ms, project, live_xml, changed)?;
     match recorded {
         Some(rec) if moved => {
             let msg = format!(
@@ -1137,24 +1219,57 @@ fn check_app_changes(
 
 /// Record the rules' change time after a verified push, for the next push's
 /// guard. Read after the upload is loaded, since loading moves it too.
-fn record_app_changes(ms: &dyn Miniserver, root: &Path) -> Result<()> {
-    match ms.rules_changed() {
+///
+/// Right after a restart the Miniserver may not send states yet, so it is
+/// asked again: without the new time the next push refuses.
+fn record_app_changes(ms: &dyn Miniserver, root: &Path, say: &dyn Fn(&str)) -> Result<()> {
+    let mut tries = 6;
+    let changed = loop {
+        match ms.rules_changed() {
+            Err(_) if tries > 1 => tries -= 1,
+            answer => break answer,
+        }
+        if !cfg!(test) {
+            std::thread::sleep(Duration::from_secs(3));
+        }
+    };
+    match changed {
         Ok(Some(changed)) => {
             let path = root.join(APP_CHANGES_FILE);
             fs::write(&path, format!("{changed}\n"))
                 .with_context(|| format!("Cannot write {}", path.display()))?;
         }
         Ok(None) => {}
-        Err(e) => eprintln!(
+        Err(e) => say(&format!(
             "Warning: cannot record when the rules last changed ({e:#}). The next push refuses \
              until it runs with --allow-app-changes."
-        ),
+        )),
     }
     Ok(())
 }
 
-/// Check the custom changes an upload would delete. Returns the pending ones
-/// and, second, the app-owned ones carried into `compiled` (phone push settings).
+type CustomFiles = Vec<(String, Vec<u8>)>;
+
+/// Right before the upload: the app may have changed something since the
+/// custom changes were `seen`.
+fn check_still(ms: &dyn Miniserver, mut seen: CustomFiles) -> Result<()> {
+    let mut now = ms.custom_changes().with_context(|| {
+        format!(
+            "Cannot check {} once more before the upload",
+            ftp::CUSTOM_CHANGES_DIR
+        )
+    })?;
+    now.sort();
+    seen.sort();
+    if now != seen {
+        bail!("Somebody changed something in the app during the push. Nothing was uploaded.");
+    }
+    Ok(())
+}
+
+/// Check the custom changes an upload would delete. Returns the pending ones,
+/// the app-owned ones carried into `compiled` (phone push settings), and the
+/// files it saw.
 ///
 /// - With `--force`, pending changes stop the push unless `--discard-custom-changes`;
 ///   a staging run only warns. A failed check counts as changes present.
@@ -1165,7 +1280,7 @@ fn check_custom_changes(
     live_xml: &[u8],
     compiled: &mut Vec<u8>,
     say: &dyn Fn(&str),
-) -> Result<(Vec<CustomChange>, Vec<CustomChange>)> {
+) -> Result<(Vec<CustomChange>, Vec<CustomChange>, CustomFiles)> {
     let refuse = opts.force && !opts.discard_custom_changes;
     let files = match ms.custom_changes() {
         Ok(files) => files,
@@ -1181,12 +1296,12 @@ fn check_custom_changes(
                 "Warning: cannot check {} for custom changes: {e:#}",
                 ftp::CUSTOM_CHANGES_DIR
             ));
-            return Ok((Vec::new(), Vec::new()));
+            return Ok((Vec::new(), Vec::new(), Vec::new()));
         }
     };
     let mut pending = custom_changes::describe(&files, Some(live_xml));
     if pending.is_empty() {
-        return Ok((pending, Vec::new()));
+        return Ok((pending, Vec::new(), files));
     }
     let mut kept_custom = Vec::new();
     if !opts.discard_custom_changes {
@@ -1205,12 +1320,12 @@ fn check_custom_changes(
                 .collect();
             say(&format!(
                 "Kept: custom changes that belong to the app (push settings of registered \
-                 phones), carried into the upload:{list}"
+                 phones, users), carried into the upload:{list}"
             ));
         }
     }
     if pending.is_empty() {
-        return Ok((pending, kept_custom));
+        return Ok((pending, kept_custom, files));
     }
     let kept: std::collections::HashSet<String> = parse(compiled)?
         .objects()
@@ -1229,7 +1344,7 @@ fn check_custom_changes(
         ));
     }
     if pending.is_empty() {
-        return Ok((gone, kept_custom));
+        return Ok((gone, kept_custom, files));
     }
     let list: String = pending
         .iter()
@@ -1256,7 +1371,11 @@ fn check_custom_changes(
              --discard-custom-changes)."
         ));
     }
-    Ok((gone.into_iter().chain(pending).collect(), kept_custom))
+    Ok((
+        gone.into_iter().chain(pending).collect(),
+        kept_custom,
+        files,
+    ))
 }
 
 /// After a push that changed controls of the app: does the Miniserver serve
@@ -1314,22 +1433,50 @@ fn compile_project(
 ) -> Result<LoxoneDoc> {
     let module = loxone_config::cli::read_module(&project.module.display().to_string())
         .map_err(|e| anyhow!("{e}"))?;
+    compile_module(
+        project,
+        &module,
+        &parse(base)?,
+        lock,
+        opts.allow_removals,
+        opts.accept_version.clone(),
+    )
+}
+
+/// A module of the project compiled the way a push does it.
+pub(crate) fn compile_module(
+    project: &Project,
+    module: &loxone_config::logic::Module,
+    base: &LoxoneDoc,
+    lock: &mut Lockfile,
+    allow_removals: bool,
+    accept_version: Option<String>,
+) -> Result<LoxoneDoc> {
+    let options = compile_options(project, lock, allow_removals, accept_version)?;
+    compile(base, module, lock, &options).context("Compiling the module failed")
+}
+
+fn compile_options(
+    project: &Project,
+    lock: &Lockfile,
+    allow_removals: bool,
+    accept_version: Option<String>,
+) -> Result<CompileOptions> {
     let serial = project
         .serial
         .clone()
         .or_else(|| lock.target.miniserver_serial.clone())
         .context("No serial in lox.toml and none recorded in the lockfile")?;
-    let options = CompileOptions {
+    Ok(CompileOptions {
         machine: loxone_config::uuid::parse_serial(&serial)?,
-        accept_version: opts.accept_version.clone(),
+        accept_version,
         mint_time_unix: chrono::Utc::now().timestamp(),
         page_title: project.page.clone(),
-        allow_removals: opts.allow_removals,
+        allow_removals,
         // Re-laying out a page is a deliberate `lox logic compile --relayout`;
         // a push deploys the placement the project already has.
         relayout: Vec::new(),
-    };
-    compile(&parse(base)?, &module, lock, &options).context("Compiling the module failed")
+    })
 }
 
 /// What the staged ZIP carries as `permissions.bin`.
@@ -1408,20 +1555,19 @@ fn parse(xml: &[u8]) -> Result<LoxoneDoc> {
     Ok(LoxoneDoc::parse(xml)?)
 }
 
-/// The user changes loading an upload of a program file based on `live_xml`
-/// would delete. With `--force` they stop the push unless
+/// The user changes loading the upload of `compiled` would delete. With `--force` they stop the push unless
 /// `--discard-custom-changes`; a staging run only reports them. Users that
 /// cannot be read stop `--force` too.
 fn user_changes(
     ms: &dyn Miniserver,
-    live_xml: &[u8],
+    compiled: &[u8],
     opts: &PushOptions,
     say: &dyn Fn(&str),
-) -> Result<Vec<crate::commands::push_users::PendingUserChange>> {
-    use crate::commands::push_users::{UNREADABLE, UserChangesPending, pending_in};
+) -> Result<Vec<crate::push_users::PendingUserChange>> {
+    use crate::push_users::{UNREADABLE, UserChangesPending, pending_in};
     let refuse = opts.force && !opts.discard_custom_changes;
     let pending = match ms.live_users() {
-        Ok(users) => pending_in(live_xml, &users)?,
+        Ok(users) => pending_in(compiled, &users)?,
         Err(e) if refuse => return Err(e.context(UNREADABLE)),
         Err(e) => {
             say(&format!(
@@ -1487,7 +1633,7 @@ fn summary(d: &loxone_config::diff::DocDiff) -> String {
 
 /// Create the backup directory; a new one gets a `.gitignore`, because real
 /// configs carry personal data and the project is usually a git repo.
-fn prepare_backup_dir(dir: &Path) -> Result<()> {
+pub(crate) fn prepare_backup_dir(dir: &Path) -> Result<()> {
     if !dir.exists() {
         fs::create_dir_all(dir).with_context(|| format!("Cannot create {}", dir.display()))?;
         fs::write(
@@ -1537,7 +1683,7 @@ fn set_base(src: &str, base: &str) -> Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::commands::push_users::{self, UserChangesPending};
+    use crate::push_users::{self, UserChangesPending};
     use std::cell::RefCell;
 
     /// A Miniserver in memory: serves its current config ZIP; an upload
@@ -1555,6 +1701,12 @@ mod tests {
         custom: Option<Vec<(String, Vec<u8>)>>,
         /// The rules' change time; `Err` when reading it fails
         rules_changed: RefCell<Result<Option<i64>, String>>,
+        /// How many reads of it fail after loading an upload
+        silent_after_load: std::cell::Cell<usize>,
+        starts: Vec<i64>,
+        /// What the app adds to `custom` once it was listed
+        custom_later: Vec<(String, Vec<u8>)>,
+        listed: std::cell::Cell<bool>,
     }
 
     impl FakeMiniserver {
@@ -1568,6 +1720,10 @@ mod tests {
                 restarts: RefCell::new(0),
                 custom: Some(Vec::new()),
                 rules_changed: RefCell::new(Ok(Some(1_000))),
+                silent_after_load: Default::default(),
+                starts: Vec::new(),
+                custom_later: Vec::new(),
+                listed: Default::default(),
             }
         }
     }
@@ -1608,9 +1764,14 @@ mod tests {
             ))
         }
         fn custom_changes(&self) -> Result<Vec<(String, Vec<u8>)>> {
-            self.custom
+            let mut files = self
+                .custom
                 .clone()
-                .ok_or_else(|| anyhow!("550 Permission denied"))
+                .ok_or_else(|| anyhow!("550 Permission denied"))?;
+            if self.listed.replace(true) {
+                files.extend(self.custom_later.clone());
+            }
+            Ok(files)
         }
         fn upload(&self, zip: &[u8]) -> Result<()> {
             *self.uploaded.borrow_mut() = Some(zip.to_vec());
@@ -1643,7 +1804,15 @@ mod tests {
             Ok(bytes)
         }
         fn rules_changed(&self) -> Result<Option<i64>> {
+            let silent = self.silent_after_load.get();
+            if self.applies() > 0 && silent > 0 {
+                self.silent_after_load.set(silent - 1);
+                bail!("Timeout waiting for state");
+            }
             self.rules_changed.borrow().clone().map_err(|e| anyhow!(e))
+        }
+        fn program_starts(&self) -> Result<Vec<i64>> {
+            Ok(self.starts.clone())
         }
     }
 
@@ -1796,6 +1965,54 @@ mod tests {
     }
 
     #[test]
+    fn push_goes_ahead_when_the_miniserver_only_restarted() {
+        let dir = project();
+        fs::write(dir.path().join(APP_CHANGES_FILE), "900\n").unwrap();
+        let mut ms = FakeMiniserver::new(config_zip(&base(dir.path())));
+        ms.starts = vec![500, 998];
+        let opts = options(dir.path(), true);
+
+        // the app left a change, or cannot be asked
+        ms.custom = Some(vec![("x.LoxCC".into(), Vec::new())]);
+        assert!(push(&ms, &opts, true).is_err());
+        ms.custom = None;
+        assert!(push(&ms, &opts, true).is_err());
+        ms.custom = Some(Vec::new());
+
+        // the time is not that of a start
+        ms.starts = vec![500, 980, 1_001];
+        assert!(push(&ms, &opts, true).is_err());
+        assert_eq!(ms.applies(), 0);
+
+        ms.starts = vec![500, 998];
+        let report = push(&ms, &opts, true).unwrap();
+        assert_eq!(report.outcome, "pushed");
+        assert!(!report.app_changes.unwrap().moved);
+        assert_eq!(recorded(dir.path()).as_deref(), Some("1100\n"));
+    }
+
+    #[test]
+    fn a_restart_does_not_excuse_another_program() {
+        let dir = project();
+        let project = Project::load(&Project::find(dir.path()).unwrap()).unwrap();
+        let mut ms = FakeMiniserver::new(config_zip(&base(dir.path())));
+        ms.starts = vec![998];
+        assert!(only_restarted(&ms, &project, &base(dir.path()), 1_000));
+        assert!(!only_restarted(&ms, &project, b"<other/>", 1_000));
+    }
+
+    #[test]
+    fn program_starts_come_from_the_log() {
+        let log = "\u{feff}2009-01-01 01:00:30.524;PRG Start 13.1\r\n\
+                   2026-12-06 21:43:19.834;Program started: /lx/prog/a.LoxCC\r\nbroken\r\n";
+        let at = chrono::NaiveDate::from_ymd_opt(2026, 12, 6)
+            .and_then(|d| d.and_hms_opt(21, 43, 19))
+            .and_then(|t| t.and_local_timezone(chrono::Local).earliest())
+            .unwrap();
+        assert_eq!(program_starts(log), [at.timestamp()]);
+    }
+
+    #[test]
     fn push_goes_ahead_when_the_rules_are_as_recorded() {
         let dir = project();
         fs::write(dir.path().join(APP_CHANGES_FILE), "1000\n").unwrap();
@@ -1816,6 +2033,15 @@ mod tests {
         let staged = push(&ms, &options(dir.path(), false), true).unwrap();
         assert_eq!(staged.outcome, "staged");
         assert!(staged.app_changes.is_none());
+    }
+
+    #[test]
+    fn a_push_records_the_change_time_once_the_miniserver_tells_it() {
+        let dir = project();
+        let ms = FakeMiniserver::new(config_zip(&base(dir.path())));
+        ms.silent_after_load.set(3);
+        push(&ms, &options(dir.path(), true), true).unwrap();
+        assert_eq!(recorded(dir.path()).as_deref(), Some("1100\n"));
     }
 
     #[test]
@@ -2110,6 +2336,7 @@ mod tests {
             project: dir.to_path_buf(),
             dry_run,
             backup_dir: None,
+            source_wins: false,
         }
     }
 
@@ -2230,6 +2457,15 @@ mod tests {
         );
         assert!(e.contains("changed what the source owns"), "{e}");
         assert!(recorded(dir.path()).is_none(), "nothing written");
+
+        // unless the source is to win
+        let opts = MergeOptions {
+            source_wins: true,
+            ..merge_options(dir.path(), false)
+        };
+        let report = merge(&ms, &opts, true).unwrap();
+        assert_eq!(report.outcome, "merged");
+        assert_eq!(fs::read(&report.live).unwrap(), live.as_bytes());
     }
 
     #[test]
@@ -2363,6 +2599,24 @@ mod tests {
         assert!(err.contains("1 custom change(s)"), "{err}");
         assert!(err.contains(&format!("\"{title}\"")), "{err}");
         assert!(ms.uploaded.borrow().is_none());
+    }
+
+    #[test]
+    fn push_refuses_a_custom_change_made_meanwhile() {
+        let dir = project();
+        let (mut ms, _) = with_custom_change(dir.path());
+        ms.custom_later = ms.custom.replace(Vec::new()).unwrap();
+        let toml = fs::read_to_string(dir.path().join("lox.toml")).unwrap();
+        let e = push(&ms, &options(dir.path(), true), true)
+            .unwrap_err()
+            .to_string();
+        assert!(e.contains("Nothing was uploaded"), "{e}");
+        assert!(ms.uploaded.borrow().is_none());
+        assert_eq!(ms.applies(), 0);
+        assert_eq!(
+            fs::read_to_string(dir.path().join("lox.toml")).unwrap(),
+            toml
+        );
     }
 
     #[test]

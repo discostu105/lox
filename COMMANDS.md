@@ -584,6 +584,8 @@ contain them, and loading the upload deletes them.
 - A change to an object that the upload deletes goes with the object and doesn't stop the push.
 - The notification settings of a phone the program already knows belong to the app. The push carries them into
   the upload. A newly registered phone still refuses.
+- New and changed users and changed groups are carried into the upload too. Deleted users and new groups still
+  refuse.
 
 To keep the changes, open the project from the Miniserver in Loxone Config, save it, then bring the project up to
 date. To delete them on purpose, pass `--discard-custom-changes`.
@@ -1083,6 +1085,20 @@ In text fields (`/`, `:`, `=`, facets, search), letters are text. `Esc` cancels 
 | `U` | install update (typed confirmation) |
 
 <!-- keys:end -->
+
+---
+
+## Web UI
+
+Rooms, live values, activity, devices and source in the browser. Change the moods of lights there. Guide:
+[docs/guides/web.md](docs/guides/web.md).
+
+```bash
+lox web serve                               # http://127.0.0.1:8480, this computer only
+lox web serve --listen 0.0.0.0:8480         # for other devices; needs LOX_WEB_PASSWORD (or --password)
+lox web serve --project ~/my-house          # show and change this project (default: lox.toml here)
+LOX_WEB_AI_KEY=… lox web serve --ai-url URL --ai-model MODEL    # with the assistant (--ai-auth bearer: not a Bifrost gateway)
+```
 
 ---
 

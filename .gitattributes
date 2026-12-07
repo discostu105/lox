@@ -2,3 +2,5 @@
 # loxone-config's fixtures are byte-exact (canonical .loxl text, locks, compiled
 # .Loxone output): no line-ending conversion, also on Windows checkouts.
 crates/loxone-config/** -text
+# The web UI's build, compiled into lox
+src/web/dist/** -text -diff linguist-generated

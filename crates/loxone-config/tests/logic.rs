@@ -4385,6 +4385,38 @@ fn mood_changes_are_semantic() {
 }
 
 #[test]
+fn a_renamed_mood_keeps_its_identity() {
+    let before = compile_moods("\t\"Viel Licht\": all on\n\t\"Lesen\": AQ1 on\n").unwrap();
+    let set = "\t\"Hell\" was \"Viel Licht\": all on\n\t\"Buch\" was \"Lesen\": all off\n";
+    let src = format!(
+        "extern licht = LightController2(title: \"Licht Test\")\n\
+         moods abend\n{set}end\nlicht.moods = abend\n"
+    );
+    let module = Module::parse(&src).unwrap();
+    assert_eq!(Module::parse(&module.to_text()).unwrap(), module);
+    let build =
+        |doc: &LoxoneDoc| compile(doc, &module, &mut Lockfile::new(), &mood_opts()).unwrap();
+    let out = build(&before);
+    assert_eq!(
+        moods_of(&out)[..2],
+        [
+            "Name=Hell Move=true SID=777 CID=22 Q1=1 Q2=1073741824 Q3=1610612736",
+            "Name=Buch SID=1 CID=12 Q1=0 Q2=1073741824 Q3=1610612736",
+        ]
+    );
+    let uuid = |doc: &LoxoneDoc, name: &str| {
+        let text = String::from_utf8(doc.to_bytes()).unwrap();
+        let at = text.find(&format!("Name=\"{name}\" UUID=\"")).unwrap();
+        text[at..].split('"').nth(3).unwrap().to_string()
+    };
+    assert_eq!(uuid(&out, "Buch"), uuid(&before, "Lesen"));
+    // Renamed already: nothing left to do.
+    assert_eq!(build(&out).to_bytes(), out.to_bytes());
+    // A controller with neither name gets a new mood.
+    assert!(moods_of(&build(&mood_base()))[1].starts_with("Name=Buch SID=1"));
+}
+
+#[test]
 fn mood_misuse_is_reported() {
     for (set, needle) in [
         (
@@ -4408,6 +4440,14 @@ fn mood_misuse_is_reported() {
             "the controller has 3 circuits",
         ),
         ("\t\"Viel Licht\": AQ1 on, AQ1 off\n", "AQ1"),
+        (
+            "\t\"Viel Licht\": all on\n\t\"Hell\" was \"Viel Licht\": all on\n",
+            "names a mood of the set",
+        ),
+        (
+            "\t\"A\" was \"Viel Licht\": all on\n\t\"B\" was \"Viel Licht\": all on\n",
+            "two moods were",
+        ),
         (
             "\t\"Viel Licht\": all on\n\t\"Viel Licht\": all off\n",
             "Viel Licht",

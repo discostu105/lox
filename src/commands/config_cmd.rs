@@ -7,8 +7,9 @@ use std::path::Path;
 use std::time::Duration;
 
 use crate::commands::config_insight::{ConfigSource, TraceDir};
-use crate::commands::{RunContext, config_insight, config_push};
+use crate::commands::{RunContext, config_insight};
 use crate::config::Config;
+use crate::config_push;
 use crate::scene::Scene;
 use crate::util::json_val_str;
 use crate::{custom_changes, ftp, gitops, loxone_xml};
@@ -794,6 +795,7 @@ pub fn cmd_config(ctx: &RunContext, action: ConfigCmd) -> Result<()> {
                 project: project.into(),
                 dry_run: ctx.dry_run,
                 backup_dir: backup_dir.map(Into::into),
+                source_wins: false,
             };
             let report = config_push::merge(&ms, &opts, ctx.quiet)?;
             if ctx.json {

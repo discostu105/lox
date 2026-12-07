@@ -16,6 +16,9 @@ mod app_catalogue;
 mod blind;
 mod commands;
 mod config;
+mod config_push;
+#[cfg(feature = "web")]
+mod control_history;
 mod custom_changes;
 mod energy;
 mod gitops;
@@ -27,6 +30,7 @@ mod loxone_xml;
 mod mcp;
 mod nfc_learn;
 mod otel;
+mod push_users;
 mod run_context;
 mod scene;
 mod snapshot;
@@ -35,6 +39,8 @@ mod tui;
 mod usermgmt;
 mod util;
 mod visu;
+#[cfg(feature = "web")]
+mod web;
 mod xml;
 
 use anyhow::{Context, Result};
@@ -64,10 +70,10 @@ pub(crate) fn load_config_xml(path: &str) -> Result<Vec<u8>> {
 
 // ── CLI ───────────────────────────────────────────────────────────────────────
 
-/// The `lox --help` overview. `$tui` is the line for `lox tui`, empty in a
-/// build without the `tui` feature.
+/// The `lox --help` overview. `$tui` and `$web` are the lines for `lox tui` and
+/// `lox web`, empty in a build without the feature.
 macro_rules! help_template {
-    ($tui:literal) => {
+    ($tui:literal, $web:literal) => {
         concat!(
             "\
 {about-with-newline}
@@ -87,6 +93,7 @@ Control:
 Inspect:
 ",
             $tui,
+            $web,
             "  ls, get, info, watch, stream  List, query, monitor, stream controls
   if                            Conditional state check
   rooms, categories, modes     Structure metadata
@@ -119,12 +126,23 @@ Configuration:
     };
 }
 
-#[cfg(feature = "tui")]
+#[cfg(all(feature = "tui", feature = "web"))]
 const HELP_TEMPLATE: &str = help_template!(
-    "  tui                          Interactive terminal UI: rooms, events, energy, health\n"
+    "  tui                          Interactive terminal UI: rooms, events, energy, health\n",
+    "  web                          Web UI: rooms, live values, why something switched\n"
 );
-#[cfg(not(feature = "tui"))]
-const HELP_TEMPLATE: &str = help_template!("");
+#[cfg(all(feature = "tui", not(feature = "web")))]
+const HELP_TEMPLATE: &str = help_template!(
+    "  tui                          Interactive terminal UI: rooms, events, energy, health\n",
+    ""
+);
+#[cfg(all(not(feature = "tui"), feature = "web"))]
+const HELP_TEMPLATE: &str = help_template!(
+    "",
+    "  web                          Web UI: rooms, live values, why something switched\n"
+);
+#[cfg(all(not(feature = "tui"), not(feature = "web")))]
+const HELP_TEMPLATE: &str = help_template!("", "");
 
 #[derive(Parser)]
 #[command(
@@ -701,6 +719,12 @@ Examples:\n  lox tui\n  lox tui --screen events\n  lox tui -r Kitchen\n  lox tui
         #[command(subcommand)]
         action: McpCmd,
     },
+    /// Web UI: rooms, live values and why something switched
+    #[cfg(feature = "web")]
+    Web {
+        #[command(subcommand)]
+        action: web::WebCmd,
+    },
 }
 
 // ── Error envelope ────────────────────────────────────────────────────────────
@@ -727,10 +751,7 @@ pub(crate) fn categorize_error(e: &anyhow::Error) -> &'static str {
         "ambiguous_control"
     } else if lower.contains("config not found") {
         "config_not_found"
-    } else if e
-        .downcast_ref::<commands::push_users::UserChangesPending>()
-        .is_some()
-    {
+    } else if e.downcast_ref::<push_users::UserChangesPending>().is_some() {
         "user_changes_pending"
     } else if lower.contains("requires --yes") {
         "confirmation_required"
@@ -1030,6 +1051,8 @@ fn run(cli: Cli) -> Result<()> {
         }
         Cmd::Schema { command } => commands::schema::cmd_schema(&ctx, command),
         Cmd::Mcp { action } => mcp::cmd_mcp(&ctx, action),
+        #[cfg(feature = "web")]
+        Cmd::Web { action } => web::cmd_web(&ctx, action),
     }
 }
 

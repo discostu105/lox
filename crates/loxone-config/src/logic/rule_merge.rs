@@ -61,8 +61,41 @@ pub fn merge_rules(
     lock: &Lockfile,
     opts: &CompileOptions,
 ) -> Result<RuleMerge> {
-    let kept = live_changes(&crate::diff::diff(base, live), base, lock)?;
+    let (kept, mut owned) = live_changes(&crate::diff::diff(base, live), base, lock);
+    if !owned.is_empty() {
+        let n = owned.len();
+        owned.truncate(5);
+        return Err(Error::Compile(format!(
+            "the live config changed what the source owns since the base ({n} change(s), first: \
+             {}). Review them with `lox logic diff`, update the module, and run the merge again",
+            owned.join("; ")
+        )));
+    }
+    merge(sources, base, live, lock, opts, kept, false)
+}
 
+/// [`merge_rules`], but where live changed what the source owns, the source
+/// wins: the output differs from `live` there, and a push overwrites it.
+pub fn merge_rules_keeping_source(
+    sources: &[(PathBuf, String)],
+    base: &LoxoneDoc,
+    live: &LoxoneDoc,
+    lock: &Lockfile,
+    opts: &CompileOptions,
+) -> Result<RuleMerge> {
+    let (kept, _) = live_changes(&crate::diff::diff(base, live), base, lock);
+    merge(sources, base, live, lock, opts, kept, true)
+}
+
+fn merge(
+    sources: &[(PathBuf, String)],
+    base: &LoxoneDoc,
+    live: &LoxoneDoc,
+    lock: &Lockfile,
+    opts: &CompileOptions,
+    kept: Vec<String>,
+    source_wins: bool,
+) -> Result<RuleMerge> {
     let mut fragments = Vec::new();
     for (path, src) in sources {
         let m = Module::parse_fragment(src)
@@ -220,7 +253,7 @@ pub fn merge_rules(
     let merged = load(fragments.iter().map(|(p, _, m)| (p, m)).collect())?;
     let doc = compile(live, &merged, &mut new_lock, opts)?;
     let out = doc.to_bytes();
-    if !source_ahead && out != live.to_bytes() {
+    if !source_ahead && !source_wins && out != live.to_bytes() {
         let d = crate::diff::diff(live, &doc);
         let what = if d.is_empty() {
             "the bytes differ".to_string()
@@ -277,11 +310,11 @@ pub fn merge_rules(
 
 /// What changed between base and live outside the rules. Changes to objects
 /// the source doesn't own pass through: the compile carries them over from
-/// live, and they are returned as lines for the report. A change the source
-/// owns (a managed block, its ports and wires, an extern's claimed title,
-/// room, category or assigned port, an owned hardware declaration, an extern
-/// removed, a page the compiler made) is an error.
-fn live_changes(d: &DocDiff, base: &LoxoneDoc, lock: &Lockfile) -> Result<Vec<String>> {
+/// live, and they are returned first, as lines for the report. Second come
+/// the changes the source owns: a managed block, its ports and wires, an
+/// extern's claimed title, room, category or assigned port, an owned hardware
+/// declaration, an extern removed, a page the compiler made.
+fn live_changes(d: &DocDiff, base: &LoxoneDoc, lock: &Lockfile) -> (Vec<String>, Vec<String>) {
     use std::collections::BTreeSet;
     let is_rule = |t: &str| t == RULE_BLOCK_TYPE;
     // Managed blocks and every port they own.
@@ -386,16 +419,7 @@ fn live_changes(d: &DocDiff, base: &LoxoneDoc, lock: &Lockfile) -> Result<Vec<St
             );
         }
     }
-    if owned_changes.is_empty() {
-        return Ok(kept);
-    }
-    let n = owned_changes.len();
-    owned_changes.truncate(5);
-    Err(Error::Compile(format!(
-        "the live config changed what the source owns since the base ({n} change(s), first: \
-         {}). Review them with `lox logic diff`, update the module, and run the merge again",
-        owned_changes.join("; ")
-    )))
+    (kept, owned_changes)
 }
 
 fn name(title: &Option<String>, uuid: &str) -> String {

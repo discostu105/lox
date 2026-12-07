@@ -594,6 +594,8 @@ fn completion_kind(kind: &str) -> u32 {
         "type" | "template" => 7, // Class
         "let" => 21,              // Constant
         "extern" => 6,            // Variable
+        "keyword" => 14,          // Keyword
+        "value" => 12,            // Value
         _ => 18,                  // Reference
     }
 }

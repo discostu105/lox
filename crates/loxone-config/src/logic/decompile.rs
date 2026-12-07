@@ -194,6 +194,11 @@ pub fn decompile_pages(
     Ok((pages, lift.report()))
 }
 
+/// The slug [`decompile`] and [`decompile_pages`] give each object, by UUID.
+pub fn decompile_slugs(doc: &LoxoneDoc, opts: &DecompileOptions) -> BTreeMap<String, String> {
+    Lift::build(doc, opts).slug_of
+}
+
 /// Everything both output shapes need, computed once: which objects are
 /// lifted (and as what), their slugs, their page, and the lifted wires.
 /// `pub(super)` because `adopt` builds on the same lift.

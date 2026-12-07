@@ -346,6 +346,9 @@ pub struct Logic {
     title_count: HashMap<String, usize>,
     doc: loxone_config::LoxoneDoc,
     sources: OnceLock<std::result::Result<Vec<(String, String)>, String>>,
+    /// Block UUID → name in `sources`
+    #[cfg(feature = "web")]
+    slugs: OnceLock<std::collections::BTreeMap<String, String>>,
 }
 
 #[derive(Default)]
@@ -583,6 +586,8 @@ impl Logic {
             title_count: l.title_count,
             doc,
             sources: OnceLock::new(),
+            #[cfg(feature = "web")]
+            slugs: OnceLock::new(),
         })
     }
 
@@ -727,6 +732,29 @@ impl Logic {
             }
         }
         out
+    }
+
+    /// Every connection as (block, port key, block, port key), refs folded.
+    #[cfg(feature = "web")]
+    pub fn connections(&self) -> BTreeSet<[String; 4]> {
+        self.folded_wires()
+            .iter()
+            .filter_map(|(from, to)| {
+                let (from, to) = (self.port_owner.get(from)?, self.port_owner.get(to)?);
+                Some([from.0.clone(), from.1.clone(), to.0.clone(), to.1.clone()])
+            })
+            .collect()
+    }
+
+    /// The diff's words for a connection of [`Logic::connections`].
+    #[cfg(feature = "web")]
+    pub fn connection_label(&self, [from, out, to, input]: &[String; 4]) -> String {
+        let port = |block: &str, key: &str| {
+            let of = self.ports.get(block).into_iter().flatten();
+            let uuid = of.filter(|p| p.0 == key).map(|p| p.1.as_str()).next();
+            self.port_label(uuid.unwrap_or_default())
+        };
+        format!("{} → {}", port(from, out), port(to, input))
     }
 
     /// A ref stands in for the object it mirrors.
@@ -1197,6 +1225,18 @@ impl Logic {
             .find(|(t, _)| t == page)
             .map(|(_, s)| s.clone())
             .ok_or_else(|| anyhow::anyhow!("page '{}' has no logic that Lox Logic can show", page))
+    }
+
+    /// The name a block has in the pages' Lox Logic source.
+    #[cfg(feature = "web")]
+    pub fn source_slug(&self, uuid: &str) -> Option<&str> {
+        self.slugs
+            .get_or_init(|| {
+                let opts = loxone_config::logic::DecompileOptions::default();
+                loxone_config::logic::decompile_slugs(&self.doc, &opts)
+            })
+            .get(uuid)
+            .map(String::as_str)
     }
 
     /// Every page with logic as Lox Logic source text.
@@ -2177,6 +2217,12 @@ mod tests {
         // hardware externs say where they are
         assert!(src.contains("RGBW 24V Dimmer Tree"), "{}", src);
         assert!(l.page_source("No such page").is_err());
+        #[cfg(feature = "web")]
+        for b in l.page_blocks("Hallway") {
+            if let Some(slug) = l.source_slug(&b.uuid) {
+                assert!(src.contains(&format!("{slug} = ")), "{slug}:\n{src}");
+            }
+        }
         let lint = l.lint();
         let kinds: Vec<(&str, &str)> = lint
             .iter()
