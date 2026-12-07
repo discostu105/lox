@@ -130,7 +130,8 @@ open **Changes**, when you tap **Check**, and before every save. Until you settl
 | On the git server, in the same lines as yours | Asks: **Take over** their lines or **Keep mine** |
 | In Loxone Config, where your project says nothing | **Take over** makes it part of the project |
 | In Loxone Config, where your project says something else | Asks: **Take over** changes your source, **Keep mine** lets your next save overwrite the change |
-| In the app, such as moods and automatic rules | Lists it. Load the project in Loxone Config, save it there, and check again |
+| In the app: new or changed users, and their groups | Shows what changed. **Take over** saves it into the program |
+| In the app: anything else, such as moods and automatic rules | Lists it. Load the project in Loxone Config, save it there, and check again |
 
 **Take over** is only there when lox can write the change as source: moods, and titles and values of blocks outside
 templates. lox asks once more before it overwrites something, and when a change may be about doors, alarms, users or

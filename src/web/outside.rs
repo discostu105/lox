@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use anyhow::{Context, Result, anyhow, bail};
+use loxone_config::access::{AccessChange, Change, Subject};
 use loxone_config::logic::{ArgItem, BindingKind, Item, Module, Value};
 use loxone_config::{LoxoneDoc, Project, archive, diff, port_names};
 use serde::Serialize;
@@ -31,7 +32,7 @@ pub struct Outside {
     /// Files the draft and somebody else changed in the same place
     pub files: Vec<Clash>,
     /// Changed in the app, which a save would delete
-    pub app: Vec<String>,
+    pub app: Vec<AppChange>,
     /// Changed on the Miniserver: the project can take these over as they are
     pub changes: Vec<String>,
     /// Changed on the Miniserver, where the source says something else
@@ -44,6 +45,16 @@ pub struct Outside {
     pub error: Option<String>,
     #[serde(skip)]
     live: Option<Arc<Live>>,
+}
+
+/// Something changed in the app.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct AppChange {
+    pub title: String,
+    /// Each starts with `+`, `-` or `~`
+    pub lines: Vec<String>,
+    /// The next save can keep it
+    pub can_take: bool,
 }
 
 /// One object that the Miniserver and the source disagree about.
@@ -68,11 +79,42 @@ impl Outside {
             && self.conflicts.is_empty()
     }
 
-    /// With everything settled.
+    /// Whether only changes from the app are open, and a save can keep them.
+    pub fn app_can_go(&self) -> bool {
+        let rest = Outside {
+            app: Vec::new(),
+            ..self.clone()
+        };
+        rest.settled() && self.error.is_none() && self.app.iter().all(|c| c.can_take)
+    }
+
+    /// Whether the app has the same changes as at another look.
+    pub fn same_app(&self, other: &Outside) -> bool {
+        let files = |o: &Outside| {
+            let mut f = o.live.as_ref().map(|l| l.custom.clone());
+            f.iter_mut().for_each(|f| f.sort());
+            f
+        };
+        files(self) == files(other)
+    }
+
+    /// With everything settled but what the app changed.
     pub fn done(&self, warning: Option<String>) -> Outside {
         Outside {
             checked: self.checked,
             warning,
+            app: self.app.clone(),
+            live: self.live.clone(),
+            ..Outside::default()
+        }
+    }
+
+    /// After a save, which settles everything.
+    pub fn settled_by_save(&self) -> Outside {
+        Outside {
+            checked: self.checked,
+            warning: self.warning.clone(),
+            brought: self.brought.clone(),
             ..Outside::default()
         }
     }
@@ -259,7 +301,7 @@ fn look_at_miniserver(program: &Program, project_file: &Path, out: &mut Outside)
     let xml = archive::extract_and_decompress(&live.zip)?;
     out.app = app_changes(&live.custom, &xml)?;
     compare(&project, project_file, &xml, out)?;
-    if out.settled()
+    if (out.settled() || out.app_can_go())
         && let Some(t) = time
         && config_push::rules_moved(ms, &project, &xml, t)?
     {
@@ -273,29 +315,84 @@ fn look_at_miniserver(program: &Program, project_file: &Path, out: &mut Outside)
 
 /// What somebody changed in the app and no download has. Phone settings do
 /// not count: a save keeps them.
-fn app_changes(files: &[(String, Vec<u8>)], xml: &[u8]) -> Result<Vec<String>> {
+fn app_changes(files: &[(String, Vec<u8>)], xml: &[u8]) -> Result<Vec<AppChange>> {
     if files.is_empty() {
         return Ok(Vec::new());
     }
-    let kept = custom_changes::fold_app_owned(&mut LoxoneDoc::parse(xml)?, files);
-    Ok(custom_changes::describe(files, Some(xml))
-        .into_iter()
-        .filter(|c| !kept.iter().any(|u| u.eq_ignore_ascii_case(&c.uuid)))
-        .map(|c| {
+    let live = LoxoneDoc::parse(xml)?;
+    let mut folded = live.clone();
+    let kept = custom_changes::fold_app_owned(&mut folded, files);
+    let mut out: Vec<AppChange> = Vec::new();
+    let mut last = None;
+    for c in diff::diff(&live, &folded).access {
+        let Some(line) = access_line(&c) else {
+            continue;
+        };
+        if last != Some((c.subject, c.uuid.clone())) {
             let name = c.title.as_deref().unwrap_or(&c.uuid);
-            match (c.block_type.as_deref(), c.new) {
-                (Some("AutopilotRule"), true) => format!("Automatic rule {name}: new"),
-                (Some("AutopilotRule"), false) => {
-                    format!("Automatic rule {name}: changed or deleted")
+            out.push(AppChange {
+                title: match c.subject {
+                    Subject::Group => format!("Group {name}"),
+                    Subject::User => format!("User {name}"),
+                    _ => name.to_string(),
+                },
+                lines: Vec::new(),
+                can_take: true,
+            });
+        }
+        last = Some((c.subject, c.uuid.clone()));
+        out.last_mut().expect("pushed").lines.push(line);
+    }
+    let rest = custom_changes::describe(files, Some(xml));
+    let rest = rest
+        .into_iter()
+        .filter(|c| !kept.iter().any(|u| u.eq_ignore_ascii_case(&c.uuid)));
+    out.extend(rest.map(|c| {
+        let name = c.title.as_deref().unwrap_or(&c.uuid);
+        let is_rule = c.block_type.as_deref() == Some("AutopilotRule");
+        AppChange {
+            title: match c.block_type.as_deref() {
+                Some("AutopilotRule") => format!("Automatic rule {name}"),
+                Some("LightController2") => format!("Light {name}"),
+                Some("User") => format!("User {name}"),
+                Some("UserGroup") => format!("Group {name}"),
+                Some(t) => format!("{name} ({t})"),
+                None => name.to_string(),
+            },
+            lines: vec![
+                match (c.new, is_rule) {
+                    (true, _) => "+ New",
+                    (_, true) => "~ Changed or deleted",
+                    _ => "~ Changed",
                 }
-                (Some("LightController2"), _) => format!("Light {name}: changed"),
-                (Some(t), new) => {
-                    format!("{name} ({t}): {}", if new { "new" } else { "changed" })
-                }
-                (None, _) => format!("{name}: changed"),
-            }
-        })
-        .collect())
+                .to_string(),
+            ],
+            can_take: false,
+        }
+    }));
+    Ok(out)
+}
+
+/// A change of a user or group, with its sign. `None` when nobody cares.
+fn access_line(c: &AccessChange) -> Option<String> {
+    let name = |t: &Option<String>| t.clone().unwrap_or("without a name".into());
+    let (sign, text) = match &c.change {
+        Change::LastEdit { .. } => return None,
+        Change::Added => ('+', "New".to_string()),
+        Change::Removed => ('-', "Deleted".into()),
+        Change::Joined { group } => ('+', format!("Member of {}", name(&group.title))),
+        Change::Left { group } => ('-', format!("Member of {}", name(&group.title))),
+        Change::NfcTagAdded { name: n, .. } => ('+', format!("NFC tag {}", name(n))),
+        Change::NfcTagRemoved { name: n, .. } => ('-', format!("NFC tag {}", name(n))),
+        Change::AccessGranted { block, .. } => ('+', format!("May open {}", name(&block.title))),
+        Change::AccessRevoked { block, .. } => ('-', format!("May open {}", name(&block.title))),
+        other => {
+            let text = other.describe();
+            let first = text.chars().next()?.to_uppercase().to_string();
+            ('~', first + &text[text.chars().next()?.len_utf8()..])
+        }
+    };
+    Some(format!("{sign} {text}"))
 }
 
 // ── The Miniserver's program against the source ───────────────────────────────
@@ -797,10 +894,14 @@ pub fn settle(
 ) -> Result<Settled> {
     let project = Project::load(project_file)?;
     let root = &project.root;
-    let Some(live) = found.live.as_ref().filter(|_| !found.settled()) else {
+    let Some(live) = found
+        .live
+        .as_ref()
+        .filter(|_| !found.changes.is_empty() || !found.conflicts.is_empty())
+    else {
         bail!("Nothing is open. Check again.");
     };
-    if !found.blocked.is_empty() || !found.app.is_empty() || !found.files.is_empty() {
+    if !found.blocked.is_empty() || !found.files.is_empty() {
         bail!("Something else has to be settled first.");
     }
     let mut take = BTreeSet::new();

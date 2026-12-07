@@ -7,7 +7,7 @@
 //! old custom changes`). Loxone Config merges them in first ("Load from
 //! Miniserver"). lox names them and refuses, except for the ones that belong
 //! to the app rather than the program, which [`fold_app_owned`] carries into
-//! the upload: the push settings of registered phones.
+//! the upload: the push settings of registered phones, users and groups.
 
 use loxone_config::LoxoneDoc;
 use loxone_config::archive;
@@ -116,6 +116,7 @@ pub(crate) fn describe(files: &[(String, Vec<u8>)], live_xml: Option<&[u8]>) -> 
 /// 2026-10-31: a registered phone and its caption, each the program's `WF`
 /// plus `0x1000000`; an app-deleted rule carries `0x2000000` instead).
 const WF_CHANGED: i64 = 0x0100_0000;
+const WF_DELETED: i64 = 0x0200_0000;
 
 /// The caption that holds the registered phones (`CaptionType="28"`,
 /// "Push-Benachrichtigungen: Registrierte Geräte").
@@ -124,14 +125,18 @@ const CAPTION_PUSH_DEVICES: &str = "28";
 /// Carry the app-owned custom changes into `doc` (the compiled program), so
 /// loading the upload keeps them. Returns the UUIDs of the files it took over.
 ///
-/// These are a registered phone's push settings (`PuDe`: `PCfg=`, `pTkn=`).
-/// The app writes them, and losing them silently stops the phone's notifications.
+/// A registered phone's push settings (`PuDe`: `PCfg=`, `pTkn=`): the app
+/// writes them, and losing them silently stops the phone's notifications.
 ///
 /// - A `PuDe` change is folded when the program has the phone: all attributes
 ///   but `V=` are copied over, and `WF=` without the app's mark.
 /// - The phones' caption is folded when it differs only by [`WF_CHANGED`] and
 ///   all its phones are folded.
-/// - Anything else, a newly registered phone too, stays a custom change.
+/// - A new or changed `User` and a changed `UserGroup` are folded whole. The
+///   caption of the users is folded when the program has all users in it
+///   then. Its copies of them can be older than their own files.
+/// - Anything else, a newly registered phone or a deleted user too, stays a
+///   custom change.
 pub(crate) fn fold_app_owned(doc: &mut LoxoneDoc, files: &[(String, Vec<u8>)]) -> Vec<String> {
     let fragments: Vec<Element> = files
         .iter()
@@ -142,7 +147,15 @@ pub(crate) fn fold_app_owned(doc: &mut LoxoneDoc, files: &[(String, Vec<u8>)]) -
         })
         .collect();
     let mut folded = Vec::new();
-    for frag in &fragments {
+    // a group needs its users, and the caption too
+    let rank = |e: &&Element| match e.attr("Type") {
+        Some("User") => 0,
+        Some("UserGroup") => 1,
+        _ => 2,
+    };
+    let mut fragments: Vec<&Element> = fragments.iter().collect();
+    fragments.sort_by_key(rank);
+    for frag in fragments {
         let Some(uuid) = frag.attr("U").map(str::to_string) else {
             continue;
         };
@@ -151,6 +164,9 @@ pub(crate) fn fold_app_owned(doc: &mut LoxoneDoc, files: &[(String, Vec<u8>)]) -
             Some("LoxCaption") if frag.attr("CaptionType") == Some(CAPTION_PUSH_DEVICES) => {
                 fold_device_caption(doc, frag)
             }
+            Some("User") => fold_user(doc, frag),
+            Some("UserGroup") => fold_group(doc, frag),
+            Some("UserCaption") => fold_user_caption(doc, frag),
             _ => false,
         };
         if ok {
@@ -238,6 +254,104 @@ fn fold_device_caption(doc: &mut LoxoneDoc, frag: &Element) -> bool {
         all &= dev.attr("Type") == Some("PuDe") && fold_device(doc, dev);
     }
     all
+}
+
+/// `frag` as the program file has it: in the program's format version, without
+/// the app's mark. `None` when the app deleted it.
+fn as_program(frag: &Element, version: Option<&str>) -> Option<Element> {
+    let wf: i64 = frag.attr("WF").unwrap_or("0").parse().ok()?;
+    if wf & WF_DELETED != 0 {
+        return None;
+    }
+    let mut el = frag.clone();
+    match version {
+        Some(v) => el.set_attr_raw("V", v),
+        None => drop(el.remove_attr("V")),
+    }
+    if frag.attr("WF").is_some() {
+        el.set_attr_raw("WF", &(wf & !WF_CHANGED).to_string());
+    }
+    Some(el)
+}
+
+/// Put a whole object of the app in place of the program's.
+fn replace(el: &mut Element, frag: &Element, children: &[&str]) -> bool {
+    let known = |e: &Element| {
+        e.child_elements()
+            .all(|c| children.contains(&c.name.as_str()))
+    };
+    // a file with less in it than the program is not the whole object
+    let whole = (el.attrs.iter()).all(|a| frag.attr(&a.name).is_some() || a.name == "UnsP");
+    if !whole || !known(el) || !known(frag) {
+        return false;
+    }
+    let Some(new) = as_program(frag, el.attr("V")) else {
+        return false;
+    };
+    if new.attr("WF") != el.attr("WF") {
+        return false;
+    }
+    *el = new;
+    true
+}
+
+fn fold_user(doc: &mut LoxoneDoc, frag: &Element) -> bool {
+    const PARTS: &[&str] = &["HP", "PH"];
+    let password = frag.child_elements().find(|c| c.name == "HP");
+    if password.and_then(|p| p.attr("H")).unwrap_or("").is_empty() {
+        return false;
+    }
+    if let Some(el) = counterpart(doc, frag) {
+        return replace(el, frag, PARTS);
+    }
+    let objects = doc.objects();
+    let uuid = frag.attr("U");
+    if objects.iter().any(|o| Some(o.uuid.as_str()) == uuid)
+        || !frag
+            .child_elements()
+            .all(|c| PARTS.contains(&c.name.as_str()))
+    {
+        return false;
+    }
+    let mut captions = objects.iter().filter(|o| o.block_type == "UserCaption");
+    let (Some(caption), None) = (captions.next(), captions.next()) else {
+        return false;
+    };
+    let Some(caption) = doc.element_at_mut(&caption.path) else {
+        return false;
+    };
+    let Some(new) = as_program(frag, caption.attr("V")) else {
+        return false;
+    };
+    caption.push_child(new);
+    true
+}
+
+fn has_user(doc: &LoxoneDoc, uuid: &str) -> bool {
+    (doc.objects().iter()).any(|o| o.block_type == "User" && o.uuid.eq_ignore_ascii_case(uuid))
+}
+
+fn fold_group(doc: &mut LoxoneDoc, frag: &Element) -> bool {
+    let mut members = frag.attr("User").unwrap_or("").split(',');
+    members.all(|u| u.is_empty() || has_user(doc, u))
+        && counterpart(doc, frag).is_some_and(|el| replace(el, frag, &["PH"]))
+}
+
+fn fold_user_caption(doc: &mut LoxoneDoc, frag: &Element) -> bool {
+    let rest = |e: &Element| -> Vec<(String, String)> {
+        e.attrs
+            .iter()
+            .filter(|a| !kept_from_program(&a.name))
+            .map(|a| (a.name.clone(), a.value.clone()))
+            .collect()
+    };
+    let same = counterpart(doc, frag).is_some_and(|el| {
+        rest(el) == rest(frag)
+            && as_program(frag, None).is_some_and(|f| f.attr("WF") == el.attr("WF"))
+    });
+    same && frag.child_elements().all(|u| {
+        as_program(u, None).is_some() && u.attr("U").is_some_and(|uuid| has_user(doc, uuid))
+    })
 }
 
 /// `/sys/custom/<UUID>.LoxCC` → `<UUID>`.
@@ -359,6 +473,117 @@ mod tests {
             out,
             WITH_PHONE.replacen(r#"PCfg="-388""#, r#"PCfg="-385""#, 1)
         );
+    }
+
+    const WITH_USERS: &str = r#"<?xml version="1.0" encoding="utf-8"?>
+<ControlList>
+	<C Type="Document" V="178" U="0f000000-0000-0000-ffff000000000000">
+		<C Type="UserCaption" V="178" U="0f000000-0000-0020-ffff000000000000" Title="Users" WF="16384" UsCf0="">
+			<C Type="User" V="178" U="0f000000-0000-0021-ffff000000000000" Title="alice" WF="16384" UsR="-1" LastEdit="1">
+				<HP H="aa" Sc="1" S="bb" Alg="1"/>
+			</C>
+		</C>
+		<C Type="UserGroupCaption" V="178" U="0f000000-0000-0030-ffff000000000000" Title="Groups" WF="16384">
+			<C Type="UserGroup" V="178" U="0f000000-0000-0031-ffff000000000000" Title="Family" WF="16384" Rights="129" User="0f000000-0000-0021-ffff000000000000" LEd="1">
+				<PH NUM="1">
+					<PRM REF="x" ACT="3"/>
+				</PH>
+			</C>
+		</C>
+	</C>
+</ControlList>
+"#;
+
+    /// As firmware 17.3 wrote a user made in the app (live, 2026-12-06).
+    const NEW_USER: &str = r#"<C Type="User" V="179" U="0f000000-0000-0022-ffff000000000000" Title="bob" WF="16793600" UsR="16416" LastEdit="9">
+	<HP H="cc" Sc="3" S="dd" Alg="1"/>
+	<PH NUM="1">
+		<PRM REF="x" ACT="3"/>
+	</PH>
+</C>
+"#;
+    /// With the user as it was before it got a password.
+    const USERS_CHANGED: &str = r#"<C Type="UserCaption" V="179" U="0f000000-0000-0020-ffff000000000000" Title="Users" WF="16793600" UsCf0="">
+	<C Type="User" V="179" U="0f000000-0000-0022-ffff000000000000" Title="bob" WF="16793600" UsR="32" UnsP="true" LastEdit="8">
+		<HP H="" Sc="-1" S="" Alg="1"/>
+	</C>
+</C>
+"#;
+    /// Without the app's mark.
+    const GROUP_CHANGED: &str = r#"<C Type="UserGroup" V="179" U="0f000000-0000-0031-ffff000000000000" Title="Family" WF="16384" Rights="129" User="0f000000-0000-0021-ffff000000000000,0f000000-0000-0022-ffff000000000000" LEd="9">
+	<PH NUM="1">
+		<PRM REF="x" ACT="3"/>
+	</PH>
+</C>
+"#;
+
+    #[test]
+    fn a_new_user_and_their_groups_are_folded() {
+        // in whatever order they come
+        let files = [
+            file("c", USERS_CHANGED),
+            file("g", GROUP_CHANGED),
+            file("u", NEW_USER),
+        ];
+        let (folded, out) = fold(WITH_USERS, &files);
+        assert_eq!(folded.len(), 3);
+        let want = WITH_USERS
+            .replace(
+                "\t\t\t</C>\n\t\t</C>\n\t\t<C Type=\"UserGroupCaption\"",
+                r#"			</C>
+			<C Type="User" V="178" U="0f000000-0000-0022-ffff000000000000" Title="bob" WF="16384" UsR="16416" LastEdit="9">
+				<HP H="cc" Sc="3" S="dd" Alg="1"/>
+				<PH NUM="1">
+					<PRM REF="x" ACT="3"/>
+				</PH>
+			</C>
+		</C>
+		<C Type="UserGroupCaption""#,
+            )
+            .replace(
+                r#"0021-ffff000000000000" LEd="1""#,
+                r#"0021-ffff000000000000,0f000000-0000-0022-ffff000000000000" LEd="9""#,
+            );
+        assert_eq!(out, want);
+    }
+
+    #[test]
+    fn a_changed_user_is_folded() {
+        let user = r#"<C Type="User" V="179" U="0f000000-0000-0021-ffff000000000000" Title="alice" WF="16793600" UsR="-1" LastEdit="5">
+	<HP H="ee" Sc="1" S="ff" Alg="1"/>
+</C>
+"#;
+        let (folded, out) = fold(WITH_USERS, &[file("u", user)]);
+        assert_eq!(folded.len(), 1);
+        let want = WITH_USERS
+            .replace(r#"H="aa" Sc="1" S="bb""#, r#"H="ee" Sc="1" S="ff""#)
+            .replace(r#"LastEdit="1""#, r#"LastEdit="5""#);
+        assert_eq!(out, want);
+    }
+
+    #[test]
+    fn users_that_do_not_fit_are_not_folded() {
+        let gone = NEW_USER
+            .replace("0022", "0021")
+            .replace("16793600", "33570816");
+        let partial = NEW_USER
+            .replace("0022", "0021")
+            .replace(r#" UsR="16416""#, "");
+        let no_password = NEW_USER.replace(r#"H="cc""#, r#"H="""#);
+        let new_group = GROUP_CHANGED.replace("0031", "0032");
+        for xml in [
+            gone.as_str(),
+            &partial,
+            &no_password,
+            &new_group,
+            // without its user
+            GROUP_CHANGED,
+            USERS_CHANGED,
+        ] {
+            let (folded, out) = fold(WITH_USERS, &[file("x", xml)]);
+            assert!(folded.is_empty(), "{xml}");
+            assert_eq!(out, WITH_USERS);
+        }
     }
 
     #[test]

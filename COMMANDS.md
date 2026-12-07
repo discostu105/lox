@@ -584,6 +584,8 @@ contain them, and loading the upload deletes them.
 - A change to an object that the upload deletes goes with the object and doesn't stop the push.
 - The notification settings of a phone the program already knows belong to the app. The push carries them into
   the upload. A newly registered phone still refuses.
+- New and changed users and changed groups are carried into the upload too. Deleted users and new groups still
+  refuse.
 
 To keep the changes, open the project from the Miniserver in Loxone Config, save it, then bring the project up to
 date. To delete them on purpose, pass `--discard-custom-changes`.

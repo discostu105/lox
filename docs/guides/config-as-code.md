@@ -224,7 +224,8 @@ Each step stops the push when it fails:
 
 Custom changes are what the app, the web UI or the API changed and Loxone Config hasn't saved yet: light moods,
 timers, automatic rules, users, NFC tags and codes. The download doesn't contain them and the upload would delete
-them, so `--force` refuses and names them. If your module grants or revokes access
+them, so `--force` refuses and names them. Only new or changed users, changed groups and the push settings of phones
+are carried into the upload. If your module grants or revokes access
 ([above](#who-may-open-a-door)), the push also updates `permissions.bin`. Details, including the app catalogue and
 the JSON report:
 [COMMANDS.md › config push](https://github.com/discostu105/lox/blob/main/COMMANDS.md#deploying-a-project-lox-config-push).

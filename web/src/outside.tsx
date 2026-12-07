@@ -44,6 +44,14 @@ export interface Conflict {
   can_take: boolean
 }
 
+/** Something changed in the app. */
+export interface AppChange {
+  title: string
+  /** Each starts with +, - or ~ */
+  lines: string[]
+  can_take: boolean
+}
+
 /** What changed outside lox, as the last check found it. */
 export interface Outside {
   checked: number | null
@@ -51,7 +59,7 @@ export interface Outside {
   brought: string[]
   files: Clash[]
   /** Changed in the app, which a save would delete */
-  app: string[]
+  app: AppChange[]
   changes: string[]
   conflicts: Conflict[]
   /** The changes touch doors, alarms and the like */
@@ -68,6 +76,18 @@ export type Side = 'keep' | 'take'
 
 /** Whether something stops a save. */
 export const open = (o: Outside | undefined) => !!o && [o.blocked, o.files, o.app, o.changes, o.conflicts].some((l) => l.length)
+
+/** Lines that start with +, - or ~. */
+const Signed = ({ of }: { of: string[] }) => (
+  <pre>
+    {of.map((l, i) => (
+      <span key={i} className={{ '+': 'added', '-': 'removed' }[l[0]]}>
+        {l}
+        {'\n'}
+      </span>
+    ))}
+  </pre>
+)
 
 export function Source({ before, after }: { before: string; after: string }) {
   return (
@@ -148,7 +168,7 @@ function FileClash({ f, children }: { f: Clash; children: ReactNode }) {
   )
 }
 
-export function OutsideChanges({ outside, busy }: { outside: Outside; busy: boolean }) {
+export function OutsideChanges({ outside, busy, draft, delicate }: { outside: Outside; busy: boolean; draft: boolean; delicate: string[] }) {
   const [choices, setChoices] = useState<Record<string, Side>>({})
   const [error, setError] = useState('')
   const [sending, setSending] = useState(false)
@@ -162,7 +182,11 @@ export function OutsideChanges({ outside, busy }: { outside: Outside; busy: bool
   const pick = (id: string, label: string, take: boolean, keep: boolean) => (
     <Choice label={label} value={choices[id]} set={(s) => setChoices({ ...choices, [id]: s })} take={take} keep={keep} />
   )
-  const stuck = outside.blocked.length + outside.app.length > 0
+  const stuck = outside.blocked.length > 0
+  // what the app changed comes last: taking it over saves
+  const rest = outside.changes.length + outside.conflicts.length + outside.files.length > 0
+  const takeApp = !stuck && !rest && outside.app.length > 0 && outside.app.every((a) => a.can_take)
+  const hopeless = outside.app.some((a) => !a.can_take)
   const ids = [...outside.files.map((f) => f.name), ...outside.conflicts.map((c) => c.uuid)]
   const ready = !stuck && ids.every((id) => choices[id])
   const overwritten = outside.conflicts.filter((c) => choices[c.uuid] === 'keep')
@@ -170,7 +194,7 @@ export function OutsideChanges({ outside, busy }: { outside: Outside; busy: bool
     setAsk(false)
     setError('')
     setSending(true)
-    send('POST', 'outside', { checked: outside.checked, choices, confirmed })
+    send('POST', takeApp ? 'outside/app' : 'outside', { checked: outside.checked, choices, confirmed })
       .catch((e: Error) => setError(e.message))
       .finally(() => setSending(false))
   }
@@ -182,16 +206,24 @@ export function OutsideChanges({ outside, busy }: { outside: Outside; busy: bool
           {b}
         </p>
       ))}
+      {outside.app.length > 0 && <p className="m s">Changed in the Loxone app:</p>}
       {outside.app.length > 0 && (
         <div className="card">
-          <div className="ch">
-            <b className="b">In the Loxone app</b>
-            <List of={outside.app} />
-            <p className="m s">
-              lox cannot take this over yet, and saving would delete it. Open Loxone Config, load the project from the
-              Miniserver and save it. Then tap Check.
-            </p>
-          </div>
+          {outside.app.map((a) => (
+            <div className="ch" key={a.title}>
+              <b className="b">{a.title}</b>
+              <Signed of={a.lines} />
+              {!a.can_take && <p className="m s">lox cannot take this over yet.</p>}
+            </div>
+          ))}
+          {hopeless && (
+            <div className="ch">
+              <p className="m s">
+                Saving would delete what lox cannot take over. To keep it, open Loxone Config, load the project from the
+                Miniserver and save it. Then tap Check.
+              </p>
+            </div>
+          )}
         </div>
       )}
       {outside.changes.length + outside.conflicts.length > 0 && (
@@ -232,6 +264,7 @@ export function OutsideChanges({ outside, busy }: { outside: Outside; busy: bool
         </p>
       )}
       {!stuck &&
+        (rest || takeApp) &&
         (ask ? (
           <Confirm yes={overwritten.length ? 'Keep mine' : 'Take over'} done={() => settle(true)} cancel={() => setAsk(false)}>
             {overwritten.length > 0 && (
@@ -240,13 +273,25 @@ export function OutsideChanges({ outside, busy }: { outside: Outside; busy: bool
                 <List of={overwritten.map((c) => c.title)} />
               </>
             )}
+            {takeApp && (
+              <p>
+                {draft ? 'This saves your other changes too. ' : ''}The program of the Miniserver restarts, which takes a few
+                seconds.
+              </p>
+            )}
+            {takeApp && delicate.length > 0 && (
+              <>
+                <b>Your changes may be about doors, alarms or heating, or overwrite something:</b>
+                <List of={delicate} />
+              </>
+            )}
             {outside.careful && <p>Look closely. This may be about doors, alarms, users or the heating.</p>}
           </Confirm>
         ) : (
           <button
             className="btn pri full"
             disabled={!ready || busy || sending}
-            onClick={() => (outside.careful || overwritten.length ? setAsk(true) : settle(false))}
+            onClick={() => (takeApp || outside.careful || overwritten.length ? setAsk(true) : settle(false))}
           >
             {ids.length ? 'Continue' : 'Take over'}
           </button>

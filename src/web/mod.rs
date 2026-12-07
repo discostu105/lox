@@ -248,6 +248,7 @@ fn router(app: Arc<App>) -> Router {
         .route("/save", get(save_state).post(save_draft))
         .route("/outside", get(get_outside).post(settle))
         .route("/outside/check", post(check))
+        .route("/outside/app", post(take_app))
         .route("/saves", get(saves))
         .route("/saves/{commit}/undo", post(undo))
         .merge(editor::routes())
@@ -854,9 +855,11 @@ fn start_save(
     draft: Draft,
     subject: Option<String>,
     undoes: Option<String>,
+    // changes of the app that somebody took over
+    taken: Option<Outside>,
 ) -> Api {
     let project = app.project().map_err(refused)?;
-    if draft.files.is_empty() && app.kept.lock().unwrap().is_empty() {
+    if draft.files.is_empty() && app.kept.lock().unwrap().is_empty() && taken.is_none() {
         return Err(refused(anyhow::anyhow!("There is nothing to save.")));
     }
     let running = |step: &str| Saving {
@@ -885,15 +888,23 @@ fn start_save(
             if let Some(e) = &found.error {
                 bail!("{e}");
             }
-            if !found.settled() {
+            let app_goes = taken
+                .as_ref()
+                .is_some_and(|t| t.same_app(&found) && found.app_can_go());
+            if !found.settled() && !app_goes {
                 bail!("Something changed outside lox. Look at it first, then save again.");
             }
-            if draft.files.is_empty() && a.kept.lock().unwrap().is_empty() {
+            let only_app = draft.files.is_empty() && a.kept.lock().unwrap().is_empty();
+            if only_app && !app_goes {
                 bail!("Nothing is left to save: somebody made the same changes.");
             }
             let compiled = Workspace::open(&project, &draft)?.compile()?;
             let changes = moods::changes(&compiled, &names(&a))?;
-            let subject = subject.unwrap_or_else(|| changes.subject());
+            let subject = match subject {
+                Some(s) => s,
+                None if only_app => "Take over changes from the app".into(),
+                None => changes.subject(),
+            };
             save::save(
                 &found.reuse(&*ms),
                 &project,
@@ -902,6 +913,7 @@ fn start_save(
                 undoes.as_deref(),
                 &say,
             )
+            .inspect(|_| set_outside(&a, found.settled_by_save()))
         })
         .await
         .map_err(anyhow::Error::from)
@@ -962,7 +974,28 @@ async fn save_draft(State(app): S, body: Option<Json<SaveBody>>) -> Api {
     let busy = idle(&app)?;
     let draft = app.draft.lock().unwrap().clone();
     confirm(&app, &draft, body).await?;
-    start_save(app, busy, draft, None, None)
+    start_save(app, busy, draft, None, None, None)
+}
+
+/// Save, and keep what the app changed.
+async fn take_app(State(app): S, Json(body): Json<SettleBody>) -> Api {
+    let busy = idle(&app)?;
+    let found = app.outside.lock().unwrap().clone();
+    if found.checked != body.checked {
+        return Err(refused(anyhow::anyhow!(
+            "Something new came up. Look at it again."
+        )));
+    }
+    if found.app.is_empty() || !found.app_can_go() {
+        return Err(refused(anyhow::anyhow!(
+            "Something else has to be settled first."
+        )));
+    }
+    if !body.confirmed {
+        return Err(refused(anyhow::anyhow!("This needs a confirmation.")));
+    }
+    let draft = app.draft.lock().unwrap().clone();
+    start_save(app, busy, draft, None, None, Some(found))
 }
 
 // ── Changes from outside ──────────────────────────────────────────────────────
@@ -1112,7 +1145,7 @@ async fn undo(State(app): S, Path(commit): Path<String>, body: Option<Json<SaveB
     .await?;
     confirm(&app, &draft, body).await?;
     let subject = format!("Undo: {subject}");
-    start_save(app, busy, draft, Some(subject), Some(commit))
+    start_save(app, busy, draft, Some(subject), Some(commit), None)
 }
 
 #[cfg(test)]

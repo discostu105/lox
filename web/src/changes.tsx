@@ -159,7 +159,7 @@ export function ChangesPage({ draft, saving, fresh, outside }: { draft?: Draft; 
           <p>{outside.error}</p>
         </div>
       )}
-      {outside && <OutsideChanges outside={outside} busy={checking || running} />}
+      {outside && <OutsideChanges outside={outside} busy={checking || running} draft={open || kept.length > 0} delicate={[...kept, ...delicate]} />}
       {!!outside?.brought.length && (
         <Section title="New from another computer">
           <div className="card">

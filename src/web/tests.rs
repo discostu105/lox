@@ -133,6 +133,7 @@ struct Fake {
     zip: Mutex<Vec<u8>>,
     uploaded: Mutex<Option<Vec<u8>>>,
     fails: Mutex<bool>,
+    users: Mutex<Vec<crate::usermgmt::User>>,
     custom: Mutex<Vec<(String, Vec<u8>)>>,
     /// What the app changes after the custom changes were read once
     later: Mutex<Vec<(String, Vec<u8>)>>,
@@ -149,7 +150,7 @@ impl Miniserver for FakeRef {
         Some("504F94112233".into())
     }
     fn live_users(&self) -> Result<Vec<crate::usermgmt::User>> {
-        Ok(Vec::new())
+        Ok(self.0.users.lock().unwrap().clone())
     }
     fn download_newest(&self) -> Result<(String, Vec<u8>)> {
         std::thread::sleep(self.0.slow);
@@ -173,6 +174,7 @@ impl Miniserver for FakeRef {
         std::thread::sleep(self.0.slow);
         if let Some(zip) = self.0.uploaded.lock().unwrap().take() {
             *self.0.zip.lock().unwrap() = zip;
+            self.0.custom.lock().unwrap().clear();
         }
         Ok(())
     }
@@ -1192,8 +1194,8 @@ async fn changes_in_the_app_stop_a_save() {
     assert_eq!(
         v["app"],
         json!([
-            "Light Licht Wohnzimmer: changed",
-            "Automatic rule Abends: new"
+            {"title": "Light Licht Wohnzimmer", "lines": ["~ Changed"], "can_take": false},
+            {"title": "Automatic rule Abends", "lines": ["+ New"], "can_take": false},
         ])
     );
     assert_eq!(h.settle(json!({}), true).await.0, 422);
@@ -1214,6 +1216,74 @@ async fn changes_in_the_app_stop_a_save() {
     assert!(s["error"].is_string(), "{s}");
     assert_eq!(h.program(), before);
     assert_eq!(h.source(), SOURCE);
+}
+
+/// Somebody makes a user in the app.
+fn new_user(ms: &Fake) {
+    let uuid = crate::push_users::tests::BOB;
+    let xml = format!(
+        "<C Type=\"User\" V=\"179\" U=\"{uuid}\" Title=\"bob\" WF=\"16793600\" UsR=\"32\" LastEdit=\"9\"><HP H=\"aa\" Sc=\"3\" S=\"bb\" Alg=\"1\"/></C>"
+    );
+    let data = archive::compress_loxcc(xml.as_bytes()).unwrap();
+    (ms.custom.lock().unwrap()).push((format!("{uuid}.LoxCC"), data));
+    (ms.users.lock().unwrap()).push(crate::push_users::tests::user(uuid, "bob", 9));
+}
+
+#[tokio::test]
+async fn a_user_made_in_the_app_is_taken_over() {
+    let h = start().await;
+    new_user(&h.ms);
+    let v = h.check().await;
+    assert_eq!(v["app"][0]["title"], "User bob", "{v}");
+    assert_eq!(v["app"][0]["lines"][0], "+ New");
+    assert_eq!(v["app"][0]["can_take"], true);
+
+    // nothing else saves meanwhile
+    h.draft("Buch").await;
+    assert!(
+        h.save().await["error"]
+            .as_str()
+            .unwrap()
+            .contains("outside")
+    );
+
+    let checked = h.get("outside").await["checked"].clone();
+    let take = |confirmed: bool| json!({"checked": checked, "confirmed": confirmed});
+    let (status, _) = h.send("POST", "outside/app", Some(take(false))).await;
+    assert_eq!(status, 422);
+
+    // not what the person saw
+    new_user(&h.ms);
+    let (status, e) = h.send("POST", "outside/app", Some(take(true))).await;
+    assert_eq!(status, 200, "{e}");
+    assert!(h.saved().await["error"].is_string());
+    assert!(!h.program().contains("Title=\"bob\""));
+    h.ms.custom.lock().unwrap().pop();
+    h.ms.users.lock().unwrap().pop();
+
+    h.check().await;
+    let checked = h.get("outside").await["checked"].clone();
+    let body = json!({"checked": checked, "confirmed": true});
+    let (status, e) = h.send("POST", "outside/app", Some(body)).await;
+    assert_eq!(status, 200, "{e}");
+    assert_eq!(h.saved().await["error"], Value::Null);
+    assert!(h.program().contains("Title=\"bob\" WF=\"16384\""));
+    assert!(h.program().contains("Buch"));
+    assert_eq!(h.get("outside").await["app"], json!([]));
+    assert_eq!(h.check().await["app"], json!([]));
+}
+
+#[tokio::test]
+async fn taking_over_a_user_alone_is_a_save() {
+    let h = start().await;
+    new_user(&h.ms);
+    let checked = h.check().await["checked"].clone();
+    let body = json!({"checked": checked, "confirmed": true});
+    h.send("POST", "outside/app", Some(body)).await;
+    assert_eq!(h.saved().await["error"], Value::Null);
+    let saves = h.get("saves").await;
+    assert_eq!(saves[0]["subject"], "Take over changes from the app");
+    assert_eq!(saves[0]["can_undo"], false);
 }
 
 /// Two lights from a template that share the template's default moods.
@@ -1272,7 +1342,7 @@ bad = Licht(titel: \"Bad\")
 /// A house to try the pages with, without a Miniserver:
 /// `cargo test web::tests::demo -- --ignored`, then http://127.0.0.1:8490
 ///
-/// `LOX_DEMO` is what changed outside: `git`, `config` or `app`. `ai` adds an
+/// `LOX_DEMO` is what changed outside: `git`, `config`, `app` or `users`. `ai` adds an
 /// assistant that follows a script.
 ///
 /// To try the assistant with a language model and another house:
@@ -1307,6 +1377,7 @@ async fn demo() {
             h.config("Title=\"LED-Streifen\"", "Title=\"Streifen\"");
             h.set("Zu nass", "Def=\"70\"", "Def=\"65\"");
         }
+        Ok("users") => new_user(&h.ms),
         Ok("app") => {
             let xml = format!("<C Type=\"LightController2\" U=\"{LIGHT}\"/>");
             let data = archive::compress_loxcc(xml.as_bytes()).unwrap();

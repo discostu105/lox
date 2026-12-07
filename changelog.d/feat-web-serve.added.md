@@ -7,3 +7,4 @@
   Changes from git and Loxone Config show up there, to take over or overwrite. See the
   [guide](https://github.com/discostu105/lox/blob/main/docs/guides/web.md)
 - **`lox logic lsp`**: completes keywords, rooms, categories and the parameters of templates
+- **`lox config push`** keeps users made or changed in the Loxone app, and their groups. Before, it refused to push

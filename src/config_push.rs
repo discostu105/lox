@@ -193,11 +193,16 @@ fn program_starts(log: &str) -> Vec<i64> {
 const START_MOVES_TIME_SECS: i64 = 10;
 
 /// Whether a moved change time comes from a restart alone: the program is the
-/// base, the app left no changes, and the time is that of a program start.
+/// base, the app changed no rules, and the time is that of a program start.
 /// Anything that cannot be read counts as a change.
 fn only_restarted(ms: &dyn Miniserver, project: &Project, live_xml: &[u8], changed: i64) -> bool {
     fs::read(&project.base).is_ok_and(|base| base == live_xml)
-        && ms.custom_changes().is_ok_and(|files| files.is_empty())
+        && ms.custom_changes().is_ok_and(|files| {
+            files.is_empty()
+                || parse(live_xml).is_ok_and(|mut doc| {
+                    custom_changes::fold_app_owned(&mut doc, &files).len() == files.len()
+                })
+        })
         && ms.program_starts().is_ok_and(|starts| {
             starts
                 .iter()
@@ -537,7 +542,7 @@ pub(crate) fn push_saying(
     let staged_path = file("push.zip");
     fs::write(&staged_path, &staged)?;
     report.staged = Some(staged_path.clone());
-    report.user_changes_pending = user_changes(ms, &live_xml, opts, say)?;
+    report.user_changes_pending = user_changes(ms, &compiled, opts, say)?;
     if !opts.force {
         report.outcome = "staged";
         say(&format!(
@@ -1315,7 +1320,7 @@ fn check_custom_changes(
                 .collect();
             say(&format!(
                 "Kept: custom changes that belong to the app (push settings of registered \
-                 phones), carried into the upload:{list}"
+                 phones, users), carried into the upload:{list}"
             ));
         }
     }
@@ -1550,20 +1555,19 @@ fn parse(xml: &[u8]) -> Result<LoxoneDoc> {
     Ok(LoxoneDoc::parse(xml)?)
 }
 
-/// The user changes loading an upload of a program file based on `live_xml`
-/// would delete. With `--force` they stop the push unless
+/// The user changes loading the upload of `compiled` would delete. With `--force` they stop the push unless
 /// `--discard-custom-changes`; a staging run only reports them. Users that
 /// cannot be read stop `--force` too.
 fn user_changes(
     ms: &dyn Miniserver,
-    live_xml: &[u8],
+    compiled: &[u8],
     opts: &PushOptions,
     say: &dyn Fn(&str),
 ) -> Result<Vec<crate::push_users::PendingUserChange>> {
     use crate::push_users::{UNREADABLE, UserChangesPending, pending_in};
     let refuse = opts.force && !opts.discard_custom_changes;
     let pending = match ms.live_users() {
-        Ok(users) => pending_in(live_xml, &users)?,
+        Ok(users) => pending_in(compiled, &users)?,
         Err(e) if refuse => return Err(e.context(UNREADABLE)),
         Err(e) => {
             say(&format!(

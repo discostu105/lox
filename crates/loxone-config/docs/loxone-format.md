@@ -503,6 +503,19 @@ Evidence: the house config, the 133 corpus configs (113 with at least one
 `Notification`), and oracle session 15 (Config 17.2.8: a notification
 created in *Messages*, placed on a page, a recipient ticked, saved).
 
+## Users changed in the app
+
+A user made in the app is a set of custom changes in `/sys/custom`:
+
+- `<User>.LoxCC`: the whole `User`, `WF=` `16384` plus `0x1000000`.
+- `<UserCaption>.LoxCC`: the caption, `WF=` marked the same way, holding just
+  that user. This copy is older: it has no password yet.
+- `<UserGroup>.LoxCC` for each group the user joined: the whole group with the
+  new `User=` and `LEd=`. Its `WF=` is **not** marked.
+
+All are `V="179"` in a program saved as `V="178"`. Source: live, firmware
+17.3, 2026-12-06, one sample. `lox config push` folds them into the upload.
+
 ## Automatic Designer rules: `<C Type="AutopilotRule" APC=…>`
 
 The app's *Automatic Designer* (German "Automatik Designer"; the feature
