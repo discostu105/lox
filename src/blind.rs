@@ -399,6 +399,47 @@ mod tests {
         fn sleep(&mut self, _: Duration) {}
     }
 
+    /// Reads the state once, then fails.
+    struct LosesState(bool);
+
+    impl BlindIo for LosesState {
+        fn read(&mut self) -> Result<Option<BlindState>> {
+            if std::mem::replace(&mut self.0, true) {
+                anyhow::bail!("timeout")
+            }
+            Ok(Some(BlindState::default()))
+        }
+        fn send(&mut self, _: &str) -> Result<Value> {
+            Ok(json!({"LL": {"Code": "200"}}))
+        }
+        fn sleep(&mut self, _: Duration) {}
+    }
+
+    #[test]
+    fn a_state_that_cannot_be_read_is_not_checked() {
+        // before sending: just send
+        let t = full_travel(&mut LosesState(true), Direction::Up).unwrap();
+        assert!(t.ok && t.state.is_none());
+        assert_eq!(t.commands, ["FullUp"]);
+        // while checking: the command was taken, so it counts
+        let t = full_travel(&mut LosesState(false), Direction::Up).unwrap();
+        assert!(t.ok && !t.retried && t.state.is_none());
+        assert_eq!(t.commands, ["FullUp"]);
+    }
+
+    #[test]
+    fn direction_names_and_commands() {
+        assert_eq!(Direction::Up.command(), "FullUp");
+        assert_eq!(Direction::Down.as_str(), "down");
+        assert_eq!(
+            travel_direction(&crate::actions::parse_blind("close", None).unwrap()),
+            Some(Direction::Down)
+        );
+        assert_eq!(travel_direction(&Action::Blind(BlindCmd::Stop)), None);
+        assert!(is_blind_type("CentralJalousie"));
+        assert!(!is_blind_type("Gate"));
+    }
+
     #[test]
     fn a_refused_command_ends_the_travel() {
         let mut io = Scripted {
