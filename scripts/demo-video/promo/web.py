@@ -213,7 +213,7 @@ def assistant(c):
     c.wait(0.3)
     c.click(c.page.get_by_role("button", name="Assistant", exact=True), after=0.4)
     c.page.get_by_label("Message").click()
-    c.type("Make the evening light warmer", gap=0.03)
+    c.type("Add a cosy mood for late evenings: warm and dim", gap=0.025)
     c.wait(0.2)
     c.click(c.page.get_by_role("button", name="Send"), after=0.1)
     chat = c.page.get_by_role("complementary", name="Assistant")
@@ -225,7 +225,8 @@ def assistant(c):
     c.wait(1.2)
     c.click(apply, after=0.0)
     with c.fit(1.5):
-        chat.get_by_text("Applied").wait_for(timeout=120_000)
+        # the whole text: a model's answer may say "applied" too
+        chat.get_by_text("Applied", exact=True).wait_for(timeout=120_000)
     c.wait(1.0)
 
 
