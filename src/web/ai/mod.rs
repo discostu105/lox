@@ -12,6 +12,7 @@ mod tools;
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -25,6 +26,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::sync::oneshot;
 
+use super::trace::Span;
 use super::workspace::{Draft, Edit, Workspace};
 use super::{Api, App, Failure, S, blocking, idle, refused, require_login, set_draft, upstream};
 use llm::{Client, Trouble};
@@ -338,6 +340,10 @@ async fn undo(State(app): S, Path((id, n)): Path<(String, usize)>) -> Api {
             m.clone()
         })
     };
+    // a hint that the answer was wrong
+    let span = app.trace.start("agent.undo", "CHAIN");
+    span.set("session.id", id.clone());
+    span.ok();
     if let Some(m) = m {
         ai.save(&id);
         ai.show(&app, &id, n, &m);
@@ -361,7 +367,16 @@ impl Drop for Release {
 async fn work(app: Arc<App>, chat: String, seen: Seen, mut stopped: oneshot::Receiver<()>) {
     let _release = Release(app.clone());
     let Some(ai) = &app.ai else { return };
-    let mut thinking = tokio::spawn(think(app.clone(), chat.clone(), seen));
+    let span = app.trace.start("agent.turn", "AGENT");
+    span.set("session.id", chat.clone());
+    let tally = Arc::new(Tally::default());
+    let mut thinking = tokio::spawn(think(
+        app.clone(),
+        chat.clone(),
+        seen,
+        span.clone(),
+        tally.clone(),
+    ));
     let end = tokio::select! {
         r = &mut thinking => match r {
             Ok(r) => r,
@@ -379,6 +394,19 @@ async fn work(app: Arc<App>, chat: String, seen: Seen, mut stopped: oneshot::Rec
             Err(e) => Err((Status::Failed, format!("{e:#}."))),
         },
     });
+    match &end {
+        Ok(change) => {
+            span.ok();
+            let files = change.as_ref().map_or(0, |c| c.files.len());
+            span.count("files_changed", files as u64);
+        }
+        // not a problem
+        Err((Status::Stopped, _)) => span.set("stopped", true),
+        Err((_, why)) => {
+            eprintln!("lox web: the assistant failed: {why}");
+            span.failed("assistant failed", why);
+        }
+    }
     ai.update(&app, &chat, |m| match end {
         Ok(change) => {
             m.status = Status::Done;
@@ -389,6 +417,13 @@ async fn work(app: Arc<App>, chat: String, seen: Seen, mut stopped: oneshot::Rec
             m.note = Some(format!("{why} Nothing was changed."));
         }
     });
+    let last = (ai.chats.lock().unwrap().get(&chat))
+        .and_then(|c| Some(c.messages.last()?.text()))
+        .unwrap_or_default();
+    span.output(&last);
+    span.count("llm_calls", tally.asks.load(Ordering::Relaxed));
+    span.count("tool_calls", tally.calls.load(Ordering::Relaxed));
+    span.end();
     ai.save(&chat);
 }
 
@@ -405,7 +440,14 @@ fn failed(why: impl Into<String>) -> (Status, String) {
     (Status::Failed, why.into())
 }
 
-async fn think(app: Arc<App>, chat: String, seen: Seen) -> End {
+/// For the trace, however a run ends.
+#[derive(Default)]
+struct Tally {
+    asks: AtomicU64,
+    calls: AtomicU64,
+}
+
+async fn think(app: Arc<App>, chat: String, seen: Seen, span: Span, tally: Arc<Tally>) -> End {
     let Some(ai) = &app.ai else { return Ok(None) };
     let rt = tokio::runtime::Handle::current();
     let a = app.clone();
@@ -421,13 +463,18 @@ async fn think(app: Arc<App>, chat: String, seen: Seen) -> End {
     messages.extend(history(ai, &chat));
     let tools = tools::schema();
     let (mut tokens, mut fixes) = (0, 0);
-    for _ in 0..ai.limits.asks {
+    for n in 0..ai.limits.asks {
         for m in &mut messages {
             if let Some(t) = m["content"].as_str() {
                 m["content"] = turn.redact.values(t).into();
             }
         }
-        let reply = ask(&app, ai, &chat, &messages, &tools).await?;
+        if n == 0 {
+            let asked = messages.last().and_then(|m| m["content"].as_str());
+            span.input(asked.unwrap_or_default());
+        }
+        tally.asks.fetch_add(1, Ordering::Relaxed);
+        let reply = ask(&app, ai, &chat, &messages, &tools, &span).await?;
         ai.save(&chat);
         tokens += reply.tokens;
         if reply.calls.is_empty() {
@@ -450,6 +497,7 @@ async fn think(app: Arc<App>, chat: String, seen: Seen) -> End {
                 }
                 Err(e) => {
                     fixes += 1;
+                    span.event("The change does not compile");
                     messages.push(json!({"role": "assistant", "content": reply.text}));
                     messages.push(json!({"role": "user", "content": format!(
                         "(From lox, not the user:) Your changes do not compile. Fix them, or take them back with `start_over`:\n{}",
@@ -476,6 +524,14 @@ async fn think(app: Arc<App>, chat: String, seen: Seen) -> End {
                 "tool_calls": calls,
             }));
             for call in reply.calls {
+                tally.calls.fetch_add(1, Ordering::Relaxed);
+                let s = span.child("tool.call", "TOOL");
+                // a model may make up a name
+                if tools::known(&call.name) {
+                    s.set("tool.name", call.name.clone());
+                }
+                s.set("session.id", chat.clone());
+                s.input(&call.args);
                 let id = call.id.clone();
                 let (t, result) = off(move || {
                     let result = tools::run(&mut turn, &call.name, &call.args);
@@ -486,10 +542,17 @@ async fn think(app: Arc<App>, chat: String, seen: Seen) -> End {
                 let text = match result {
                     Ok(a) => {
                         ai.update(&app, &chat, |m| step(&mut m.parts, a.step));
+                        s.ok();
                         a.text
                     }
-                    Err(e) => format!("Error: {}", turn.safe(&format!("{e:#}"))),
+                    Err(e) => {
+                        let e = turn.safe(&format!("{e:#}"));
+                        s.failed("tool failed", &e);
+                        format!("Error: {e}")
+                    }
                 };
+                s.output(&turn.redact.values(&text));
+                s.end();
                 messages.push(json!({"role": "tool", "tool_call_id": id, "content": text}));
             }
         }
@@ -558,6 +621,7 @@ async fn ask(
     chat: &str,
     messages: &[Value],
     tools: &Value,
+    turn: &Span,
 ) -> Result<llm::Reply, (Status, String)> {
     let start = ai
         .chats
@@ -578,9 +642,12 @@ async fn ask(
                 }
             });
         };
+        let span = turn.child("llm.chat", "LLM");
+        span.set("session.id", chat.to_string());
+        span.messages(messages, tools);
         let reply = ai
             .client
-            .ask(messages, tools, |t| {
+            .ask(messages, tools, &span, |t| {
                 text.push_str(t);
                 if shown.elapsed() >= PACE {
                     shown = Instant::now();
@@ -588,6 +655,15 @@ async fn ask(
                 }
             })
             .await;
+        if let Ok(r) = &reply {
+            let calls: Vec<Value> = (r.calls.iter())
+                .map(|c| json!({"id": c.id, "function": {"name": c.name, "arguments": c.args}}))
+                .collect();
+            let m = json!({"role": "assistant", "content": r.text, "tool_calls": calls});
+            span.message("llm.output_messages.0.message", &m);
+            span.output(&r.text);
+        }
+        span.end();
         match reply {
             Ok(r) => {
                 if r.cut && r.calls.is_empty() {

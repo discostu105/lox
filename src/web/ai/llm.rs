@@ -7,6 +7,8 @@ use anyhow::{Context, Result, bail};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use super::super::trace::Span;
+
 /// How long the service may say nothing.
 const SILENCE: Duration = Duration::from_secs(90);
 const MAX_ANSWER_TOKENS: u32 = 8000;
@@ -79,6 +81,7 @@ pub struct Reply {
     pub text: String,
     pub calls: Vec<Call>,
     pub tokens: u64,
+    pub usage: Option<Usage>,
     /// It ended because it got too long
     pub cut: bool,
 }
@@ -146,12 +149,34 @@ struct FunctionDelta {
     arguments: Option<String>,
 }
 
-#[derive(Deserialize)]
-struct Usage {
+#[derive(Debug, Deserialize)]
+pub struct Usage {
     #[serde(default)]
-    prompt_tokens: u64,
+    pub prompt_tokens: u64,
     #[serde(default)]
-    completion_tokens: u64,
+    pub completion_tokens: u64,
+    #[serde(default)]
+    prompt_tokens_details: Value,
+    /// In dollars. Not every service says
+    #[serde(default)]
+    cost: Value,
+}
+
+impl Usage {
+    /// Read from the cache, and written to it
+    pub fn cached(&self) -> (u64, u64) {
+        let d = &self.prompt_tokens_details;
+        let n = |names: &[&str]| names.iter().find_map(|k| d[*k].as_u64()).unwrap_or(0);
+        (
+            n(&["cached_tokens", "cached_read_tokens"]),
+            n(&["cache_write_tokens", "cached_write_tokens"]),
+        )
+    }
+
+    pub fn cost(&self) -> Option<f64> {
+        let c = &self.cost;
+        c.as_f64().or(c["total_cost"].as_f64())
+    }
 }
 
 impl Client {
@@ -174,8 +199,45 @@ impl Client {
         m.contains("anthropic") || m.contains("claude")
     }
 
-    /// Ask once. `text` gets the answer's text as it comes in.
+    /// Ask once. `text` gets the answer's text as it comes in, `span` what it took.
     pub async fn ask(
+        &self,
+        messages: &[Value],
+        tools: &Value,
+        span: &Span,
+        mut text: impl FnMut(&str),
+    ) -> Result<Reply, Trouble> {
+        span.model(&self.settings.model);
+        let mut first = true;
+        let reply = self
+            .stream(messages, tools, |t| {
+                if std::mem::take(&mut first) {
+                    span.event("First text");
+                }
+                text(t)
+            })
+            .await;
+        match &reply {
+            Ok(r) => {
+                if let Some(u) = &r.usage {
+                    let (read, written) = u.cached();
+                    span.count("llm.token_count.prompt", u.prompt_tokens);
+                    span.count("llm.token_count.completion", u.completion_tokens);
+                    span.count("llm.token_count.prompt_details.cache_read", read);
+                    span.count("llm.token_count.prompt_details.cache_write", written);
+                    if let Some(c) = u.cost() {
+                        span.set("llm.cost.total", c);
+                    }
+                }
+                span.count("llm.token_count.total", r.tokens);
+                span.ok();
+            }
+            Err(t) => span.failed("AI service", &t.text),
+        }
+        reply
+    }
+
+    async fn stream(
         &self,
         messages: &[Value],
         tools: &Value,
@@ -288,6 +350,7 @@ impl Client {
         }
         if let Some(u) = c.usage {
             reply.tokens = u.prompt_tokens + u.completion_tokens;
+            reply.usage = Some(u);
         }
         let mut ended = false;
         for choice in c.choices {

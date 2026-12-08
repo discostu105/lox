@@ -242,6 +242,15 @@ pub fn state_text(format: Option<&str>, state: &str, v: f64) -> Option<String> {
     }
 }
 
+/// The OTLP exporters' HTTP client (reqwest 0.13) takes TLS from rustls without a
+/// built-in crypto provider: install ring, as the Miniserver connection does.
+/// A provider installed before stays.
+pub fn install_tls_provider() {
+    // deprecated for its lack of post-quantum key exchange; the alternative needs a C toolchain
+    #[allow(deprecated)]
+    let _ = rustls::crypto::ring::default_provider().install_default();
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

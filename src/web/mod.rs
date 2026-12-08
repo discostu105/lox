@@ -22,6 +22,7 @@ mod save;
 mod settings;
 mod source;
 mod switches;
+mod trace;
 mod upstream;
 mod workspace;
 
@@ -94,6 +95,9 @@ pub enum WebCmd {
         /// Language model that understands speech, to speak to the assistant
         #[arg(long, env = "LOX_WEB_AI_SPEECH_MODEL", value_name = "MODEL")]
         ai_speech_model: Option<String>,
+        /// Traces also hold what you and the assistant say. OTEL_EXPORTER_OTLP_ENDPOINT turns traces on
+        #[arg(long, env = "LOX_WEB_TRACE_CONTENT")]
+        trace_content: bool,
     },
 }
 
@@ -106,6 +110,7 @@ pub fn cmd_web(ctx: &RunContext, action: WebCmd) -> Result<()> {
         ai_model,
         ai_auth,
         ai_speech_model,
+        trace_content,
     } = action;
     let mut ai = ai::llm::Settings::new(
         ai_url,
@@ -157,10 +162,11 @@ pub fn cmd_web(ctx: &RunContext, action: WebCmd) -> Result<()> {
         ai: ai
             .map(|s| ai::Assistant::new(s, data.join("chats"), ai::Limits::default()))
             .transpose()?,
+        trace: trace::Tracing::new(trace_content)?,
     });
 
     let rt = tokio::runtime::Runtime::new()?;
-    rt.block_on(async {
+    let end = rt.block_on(async {
         let listener = tokio::net::TcpListener::bind(listen)
             .await
             .with_context(|| format!("Cannot listen on {listen}"))?;
@@ -178,7 +184,9 @@ pub fn cmd_web(ctx: &RunContext, action: WebCmd) -> Result<()> {
             _ = stopped() => {}
         }
         app.hub.save().context("Cannot save the activity")
-    })
+    });
+    app.trace.close();
+    end
 }
 
 /// Ctrl+C, or SIGTERM from a container runtime.
@@ -214,6 +222,7 @@ struct App {
     kept: Mutex<Vec<String>>,
     /// `None`: not set up
     ai: Option<ai::Assistant>,
+    trace: trace::Tracing,
 }
 
 impl App {
@@ -968,6 +977,8 @@ fn start_save(
     if draft.files.is_empty() && app.kept.lock().unwrap().is_empty() && taken.is_none() {
         return Err(refused(anyhow::anyhow!("There is nothing to save.")));
     }
+    let span = app.trace.start("save", "CHAIN");
+    span.count("files", draft.files.len() as u64);
     let running = |step: &str| Saving {
         running: true,
         step: step.into(),
@@ -976,10 +987,13 @@ fn start_save(
     progress(&app, running("Starting"));
     tokio::spawn(async move {
         let _busy = busy;
-        let a = app.clone();
+        let (a, s) = (app.clone(), span.clone());
         let done = tokio::task::spawn_blocking(move || {
             let ms = (a.miniserver)();
-            let say = |step: &str| progress(&a, running(step));
+            let say = |step: &str| {
+                s.event(step);
+                progress(&a, running(step))
+            };
             say("Looking for changes from outside");
             let (found, fitted) = outside::look(&*ms, &project, &draft, &Choices::new())?;
             if undoes.is_some() {
@@ -1011,6 +1025,7 @@ fn start_save(
                 None if only_app => "Take over changes from the app".into(),
                 None => changes.subject(),
             };
+            s.input(&subject);
             save::save(
                 &found.reuse(&*ms),
                 &project,
@@ -1024,6 +1039,20 @@ fn start_save(
         .await
         .map_err(anyhow::Error::from)
         .and_then(|r| r);
+        match &done {
+            Ok(saved) => {
+                span.ok();
+                if let Some(w) = &saved.warning {
+                    eprintln!("lox web: saved, but: {w}");
+                    span.event("warning");
+                }
+            }
+            Err(e) => {
+                eprintln!("lox web: the save failed: {e:#}");
+                span.failed("save failed", &format!("{e:#}"));
+            }
+        }
+        span.end();
         let end = match done {
             Ok(saved) => Saving {
                 step: "Saved".into(),
@@ -1277,6 +1306,7 @@ mod access_tests {
             outside: Mutex::default(),
             kept: Mutex::default(),
             ai: None,
+            trace: Default::default(),
         });
         let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let url = format!("http://{}", l.local_addr().unwrap());
