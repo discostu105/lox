@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use anyhow::{Context, Result, anyhow, bail};
 use loxone_config::access::{AccessChange, Change, Subject};
-use loxone_config::logic::{ArgItem, BindingKind, Item, Module, Value};
+use loxone_config::logic::{ArgItem, BindingKind, Item, Module, RuleMerge, Value};
 use loxone_config::{LoxoneDoc, Project, archive, diff, port_names};
 use serde::Serialize;
 
@@ -37,6 +37,8 @@ pub struct Outside {
     pub changes: Vec<String>,
     /// Changed on the Miniserver, where the source says something else
     pub conflicts: Vec<Conflict>,
+    /// The program comes from another version of Loxone Config
+    pub version: Option<NewVersion>,
     /// The changes touch doors, alarms and the like
     pub careful: bool,
     /// Why it may not be everything
@@ -45,6 +47,49 @@ pub struct Outside {
     pub error: Option<String>,
     #[serde(skip)]
     live: Option<Arc<Live>>,
+}
+
+/// A version of Loxone Config that the project does not know yet.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct NewVersion {
+    pub from: String,
+    pub to: String,
+    /// lox knows the blocks of this version
+    pub tested: bool,
+    /// As the program has it
+    #[serde(skip)]
+    raw: String,
+}
+
+impl NewVersion {
+    fn of(project: &Project, live: &LoxoneDoc) -> Result<Option<NewVersion>> {
+        let pinned = config_push::load_lock(project)?.target.config_version;
+        let (Some(from), Some(to)) = (pinned, live.config_version()) else {
+            return Ok(None);
+        };
+        Ok((from != to).then(|| NewVersion {
+            from: dotted(&from),
+            to: dotted(&to),
+            tested: live.block_version().is_some_and(|v| {
+                loxone_config::connectors::VERIFIED_BLOCK_VERSIONS.contains(&v.as_str())
+            }),
+            raw: to,
+        }))
+    }
+}
+
+/// `17031112` as Loxone Config shows it: 17.3.11.12.
+fn dotted(version: &str) -> String {
+    match version.parse::<u32>() {
+        Ok(n) if version.len() == 8 => format!(
+            "{}.{}.{}.{}",
+            n / 1_000_000,
+            n / 10_000 % 100,
+            n / 100 % 100,
+            n % 100
+        ),
+        _ => version.to_string(),
+    }
 }
 
 /// Something changed in the app.
@@ -77,6 +122,7 @@ impl Outside {
             && self.app.is_empty()
             && self.changes.is_empty()
             && self.conflicts.is_empty()
+            && self.version.is_none()
     }
 
     /// Whether only changes from the app are open, and a save can keep them.
@@ -433,10 +479,36 @@ fn differences(a: &LoxoneDoc, b: &LoxoneDoc) -> BTreeMap<String, String> {
                 })
             })
             .collect();
+        let refs = outputs_of_refs(a, b);
         // by the input: a wire can come back by another way
         for w in d.wires_added.iter().chain(&d.wires_removed) {
-            let owner = owners.get(&w.to_port).map_or("", |o| o);
-            add(format!("wire {}", w.to_port), owner);
+            let to = refs.get(&w.to_port).unwrap_or(&w.to_port);
+            let owner = owners.get(to).map_or("", |o| o);
+            add(format!("wire {to}"), owner);
+        }
+    }
+    out
+}
+
+/// The input of each `OutputRef` that feeds one port, and that port.
+fn outputs_of_refs(a: &LoxoneDoc, b: &LoxoneDoc) -> BTreeMap<String, String> {
+    let mut feeds: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    for w in a.wires().into_iter().chain(b.wires()) {
+        feeds.entry(w.from_port).or_default().insert(w.to_port);
+    }
+    let mut out = BTreeMap::new();
+    for doc in [a, b] {
+        for o in doc.objects() {
+            if o.block_type != "OutputRef" {
+                continue;
+            }
+            let ports = (doc.element_at(&o.path)).map_or(Vec::new(), loxone_config::doc::ports);
+            let port = |key: &str| ports.iter().find(|p| p.key == key).map(|p| &p.uuid);
+            if let (Some(ai), Some(aq)) = (port("AI"), port("AQ"))
+                && let Some(to) = feeds.get(aq).filter(|to| to.len() == 1)
+            {
+                out.insert(ai.clone(), to.first().expect("one").clone());
+            }
         }
     }
     out
@@ -448,6 +520,7 @@ struct Meeting {
     live: LoxoneDoc,
     /// What changed on the Miniserver
     theirs: BTreeMap<String, String>,
+    version: Option<NewVersion>,
 }
 
 impl Meeting {
@@ -457,9 +530,27 @@ impl Meeting {
         let (base, live) = (LoxoneDoc::parse(&base)?, LoxoneDoc::parse(xml)?);
         Ok(Meeting {
             theirs: differences(&base, &live),
+            version: NewVersion::of(project, &live)?,
             base,
             live,
         })
+    }
+
+    fn plan(
+        &self,
+        project: &Project,
+        sources: &[(PathBuf, String)],
+        source_wins: bool,
+    ) -> Result<RuleMerge> {
+        let version = self.version.as_ref().map(|v| v.raw.clone());
+        config_push::plan_merge(
+            project,
+            sources,
+            &self.base,
+            &self.live,
+            source_wins,
+            version,
+        )
     }
 
     /// What the source would change on the Miniserver.
@@ -468,7 +559,7 @@ impl Meeting {
         project: &Project,
         sources: &[(PathBuf, String)],
     ) -> Result<BTreeMap<String, String>> {
-        let plan = config_push::plan_merge(project, sources, &self.base, &self.live, true)?;
+        let plan = self.plan(project, sources, true)?;
         Ok(differences(&self.live, &LoxoneDoc::parse(&plan.out)?))
     }
 
@@ -606,8 +697,9 @@ fn value_like(old: &Value, new: &str) -> Result<Value> {
 
 fn compare(project: &Project, project_file: &Path, xml: &[u8], out: &mut Outside) -> Result<()> {
     let m = Meeting::new(project, xml)?;
+    out.version = m.version.clone();
     // users and access alone: a save keeps them as they are
-    if m.theirs.is_empty() {
+    if m.theirs.is_empty() && m.version.is_none() {
         return Ok(());
     }
     let ws = Workspace::open(project_file, &Draft::default())?;
@@ -626,6 +718,18 @@ fn compare(project: &Project, project_file: &Path, xml: &[u8], out: &mut Outside
         Logic::parse(&m.live.to_bytes())?,
     );
     let kinds = logic::change_kinds(&before, &after);
+    let label = |uuid: &str| {
+        if after.blocks.contains_key(uuid) {
+            after.label(uuid)
+        } else {
+            before.label(uuid)
+        }
+    };
+    // a wire is about its end, whatever block its line is on
+    let about = |l: &logic::DiffLine, uuid: &str| {
+        l.block.as_deref() == Some(uuid)
+            || (!uuid.is_empty() && l.text.contains(&format!("→ {}.", label(uuid))))
+    };
     out.changes = kinds
         .rules
         .iter()
@@ -638,7 +742,7 @@ fn compare(project: &Project, project_file: &Path, xml: &[u8], out: &mut Outside
             kinds
                 .other
                 .iter()
-                .filter(|l| !l.block.as_ref().is_some_and(|b| undone.contains(b)))
+                .filter(|l| !undone.iter().any(|u| about(l, u)))
                 .map(|l| plain(&l.text)),
         )
         .collect();
@@ -657,15 +761,11 @@ fn compare(project: &Project, project_file: &Path, xml: &[u8], out: &mut Outside
             .iter()
             .find(|l| l.uuid == *uuid)
             .map_or(Vec::new(), |l| l.moods.clone());
-        let label = if after.blocks.contains_key(uuid) {
-            after.label(uuid)
-        } else {
-            before.label(uuid)
-        };
+        let label = label(uuid);
         let mut lines: Vec<String> = kinds
             .other
             .iter()
-            .filter(|l| l.block.as_ref() == Some(uuid))
+            .filter(|l| about(l, uuid))
             .filter(|l| moods.is_empty() || !l.text.contains(" · mood"))
             .map(|l| plain(&l.text).replacen(&format!("{label} · "), "", 1))
             .collect();
@@ -685,7 +785,8 @@ fn compare(project: &Project, project_file: &Path, xml: &[u8], out: &mut Outside
             uuid: uuid.clone(),
         });
     }
-    if out.changes.is_empty() && undone.is_empty() && out.blocked.is_empty() {
+    if out.changes.is_empty() && undone.is_empty() && out.blocked.is_empty() && m.version.is_none()
+    {
         out.changes
             .push("Something that lox does not show in detail".into());
     }
@@ -894,11 +995,9 @@ pub fn settle(
 ) -> Result<Settled> {
     let project = Project::load(project_file)?;
     let root = &project.root;
-    let Some(live) = found
-        .live
-        .as_ref()
-        .filter(|_| !found.changes.is_empty() || !found.conflicts.is_empty())
-    else {
+    let Some(live) = found.live.as_ref().filter(|_| {
+        !found.changes.is_empty() || !found.conflicts.is_empty() || found.version.is_some()
+    }) else {
         bail!("Nothing is open. Check again.");
     };
     if !found.blocked.is_empty() || !found.files.is_empty() {
@@ -914,7 +1013,7 @@ pub fn settle(
             None => bail!("Choose what happens with {}.", c.title),
         }
     }
-    if (found.careful || !kept.is_empty()) && !confirmed {
+    if (found.careful || !kept.is_empty() || found.version.is_some()) && !confirmed {
         bail!("This needs a confirmation.");
     }
     save::check_clean(root)?;
@@ -927,9 +1026,8 @@ pub fn settle(
         ws = m.lift(&project, project_file, &ours, &take)?;
     }
     let files = sources(&project, &ws)?;
-    let source_wins = !kept.is_empty()
-        || config_push::plan_merge(&project, &files, &m.base, &m.live, false).is_err();
-    let plan = config_push::plan_merge(&project, &files, &m.base, &m.live, source_wins)?;
+    let source_wins = !kept.is_empty() || m.plan(&project, &files, false).is_err();
+    let plan = m.plan(&project, &files, source_wins)?;
     // nothing but what the person chose
     let undone = m.undone(&differences(&m.live, &LoxoneDoc::parse(&plan.out)?));
     if undone.iter().any(|u| choices.get(u) != Some(&Side::Keep)) {
@@ -970,6 +1068,7 @@ pub fn settle(
                 dry_run: false,
                 backup_dir: None,
                 source_wins,
+                accept_version: m.version.as_ref().map(|v| v.raw.clone()),
             };
             config_push::merge(&**live, &opts, true)
         });
@@ -977,7 +1076,9 @@ pub fn settle(
         undo.restore().context("Cannot put the source back")?;
         return Err(e);
     }
+    let only_version = found.changes.is_empty() && found.conflicts.is_empty();
     let subject = match (kept.len(), take.len()) {
+        _ if only_version => "Accept a new version of Loxone Config",
         (0, _) => "Take over changes from the Miniserver",
         (_, 0) => "Keep the source over changes on the Miniserver",
         _ => "Take over some changes from the Miniserver",
@@ -1029,6 +1130,12 @@ impl Backup {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn versions_as_loxone_config_shows_them() {
+        assert_eq!(dotted("17031112"), "17.3.11.12");
+        assert_eq!(dotted("9030101"), "9030101");
+    }
 
     #[test]
     fn a_relay_is_no_gate() {

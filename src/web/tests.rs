@@ -1034,6 +1034,47 @@ async fn a_change_the_source_does_not_own_is_taken_over() {
 }
 
 #[tokio::test]
+async fn a_new_version_of_loxone_config_is_accepted_once() {
+    for other_change in [false, true] {
+        let h = start().await;
+        h.with_limits().await;
+        let old = h.program();
+        let at = old.find("ConfigVersion=\"").unwrap() + 15;
+        let from = &old[at..at + 8];
+        h.config(
+            &format!("ConfigVersion=\"{from}\""),
+            "ConfigVersion=\"17990102\"",
+        );
+        if other_change {
+            h.config("Title=\"LED-Streifen\"", "Title=\"Streifen\"");
+        }
+        h.draft("Roman").await;
+        let s = h.save().await;
+        assert!(s["error"].as_str().unwrap().contains("outside"), "{s}");
+        let v = h.get("outside").await;
+        assert_eq!(v["version"]["to"], "17.99.1.2", "{v}");
+        assert_eq!(v["blocked"], json!([]), "{v}");
+        assert_eq!(
+            v["changes"].as_array().unwrap().len(),
+            other_change as usize
+        );
+
+        let (status, e) = h.settle(json!({}), false).await;
+        assert_eq!(status, 422, "a person has to say yes: {e}");
+        let (status, v) = h.settle(json!({}), true).await;
+        assert_eq!((status, &v["version"]), (200, &Value::Null), "{v}");
+        assert_eq!(git(&h.root, &["status", "--porcelain"]), "");
+        // the draft still compiles, and saves
+        assert_eq!(h.get("draft").await["error"], Value::Null);
+        let s = h.save().await;
+        assert_eq!(s["error"], Value::Null, "{s}");
+        assert!(h.program().contains("Roman"));
+        assert!(h.program().contains("ConfigVersion=\"17990102\""));
+        assert_eq!(h.check().await["version"], Value::Null);
+    }
+}
+
+#[tokio::test]
 async fn an_answer_to_an_old_look_is_refused() {
     let h = start().await;
     h.config("Title=\"LED-Streifen\"", "Title=\"Streifen\"");
@@ -1355,7 +1396,7 @@ bad = Licht(titel: \"Bad\")
 /// A house to try the pages with, without a Miniserver:
 /// `cargo test web::tests::demo -- --ignored`, then http://127.0.0.1:8490
 ///
-/// `LOX_DEMO` is what changed outside: `git`, `config`, `app` or `users`. `ai` adds an
+/// `LOX_DEMO` is what changed outside: `git`, `config`, `version`, `app` or `users`. `ai` adds an
 /// assistant that follows a script.
 ///
 /// To try the assistant with a language model and another house:
@@ -1382,6 +1423,9 @@ async fn demo() {
                 )],
                 "Rename a mood",
             );
+        }
+        Ok("version") => {
+            h.config("ConfigVersion=\"1", "ConfigVersion=\"2");
         }
         Ok("config") => {
             h.with_limits().await;

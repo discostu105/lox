@@ -25,7 +25,9 @@ struct MirrorRoute {
 /// direct, which Loxone Config accepts. A ref on another page is someone
 /// else's visual. Symmetric for actors: a wire into an extern port that the
 /// base feeds from an OutputRef's `AQ` lands on that ref's `AI` instead,
-/// the ref on the *writer's* page.
+/// the ref on the *writer's* page. So does a wire to an object with an idle
+/// `OutputRef` on that page: a save in Loxone Config would put the ref's
+/// `AQ` in place of a direct wire.
 struct Routes<'a> {
     pages_idx: Vec<(&'a [usize], &'a str)>,
     path_by_uuid: BTreeMap<&'a str, &'a [usize]>,
@@ -33,6 +35,8 @@ struct Routes<'a> {
     in_routes: BTreeMap<String, Vec<MirrorRoute>>,
     /// OutputRefs that feed a sink port, keyed by that port.
     out_routes: BTreeMap<String, Vec<MirrorRoute>>,
+    /// OutputRefs without any wire, keyed by the object they mirror.
+    idle: BTreeMap<String, Vec<MirrorRoute>>,
 }
 
 impl<'a> Routes<'a> {
@@ -56,6 +60,11 @@ impl<'a> Routes<'a> {
             .collect();
         let mut in_routes: BTreeMap<String, Vec<MirrorRoute>> = BTreeMap::new();
         let mut aq_of_outputref: BTreeMap<String, MirrorRoute> = BTreeMap::new();
+        let mut idle: BTreeMap<String, Vec<MirrorRoute>> = BTreeMap::new();
+        let wired: BTreeSet<&str> = all_base_wires
+            .iter()
+            .flat_map(|w| [w.from_port.as_str(), w.to_port.as_str()])
+            .collect();
         for o in routed_objects {
             if managed_uuids.contains(o.uuid.as_str())
                 || !matches!(
@@ -83,15 +92,22 @@ impl<'a> Routes<'a> {
                     }
                 }
             } else if let (Some(aq), Some(ai)) = (port("AQ"), port("AI")) {
-                aq_of_outputref.insert(
-                    aq.uuid.clone(),
-                    MirrorRoute {
-                        port: ai.uuid.clone(),
-                        ref_uuid: o.uuid.clone(),
-                        page,
-                        feeds: Some(aq.uuid.clone()),
-                    },
-                );
+                let route = MirrorRoute {
+                    port: ai.uuid.clone(),
+                    ref_uuid: o.uuid.clone(),
+                    page,
+                    feeds: Some(aq.uuid.clone()),
+                };
+                if o.block_type == "OutputRef"
+                    && !wired.contains(aq.uuid.as_str())
+                    && !wired.contains(ai.uuid.as_str())
+                    && let Some(target) = el.attr("Ref")
+                {
+                    idle.entry(target.to_string())
+                        .or_default()
+                        .push(route.clone());
+                }
+                aq_of_outputref.insert(aq.uuid.clone(), route);
             }
         }
         // From the base's wires: a managed sink (a Modbus actuator) lost
@@ -110,7 +126,32 @@ impl<'a> Routes<'a> {
             path_by_uuid,
             in_routes,
             out_routes,
+            idle,
         }
+    }
+
+    /// The one idle OutputRef of `to`'s object on `page`, when nothing else
+    /// feeds that port.
+    fn idle_for(
+        &self,
+        doc: &LoxoneDoc,
+        to: &ResolvedPort,
+        page: Option<&String>,
+    ) -> Option<MirrorRoute> {
+        let local: Vec<&MirrorRoute> = self
+            .idle
+            .get(&to.owner_uuid)?
+            .iter()
+            .filter(|r| page.is_some() && r.page.as_ref() == page)
+            .collect();
+        let [one] = local[..] else { return None };
+        // an actor's one input
+        let el = doc.element_at(self.path_by_uuid.get(to.owner_uuid.as_str())?)?;
+        let first = ports(el).into_iter().next()?;
+        (first.uuid == to.port_uuid
+            && matches!(first.key.as_str(), "I" | "AI")
+            && first.inputs.is_empty())
+        .then(|| one.clone())
     }
 
     /// The page the object at `path` sits on.
@@ -370,11 +411,13 @@ fn route_through_mirrors(
             }
         }
     }
+    let mut routed = false;
     if let Some(cands) = out_routes.get(&to.port_uuid) {
         let from_page = page_of_endpoint(&from_ref.slug, &from.owner_uuid);
         let pin = |c: &MirrorRoute| base_wires.contains(&(from.port_uuid.clone(), c.port.clone()));
         match pick_route(cands, from_page.as_ref(), &pin) {
             Ok(Some(r)) => {
+                routed = true;
                 // A managed sink is fed by the ref again, and so is an
                 // extern whose distribution wire a withdrawn route took
                 // along: this base predates that compile's deployment.
@@ -406,6 +449,20 @@ fn route_through_mirrors(
             Err(refs) => {
                 return Err(route_err("sink", to_ref.to_string(), refs));
             }
+        }
+    }
+    if !routed {
+        let from_page = page_of_endpoint(&from_ref.slug, &from.owner_uuid);
+        if let Some(r) = routes.idle_for(doc, to, from_page.as_ref()) {
+            let aq = r.feeds.clone().expect("an OutputRef feeds its object");
+            lock.removed_wires.remove(&LockedWire {
+                from: aq.clone(),
+                to: to.port_uuid.clone(),
+            });
+            add_wire(doc, &to.owner_uuid, &to.port_uuid, &aq, None, &[])?;
+            to.owner_uuid = r.ref_uuid;
+            to.port_uuid = r.port;
+            to.is_extern = true;
         }
     }
     // Reverse-recorded distributions (API connectors): there the

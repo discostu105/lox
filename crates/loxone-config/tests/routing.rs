@@ -574,3 +574,67 @@ fn a_value_on_a_physical_output_is_refused() {
         "{err}"
     );
 }
+
+/// Loxone Config puts the `AQ` of an idle ref in place of a direct wire on
+/// save, so the compile draws the write through the ref.
+#[test]
+fn an_idle_mirror_on_the_page_carries_the_write() {
+    let base = base_with_mirrors("routing-idle-base");
+    let xml = std::fs::read_to_string(&base).unwrap();
+    let halter_q = port_of(&xml, "Title=\"halter\"", "Q");
+    let aq = port_of(&xml, "<C Type=\"OutputRef\"", "AQ");
+    // an object with the one input of an actor
+    let target = "20000031-0000-0310-ffff504f94112233";
+    let actor = format!(
+        "<C Type=\"Actor\" V=\"175\" U=\"{target}\" Title=\"Relais\"><Co K=\"I\" U=\"20000031-0000-0311-00ff504f94112233\"/></C>"
+    );
+    let at = xml.find("<C Type=\"OutputRef\"").unwrap();
+    let r = xml[at..].find(" Ref=\"").unwrap() + at + 6;
+    let was = xml[r..r + xml[r..].find('"').unwrap()].to_string();
+    let idle = xml
+        .replace(&format!("<In Input=\"{halter_q}\"/>"), "")
+        .replace(&format!("<In Input=\"{aq}\"/>"), "");
+    let idle = idle.replacen(&format!(" Ref=\"{was}\" "), "\u{1}", usize::MAX);
+    // only the OutputRef's
+    let at = idle.find("<C Type=\"OutputRef\"").unwrap();
+    let head = idle[..at].replace('\u{1}', &format!(" Ref=\"{was}\" "));
+    let tail = idle[at..]
+        .replacen('\u{1}', &format!(" Ref=\"{target}\" "), 1)
+        .replace('\u{1}', &format!(" Ref=\"{was}\" "));
+    let idle = format!("{head}{tail}").replace(PAGE_WERKSTATT, &format!("{actor}{PAGE_WERKSTATT}"));
+    assert!(idle.contains(&actor));
+    let path = base.with_file_name("haus-idle.Loxone");
+    std::fs::write(&path, idle).unwrap();
+
+    let module =
+        "extern relais = Actor(title: \"Relais\")\n\nimmer = Not()\n\nrelais.I <- immer.Q\n";
+    let compiled = |name: &str, page: &str, base: &Path| {
+        let dir = make_project(name, page, module, Some(base));
+        if let Some(lock) = base.parent().map(|d| d.join("haus.lock.json"))
+            && base.ends_with("out.Loxone")
+        {
+            std::fs::copy(lock, dir.join("haus.lock.json")).unwrap();
+        }
+        let out = loxl(&dir, &["compile"]);
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        dir.join("out.Loxone")
+    };
+    let first = compiled("routing-idle", "Beschattung", &path);
+    let xml = std::fs::read_to_string(&first).unwrap();
+    let q = port_of(&xml, "Title=\"immer\"", "Q");
+    assert_eq!(inputs_of(&xml, "<C Type=\"OutputRef\"", "AI"), vec![q]);
+    assert_eq!(inputs_of(&xml, "<C Type=\"Actor\"", "I"), vec![aq]);
+    // it stays that way
+    let next = compiled("routing-idle-next", "Beschattung", &first);
+    assert_eq!(std::fs::read_to_string(&next).unwrap(), xml);
+
+    // a ref on another page is none of the writer's business
+    let far = compiled("routing-idle-far", "Werkstatt", &path);
+    let xml = std::fs::read_to_string(&far).unwrap();
+    let q = port_of(&xml, "Title=\"immer\"", "Q");
+    assert_eq!(inputs_of(&xml, "<C Type=\"Actor\"", "I"), vec![q]);
+}

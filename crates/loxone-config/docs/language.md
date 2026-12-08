@@ -983,8 +983,8 @@ beschatten.Q` in the sink's declaration, with the same meaning. The source must 
 bare name standing for its default output (`jal_sued.AutoShade <- beschatten`). On an extern the port
 is open-world (it must merely exist in the base config), and the wire is recorded in the lockfile so
 removing the statement removes the wire again without touching GUI-drawn wires. A write the compile
-draws through a ref on the writer's page (an `OutputRef` whose `AQ` feeds the port) lands on the
-ref's `AI`. When the write leaves the source and nothing else feeds that `AI`, the ref's wire into
+draws through a ref on the writer's page (an `OutputRef` whose `AQ` feeds the port, or one of the
+object that has no wires yet) lands on the ref's `AI`. When the write leaves the source and nothing else feeds that `AI`, the ref's wire into
 the port goes too, and the ref stays on its page unwired. On a block or
 instance the module declares, the statement is folded into that block's argument list before the
 compile, so it compiles exactly like the argument; `loxl lint` reports it as `remote-binding`, since

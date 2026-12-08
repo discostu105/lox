@@ -1,0 +1,1 @@
+- **`lox config merge --accept-version`** takes over a config saved by a new Loxone Config release

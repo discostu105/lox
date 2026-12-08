@@ -51,7 +51,7 @@ impl RuleMerge {
 
 /// Lift the rules the module declares from `live`. `sources` are the module
 /// files with their text, in module order; `base` is the config the lock was
-/// compiled against. Fails, with nothing to write, when live changed what the
+/// compiled against. `opts.accept_version` is for `live`. Fails, with nothing to write, when live changed what the
 /// source owns outside its rules, when a rule cannot be written as
 /// source, or when the result does not compile to `live` byte for byte.
 pub fn merge_rules(
@@ -249,7 +249,16 @@ fn merge(
             .zip(original.iter())
             .collect(),
     )?;
-    let source_ahead = compile(base, &old, &mut lock.clone(), opts)?.to_bytes() != base.to_bytes();
+    // `accept_version` is about live
+    let base_opts = CompileOptions {
+        accept_version: opts
+            .accept_version
+            .clone()
+            .filter(|v| base.config_version().as_ref() == Some(v)),
+        ..opts.clone()
+    };
+    let source_ahead =
+        compile(base, &old, &mut lock.clone(), &base_opts)?.to_bytes() != base.to_bytes();
     let merged = load(fragments.iter().map(|(p, _, m)| (p, m)).collect())?;
     let doc = compile(live, &merged, &mut new_lock, opts)?;
     let out = doc.to_bytes();

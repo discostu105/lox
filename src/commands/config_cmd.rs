@@ -601,6 +601,9 @@ pub(crate) enum ConfigCmd {
         /// Project directory (holds lox.toml)
         #[arg(default_value = ".")]
         project: String,
+        /// Accept a config saved by this new Loxone Config release
+        #[arg(long, value_name = "VERSION")]
+        accept_version: Option<String>,
         /// Where the download goes (default: PROJECT/backups)
         #[arg(long, value_name = "DIR")]
         backup_dir: Option<String>,
@@ -788,6 +791,7 @@ pub fn cmd_config(ctx: &RunContext, action: ConfigCmd) -> Result<()> {
         }
         ConfigCmd::Merge {
             project,
+            accept_version,
             backup_dir,
         } => {
             let ms = config_push::LiveMiniserver::new(Config::load()?);
@@ -796,6 +800,7 @@ pub fn cmd_config(ctx: &RunContext, action: ConfigCmd) -> Result<()> {
                 dry_run: ctx.dry_run,
                 backup_dir: backup_dir.map(Into::into),
                 source_wins: false,
+                accept_version,
             };
             let report = config_push::merge(&ms, &opts, ctx.quiet)?;
             if ctx.json {

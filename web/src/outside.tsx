@@ -62,6 +62,8 @@ export interface Outside {
   app: AppChange[]
   changes: string[]
   conflicts: Conflict[]
+  /** The program comes from another version of Loxone Config */
+  version: { from: string; to: string; tested: boolean } | null
   /** The changes touch doors, alarms and the like */
   careful: boolean
   warning: string | null
@@ -75,7 +77,7 @@ export interface Outside {
 export type Side = 'keep' | 'take'
 
 /** Whether something stops a save. */
-export const open = (o: Outside | undefined) => !!o && [o.blocked, o.files, o.app, o.changes, o.conflicts].some((l) => l.length)
+export const open = (o: Outside | undefined) => !!o && (!!o.version || [o.blocked, o.files, o.app, o.changes, o.conflicts].some((l) => l.length))
 
 /** Lines that start with +, - or ~. */
 const Signed = ({ of }: { of: string[] }) => (
@@ -184,7 +186,7 @@ export function OutsideChanges({ outside, busy, draft, delicate }: { outside: Ou
   )
   const stuck = outside.blocked.length > 0
   // what the app changed comes last: taking it over saves
-  const rest = outside.changes.length + outside.conflicts.length + outside.files.length > 0
+  const rest = outside.changes.length + outside.conflicts.length + outside.files.length > 0 || !!outside.version
   const takeApp = !stuck && !rest && outside.app.length > 0 && outside.app.every((a) => a.can_take)
   const hopeless = outside.app.some((a) => !a.can_take)
   const ids = [...outside.files.map((f) => f.name), ...outside.conflicts.map((c) => c.uuid)]
@@ -206,6 +208,15 @@ export function OutsideChanges({ outside, busy, draft, delicate }: { outside: Ou
           {b}
         </p>
       ))}
+      {outside.version && (
+        <div className="note">
+          <b>New version of Loxone Config</b>
+          <p>
+            Somebody saved the program with {outside.version.to}. Your project knows {outside.version.from}.
+            {!outside.version.tested && ' lox was not tested with the new version. Check the house after your next save.'}
+          </p>
+        </div>
+      )}
       {outside.app.length > 0 && <p className="m s">Changed in the Loxone app:</p>}
       {outside.app.length > 0 && (
         <div className="card">
@@ -285,13 +296,14 @@ export function OutsideChanges({ outside, busy, draft, delicate }: { outside: Ou
                 <List of={delicate} />
               </>
             )}
+            {outside.version && <p>Your project switches to Loxone Config {outside.version.to}.</p>}
             {outside.careful && <p>Look closely. This may be about doors, alarms, users or the heating.</p>}
           </Confirm>
         ) : (
           <button
             className="btn pri full"
             disabled={!ready || busy || sending}
-            onClick={() => (takeApp || outside.careful || overwritten.length ? setAsk(true) : settle(false))}
+            onClick={() => (takeApp || outside.careful || outside.version || overwritten.length ? setAsk(true) : settle(false))}
           >
             {ids.length ? 'Continue' : 'Take over'}
           </button>
