@@ -25,7 +25,8 @@ The web UI works on phone and desktop:
 - **Devices**: which ones work and which do not.
 - **Logic**: the pages of Loxone Config, to look at. Tap a block to see its wires and settings. A wire lights up
   when its value is on, as far as the app shows that value. Your unsaved changes are marked.
-- **Changes**: what you changed and have not saved, and the last saves.
+- **Changes**: what you changed and have not saved, and the last saves. *Source* compares all changed files with what
+  they were. F7 goes to the next change.
 
 At the top, *Control*, *Logic* and *Source* show the same thing in another way: as you use it, on its page of Loxone
 Config, or as Lox Logic. Select another block, or put the cursor somewhere else in the source, and they follow. For a

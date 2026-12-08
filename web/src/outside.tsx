@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { send } from './api'
-import { diff } from './diff'
+import { Source } from './compare'
 import { words, type Level } from './level'
 import { Section } from './ui'
 
@@ -91,20 +91,6 @@ const Signed = ({ of }: { of: string[] }) => (
   </pre>
 )
 
-export function Source({ before, after }: { before: string; after: string }) {
-  return (
-    <pre>
-      {diff(before, after).map((l, i) => (
-        <span key={i} className={l.kind}>
-          {{ same: '  ', added: '+ ', removed: '- ', gap: '  ' }[l.kind]}
-          {l.text}
-          {'\n'}
-        </span>
-      ))}
-    </pre>
-  )
-}
-
 function Choice({ label, value, set, take, keep }: { label: string; value?: Side; set: (s: Side) => void; take: boolean; keep: boolean }) {
   const button = (side: Side, text: string) => (
     <button type="button" className={value === side ? 'on' : ''} aria-pressed={value === side} onClick={() => set(side)}>
@@ -157,11 +143,11 @@ function FileClash({ f, children }: { f: Clash; children: ReactNode }) {
       <details>
         <summary>Compare</summary>
         <p className="m s">Your change</p>
-        <Source before={f.before} after={f.mine} />
+        <Source before={f.before} after={f.mine} name={f.name} />
         {f.theirs !== null && (
           <>
             <p className="m s">Their change</p>
-            <Source before={f.before} after={f.theirs} />
+            <Source before={f.before} after={f.theirs} name={f.name} />
           </>
         )}
       </details>

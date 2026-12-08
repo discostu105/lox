@@ -4,7 +4,7 @@ import type { Buffer } from './buffer'
 import { commands, define, desk, docsAt, format, pressTab, Tool, uses, type Hooks } from './editor'
 import { base, sourcePath, type Lines } from './files'
 import { ask, markdown, type Opened, type Place, type Problem } from './language'
-import { Source } from './outside'
+import { Source } from './compare'
 import { isC } from './source'
 import { Icon, plainClick } from './ui'
 

@@ -1,0 +1,1 @@
+- **`loxli web`** no longer shows a long file as all new when changes in it are far apart

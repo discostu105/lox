@@ -1,0 +1,1 @@
+- **`loxli web`** compares the source of all unsaved changes on one page, side by side or inline
