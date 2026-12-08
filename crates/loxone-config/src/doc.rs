@@ -229,8 +229,14 @@ impl LoxoneDoc {
 
     /// All `<C>` objects in document order (recursive).
     pub fn objects(&self) -> Vec<ObjectSummary> {
+        self.objects_where(&|_| true)
+    }
+
+    /// The `<C>` objects that `keep` picks, in document order. Use it for
+    /// lookups: [`Self::objects`] copies the texts of every object.
+    pub(crate) fn objects_where(&self, keep: &dyn Fn(&Element) -> bool) -> Vec<ObjectSummary> {
         let mut out = Vec::new();
-        collect_objects(&self.xml.root, &mut Vec::new(), &mut out);
+        collect_objects(&self.xml.root, &mut Vec::new(), keep, &mut out);
         out
     }
 
@@ -426,12 +432,18 @@ impl LoxoneDoc {
     }
 }
 
-fn collect_objects(el: &Element, path: &mut Vec<usize>, out: &mut Vec<ObjectSummary>) {
+fn collect_objects(
+    el: &Element,
+    path: &mut Vec<usize>,
+    keep: &dyn Fn(&Element) -> bool,
+    out: &mut Vec<ObjectSummary>,
+) {
     for (i, node) in el.children.iter().enumerate() {
         let Node::Element(child) = node else { continue };
         path.push(i);
         if child.name == "C"
             && let (Some(ty), Some(uuid)) = (child.attr("Type"), child.attr("U"))
+            && keep(child)
         {
             out.push(ObjectSummary {
                 path: path.clone(),
@@ -441,7 +453,7 @@ fn collect_objects(el: &Element, path: &mut Vec<usize>, out: &mut Vec<ObjectSumm
                 iname: child.attr_decoded("IName").map(|t| t.into_owned()),
             });
         }
-        collect_objects(child, path, out);
+        collect_objects(child, path, keep, out);
         path.pop();
     }
 }

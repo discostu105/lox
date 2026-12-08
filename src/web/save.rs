@@ -157,6 +157,10 @@ fn step(msg: &str) -> Option<&'static str> {
         m if m.starts_with("Uploading") => "Uploading",
         m if m.starts_with("Restarting") => "Restarting the program",
         m if m.starts_with("Downloading the config again") => "Making sure it worked",
+        // the hub leaves a restarted Miniserver alone for a while
+        m if m.starts_with("Verified. Reading") => {
+            "Your change is active. Waiting for the Miniserver"
+        }
         _ => return None,
     })
 }
