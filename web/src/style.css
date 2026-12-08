@@ -586,3 +586,8 @@ h3.lab { margin-bottom: 8px; }
 .abt svg.i { width: 14px; height: 14px; }
 .room .mk, .win .mk { display: inline-block; margin: 0 0 1px 8px; vertical-align: middle; }
 .lv + .mk { margin-left: 8px; }
+.ask .ib + .ib { margin-left: -6px; }
+.cf > .ib { margin-left: -10px; }
+.vc { flex: 1; min-height: 44px; display: flex; align-items: center; gap: 12px; color: var(--ink2); }
+.vc::before { content: ''; flex: none; width: 12px; height: 12px; border-radius: 50%; background: var(--acc); box-shadow: 0 0 0 calc(var(--v) * 10px) var(--wash); transition: box-shadow 0.1s; }
+.vc.writing::before { background: none; border: 2px solid var(--acc); border-right-color: transparent; width: 14px; height: 14px; animation: turn 0.8s linear infinite; }

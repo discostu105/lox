@@ -535,6 +535,15 @@ impl Turn {
         }
     }
 
+    /// What rooms and things are called.
+    pub fn app_names(&self) -> Vec<String> {
+        let rooms = self.house["rooms"].as_array().into_iter().flatten();
+        rooms
+            .chain(self.controls())
+            .map(|x| text(&x["name"]).to_string())
+            .collect()
+    }
+
     /// The house in a few lines, for the start of a conversation.
     pub fn overview(&self) -> String {
         let rooms: Vec<&str> = self.house["rooms"]

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react'
 import { ApiError, load, send, useLoad } from './api'
 import type { Draft, Saving } from './changes'
 import { blocks, type Span } from './markdown'
@@ -7,6 +7,7 @@ import { go } from './router'
 import { stored } from './stored'
 import { when } from './time'
 import { Icon } from './ui'
+import { useVoice } from './voice'
 
 export interface Message {
   role: 'user' | 'assistant'
@@ -30,6 +31,8 @@ interface Conversation {
 
 export interface Overview {
   on: boolean
+  /** It understands speech */
+  speech?: boolean
   running: string | null
   chats: { id: string; title: string; updated: number }[]
 }
@@ -190,7 +193,10 @@ export interface Chat {
   hide: () => void
   /** Open it and say something */
   ask: (text: string) => void
-  asked?: { text: string; n: number; fresh: boolean }
+  /** Open it and listen */
+  speak: () => void
+  /** Without a text: to be spoken */
+  asked?: { text?: string; n: number; fresh: boolean }
 }
 
 /** The last question from the search that was sent on. */
@@ -225,14 +231,15 @@ export function useChat(): Chat {
     if (pushed()) history.back()
   }, [])
   const ask = useCallback(
-    (text: string) => {
+    (text?: string) => {
       show()
       // a closed panel starts a new conversation
       setAsked((a) => ({ text, n: (a?.n ?? 0) + 1, fresh: !open }))
     },
     [show, open],
   )
-  return { open, show, hide, ask, asked }
+  const speak = useCallback(() => ask(), [ask])
+  return { open, show, hide, ask, speak, asked }
 }
 
 export function ChatPanel(p: {
@@ -242,6 +249,8 @@ export function ChatPanel(p: {
   fresh: number
   saving?: Saving
   about?: About
+  /** It understands speech */
+  speech: boolean
 }) {
   const [left, setLeft] = useState<string>()
   // the cross takes it out, until the user looks at something else
@@ -324,13 +333,24 @@ export function ChatPanel(p: {
       .finally(() => setSending(false))
   }
 
+  const voice = useVoice((words) => {
+    // what is there already goes first
+    if (running || text.trim()) setText(text.trim() ? `${text.trim()} ${words}` : words)
+    else say(words)
+  }, setError)
+  const speak = () => {
+    setError('')
+    voice.start()
+  }
+
   // asked from the search, once
   useEffect(() => {
     const a = chat.asked
     if (!a || a.n <= answered) return
     answered = a.n
     if (a.fresh) pick(null)
-    say(a.text, a.fresh ? null : id)
+    if (a.text === undefined) voice.start()
+    else say(a.text, a.fresh ? null : id)
   }, [chat.asked])
 
   useEffect(() => {
@@ -462,7 +482,8 @@ export function ChatPanel(p: {
           className="cf"
           onSubmit={(e) => {
             e.preventDefault()
-            say(text)
+            if (voice.state === 'listening') voice.finish()
+            else if (voice.state === 'off') say(text)
           }}
         >
           {about && (
@@ -473,7 +494,18 @@ export function ChatPanel(p: {
               </button>
             </p>
           )}
+          {voice.state !== 'off' && (
+            <>
+              <button type="button" className="ib" aria-label="Cancel" onClick={voice.cancel}>
+                <Icon name="close" />
+              </button>
+              <span className={`vc ${voice.state}`} style={{ '--v': voice.loud } as CSSProperties} role="status">
+                {voice.state === 'listening' ? 'Listening' : 'Writing it down'}
+              </span>
+            </>
+          )}
           <textarea
+            hidden={voice.state !== 'off'}
             ref={field}
             rows={1}
             maxLength={4000}
@@ -486,9 +518,17 @@ export function ChatPanel(p: {
             }}
             onKeyDown={key}
           />
-          {running ? (
+          {voice.state !== 'off' ? (
+            <button className="sb2" aria-label="Done" disabled={voice.state === 'writing'}>
+              <Icon name="check" />
+            </button>
+          ) : running ? (
             <button type="button" className="sb2" aria-label="Stop" onClick={() => send('POST', 'ai/stop').catch((e: Error) => setError(e.message))}>
               <Icon name="stop" />
+            </button>
+          ) : p.speech && !text.trim() && !sending ? (
+            <button type="button" className="sb2" aria-label="Speak" onClick={speak}>
+              <Icon name="mic" />
             </button>
           ) : (
             <button className="sb2" aria-label="Send" disabled={!text.trim() || sending}>

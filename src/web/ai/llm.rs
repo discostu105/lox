@@ -20,6 +20,8 @@ pub struct Settings {
     pub model: String,
     pub key: String,
     pub auth: Auth,
+    /// The model that understands speech
+    pub speech: Option<String>,
 }
 
 /// How the key is sent.
@@ -59,6 +61,7 @@ impl Settings {
             model,
             key,
             auth,
+            speech: None,
         }))
     }
 }
@@ -179,14 +182,16 @@ impl Client {
         mut text: impl FnMut(&str),
     ) -> Result<Reply, Trouble> {
         let s = &self.settings;
-        let body = json!({
+        let mut body = json!({
             "model": s.model,
             "messages": messages,
-            "tools": tools,
             "stream": true,
             "stream_options": {"include_usage": true},
             "max_completion_tokens": MAX_ANSWER_TOKENS,
         });
+        if !tools.is_null() {
+            body["tools"] = tools.clone();
+        }
         let req = self
             .http
             .post(format!("{}/chat/completions", s.url))

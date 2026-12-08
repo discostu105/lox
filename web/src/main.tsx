@@ -19,6 +19,7 @@ import { stored } from './stored'
 import './style.css'
 import { Icon, Link, Wait, type IconName } from './ui'
 import { RoomPlaces, Views } from './views'
+import { canRecord } from './voice'
 
 function Login({ done }: { done: () => void }) {
   const [password, setPassword] = useState('')
@@ -59,8 +60,8 @@ function Login({ done }: { done: () => void }) {
 }
 
 /** `ask` and `chat` are there if there is an assistant. */
-function Search(p: { house: House; atlas: Atlas; view?: View; again: unknown; ask?: (text: string) => void; chat?: () => void }) {
-  const { house, atlas, view, again, ask, chat } = p
+function Search(p: { house: House; atlas: Atlas; view?: View; again: unknown; ask?: (text: string) => void; chat?: () => void; speak?: () => void }) {
+  const { house, atlas, view, again, ask, chat, speak } = p
   const [query, setQuery] = useState('')
   const [pick, setPick] = useState<number>()
   const input = useRef<HTMLInputElement>(null)
@@ -155,6 +156,11 @@ function Search(p: { house: House; atlas: Atlas; view?: View; again: unknown; as
         }}
         onKeyDown={key}
       />
+      {speak && !query && (
+        <button type="button" className="ib" aria-label="Speak to the assistant" onClick={speak}>
+          <Icon name="mic" />
+        </button>
+      )}
       {chat && (
         <button type="button" className="ib" aria-label="Assistant" onClick={chat}>
           <Icon name="chat" />
@@ -258,7 +264,9 @@ function App() {
   useKeyboard()
   const draft = useLoad<Draft>(open && live.house ? 'draft' : null, live.draft).data
   const outside = useLoad<Outside>(open && live.house ? 'outside' : null, live.outside).data
-  const ai = useLoad<Overview>(open && live.house ? 'ai' : null).data?.on ?? false
+  const overview = useLoad<Overview>(open && live.house ? 'ai' : null).data
+  const ai = overview?.on ?? false
+  const speech = canRecord && (overview?.speech ?? false)
   const chat = useChat()
   const talking = ai && chat.open
   const path = usePath()
@@ -403,10 +411,10 @@ function App() {
         {house && (
           <div className="dock">
             {page !== 'changes' && <DraftBar draft={draft} saving={live.saving} outside={outside} />}
-            {atlas && <Search house={house} atlas={atlas} view={at?.view} again={live.draft} ask={ai ? chat.ask : undefined} chat={ai ? (chat.open ? chat.hide : chat.show) : undefined} />}
+            {atlas && <Search house={house} atlas={atlas} view={at?.view} again={live.draft} ask={ai ? chat.ask : undefined} chat={ai ? (chat.open ? chat.hide : chat.show) : undefined} speak={speech ? chat.speak : undefined} />}
           </div>
         )}
-        {talking && <ChatPanel chat={chat} news={live.news} fresh={live.again + live.draft} saving={live.saving} about={about} />}
+        {talking && <ChatPanel chat={chat} news={live.news} fresh={live.again + live.draft} saving={live.saving} about={about} speech={speech} />}
       </div>
     </AtlasContext>
   )

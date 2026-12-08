@@ -30,6 +30,7 @@ const PATHS = {
   fit: 'M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5',
   logic: 'M3 4h7v6H3zM14 14h7v6h-7zM10 7h4.500v7',
   chat: 'M4 5h16v11H10l-5 4v-4H4z',
+  mic: 'M12 3a3 3 0 0 0-3 3v5a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM6 11a6 6 0 0 0 12 0M12 17v4',
   send: 'M12 19V5M6 11l6-6 6 6',
   stop: 'M7 7h10v10H7z',
   file: 'M6 3h8l4 4v14H6zM14 3v4h4',
