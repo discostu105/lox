@@ -693,6 +693,67 @@ async fn it_can_be_stopped() {
 }
 
 #[tokio::test]
+async fn switches_harmless_things_at_once() {
+    let (door, secured, listless) = ("0a-1", "0a-2", "0a-3");
+    let mut st = structure();
+    st["cats"] = json!({"k": {"name": "Zutritt", "image": "IconsFilled/door-open.svg"}});
+    st["controls"][LIGHT]["subControls"] =
+        json!({format!("{LIGHT}/AI1"): {"name": "Lampe", "type": "Dimmer", "states": {}}});
+    for (id, more) in [
+        (
+            door,
+            json!({"name": "Summer", "type": "Pushbutton", "cat": "k"}),
+        ),
+        (
+            secured,
+            json!({"name": "Geheim", "type": "Switch", "isSecured": true}),
+        ),
+        (listless, json!({"name": "Haustür", "type": "Switch"})),
+    ] {
+        st["controls"][id] = more;
+    }
+    let light = |v: Value| Say::Call("switch", v);
+    let (m, settings) = model(
+        Duration::ZERO,
+        Box::new(steps(vec![
+            light(json!({"id": "licht wohnzimmer", "action": "mood", "value": "Lesen"})),
+            light(json!({"id": LIGHT, "lamp": "Lampe", "action": "brightness", "value": 40})),
+            light(json!({"id": door, "action": "press"})),
+            light(json!({"id": secured, "action": "on"})),
+            light(json!({"id": listless, "action": "on"})),
+            Say::Status(401),
+        ])),
+    )
+    .await;
+    let dir = tempfile::tempdir().unwrap();
+    let file = project(dir.path(), SOURCE);
+    let chats = dir.path().join("chats");
+    let ai = Assistant::new(settings, chats.clone(), LIMITS).unwrap();
+    let h = house_at("127.0.0.1:0", Duration::ZERO, dir, file, Some(st), Some(ai)).await;
+    let a = Ai { h, m, chats };
+    let (_, end) = a.run("dim the light").await;
+    assert_eq!(
+        *a.h.ms.commands.lock().unwrap(),
+        [format!("{LIGHT}/changeTo/1"), format!("{LIGHT}/AI1/40")]
+    );
+    assert_eq!(
+        end["parts"],
+        json!([
+            {"kind": "step", "text": "Switched Licht Wohnzimmer: mood Lesen"},
+            {"kind": "step", "text": "Switched Licht Wohnzimmer, Lampe: brightness 40"},
+        ])
+    );
+    assert!(a.result(1).contains("now: mood: Lesen"), "{}", a.result(1));
+    for n in 3..=5 {
+        assert!(a.result(n).contains("in the Loxone app"), "{}", a.result(n));
+    }
+    // it failed, but not without a trace
+    let note = end["note"].as_str().unwrap();
+    assert!(note.contains("What was switched stays"), "{note}");
+    assert_eq!(a.draft().await, "");
+}
+
+#[tokio::test]
 async fn a_broken_connection_is_tried_again() {
     let a = with(
         SOURCE,

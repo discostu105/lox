@@ -1,5 +1,6 @@
 //! The assistant: the user says what they wish for, a language model changes
-//! the draft. It never saves; the user reviews and saves.
+//! the draft. It never saves; the user reviews and saves. It can also switch
+//! harmless things at once.
 //!
 //! A run works on a copy of the draft. Only when it ends well and the result
 //! compiles does the copy become the draft.
@@ -8,11 +9,12 @@ pub mod llm;
 mod redact;
 mod speech;
 mod store;
+mod switch;
 mod tools;
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -414,7 +416,11 @@ async fn work(app: Arc<App>, chat: String, seen: Seen, mut stopped: oneshot::Rec
         }
         Err((status, why)) => {
             m.status = status;
-            m.note = Some(format!("{why} Nothing was changed."));
+            m.note = Some(if tally.switched.load(Ordering::Relaxed) {
+                format!("{why} What was switched stays as it is, nothing else was changed.")
+            } else {
+                format!("{why} Nothing was changed.")
+            });
         }
     });
     let last = (ai.chats.lock().unwrap().get(&chat))
@@ -445,6 +451,8 @@ fn failed(why: impl Into<String>) -> (Status, String) {
 struct Tally {
     asks: AtomicU64,
     calls: AtomicU64,
+    /// Something in the house was switched
+    switched: Arc<AtomicBool>,
 }
 
 async fn think(app: Arc<App>, chat: String, seen: Seen, span: Span, tally: Arc<Tally>) -> End {
@@ -459,6 +467,7 @@ async fn think(app: Arc<App>, chat: String, seen: Seen, span: Span, tally: Arc<T
     })
     .await?;
     turn = t;
+    turn.switched = tally.switched.clone();
     let mut messages = vec![sys];
     messages.extend(history(ai, &chat));
     let tools = tools::schema();
