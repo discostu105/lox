@@ -138,6 +138,8 @@ struct Fake {
     /// What the app changes after the custom changes were read once
     later: Mutex<Vec<(String, Vec<u8>)>>,
     rules_changed: Mutex<Option<i64>>,
+    /// Commands to controls
+    commands: Arc<Mutex<Vec<String>>>,
     downloads: std::sync::atomic::AtomicUsize,
     slow: Duration,
 }
@@ -334,7 +336,18 @@ async fn house_traced(
     });
     let structure = structure.unwrap_or_else(self::structure);
     let d = dir.path().to_path_buf();
-    let hub = tokio::task::spawn_blocking(move || hub::tests::hub_of(&d, &structure))
+    let io = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let host = format!("http://{}", io.local_addr().unwrap());
+    let commands = ms.commands.clone();
+    let controls = Router::new().route(
+        "/jdev/sps/io/{*command}",
+        get(move |Path(c): Path<String>| async move {
+            commands.lock().unwrap().push(c);
+            Json(json!({"LL": {"Code": "200", "value": "1"}}))
+        }),
+    );
+    tokio::spawn(async move { axum::serve(io, controls).await });
+    let hub = tokio::task::spawn_blocking(move || hub::tests::hub_at(&host, &d, &structure))
         .await
         .unwrap();
     hub.apply(

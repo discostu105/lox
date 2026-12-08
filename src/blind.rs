@@ -314,6 +314,44 @@ pub fn settled_state(io: &mut impl BlindIo) -> Result<Option<BlindState>> {
     io.read()
 }
 
+/// Send an action to a control. An error unless the Miniserver took it and a
+/// blind that is to travel does so.
+#[cfg(feature = "web")]
+pub fn send(
+    lox: &loxone_client::client::LoxClient,
+    uuid: &str,
+    name: &str,
+    action: &Action,
+) -> Result<()> {
+    let mut io = ClientIo { lox, uuid };
+    let mut last = Value::Null;
+    let mut stuck = None;
+    if let Some(dir) = travel_direction(action) {
+        let t = full_travel(&mut io, dir)?;
+        if !t.ok {
+            stuck = Some(t.failure(name, dir));
+        }
+        last = t.last;
+    } else {
+        for cmd in action.commands() {
+            last = io.send(&cmd)?;
+            if !is_ok(&last) {
+                break;
+            }
+        }
+    }
+    if !is_ok(&last) {
+        anyhow::bail!(
+            "The Miniserver refused it (code {}).",
+            code_of(&last).unwrap_or_default()
+        );
+    }
+    match stuck {
+        Some(why) => anyhow::bail!(why),
+        None => Ok(()),
+    }
+}
+
 /// The way a blind action travels all the way, if it does.
 pub fn travel_direction(action: &Action) -> Option<Direction> {
     match action {
