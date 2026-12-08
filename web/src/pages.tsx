@@ -1,3 +1,4 @@
+import { useAtlas } from './atlas'
 import { useState } from 'react'
 import { useLoad } from './api'
 import {
@@ -23,7 +24,7 @@ import { Moods } from './moods'
 import { Settings } from './settings'
 import { RoomSwitches } from './switches'
 import { clock, day, when } from './time'
-import { BlindTile, ControlRow, Icon, Lamp, Link, Row, Section, Wait, Window, type IconName } from './ui'
+import { BlindTile, ControlRow, Icon, Lamp, Link, Row, Section, Wait, Window, type IconName, Mark } from './ui'
 
 interface Page {
   house: House
@@ -111,6 +112,7 @@ function lights(house: House, room: string): string {
 export function Home({ house }: Page) {
   const devices = useLoad<Device[]>('devices').data?.filter((d) => d.status !== 'ok')
   const found = alerts(house)
+  const atlas = useAtlas()
   const name = new Map(house.rooms.map((r) => [r.uuid, r.name]))
   return (
     <>
@@ -148,7 +150,10 @@ export function Home({ house }: Page) {
             return (
               <Link key={r.uuid} to={`/room/${r.uuid}`} className="card room">
                 {lit && <i style={{ '--c': color(lit, house.values) } as React.CSSProperties} />}
-                <b>{r.name}</b>
+                <b>
+                  {r.name}
+                  {atlas?.changedIn(r.uuid) && <Mark />}
+                </b>
                 <span className="m rl">
                   <span>{lights(house, r.uuid)}</span>
                   <span className="tn">{temperature(house, r.uuid)}</span>
@@ -278,6 +283,7 @@ function Because({ a, why }: { a: Activity; why?: Why }) {
 export function ControlPage({ house, fresh, draft, busy, uuid }: Page & { uuid: string }) {
   const c = house.controls.find((c) => c.uuid === uuid)
   const activity = useLoad<Activity[]>(c?.history ? `activity?limit=20&control=${encodeURIComponent(uuid)}` : null, fresh)
+  const changed = useAtlas()?.changed(uuid)
   const why = useLoad<Why>(c ? `why/${uuid}` : null, fresh)
   if (!c) return <p className="m">This control does not exist.</p>
   const room = house.rooms.find((r) => r.uuid === c.room)
@@ -290,6 +296,12 @@ export function ControlPage({ house, fresh, draft, busy, uuid }: Page & { uuid: 
         {room && (
           <Link to={`/room/${room.uuid}`} className="m sub">
             {room.name}
+          </Link>
+        )}
+        {changed && (
+          <Link to="/changes" className="uns">
+            <Mark />
+            Changed, not saved yet
           </Link>
         )}
       </div>

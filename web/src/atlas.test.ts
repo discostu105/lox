@@ -77,3 +77,23 @@ test('a room with only a sensor leads to the page that uses it', () => {
 test('the lists of everything are about nothing', () => {
   for (const p of ['logic', 'source', 'room', '']) expect(a.at([p], '')).toBeUndefined()
 })
+
+test('the search finds names, pages, blocks and source, each once', () => {
+  const house = { rooms: [{ uuid: 'r1', name: 'Hall' }], controls: [lamp], values: {} } as never
+  const files = [{ name: 'a/hall.loxl', text: 'page "One"\n\n\n\nlamp = Light(\n)\n\n\n\n\n# the lamp of the hall\n' }]
+  const find = (q: string, view?: 'logic') => a.find(house, files, q, view).map((f) => [f.kind, f.path])
+  // not its source line as well
+  expect(find('lamp')).toEqual([
+    [expect.anything(), '/control/lamp'],
+    ['code', '/source/a/hall.loxl#L11'],
+  ])
+  expect(find('lamp', 'logic')[0][1]).toBe('/logic/p1#lamp')
+  expect(find('one')).toEqual([['logic', '/logic/p1'], ['code', '/source/a/hall.loxl#L1']])
+  expect(find('key')).toContainEqual(['other', '/logic/p2#ref'])
+  expect(find(' ')).toEqual([])
+})
+
+test('unsaved changes show on the thing and its room', () => {
+  const b = new Atlas({ ...map, things: map.things.map((t) => (t.uuid === 'gate' ? { ...t, status: 'changed' as const } : t)) }, { rooms: [{ uuid: 'r1', name: 'Hall' }], controls: [lamp] })
+  expect([b.changed('gate'), b.changed('lamp'), b.changedIn('r1'), b.changedIn('r2')]).toEqual([true, false, true, false])
+})

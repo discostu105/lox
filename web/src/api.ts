@@ -36,14 +36,21 @@ export interface Loaded<T> {
   error?: string
 }
 
-/** Load a path, again when it or `again` changes. */
+/** What was loaded last, and what `again` was then. */
+const last = new Map<string, { again: unknown; data: unknown }>()
+
+/** Load a path, again when it or `again` changes. A page that comes back shows
+ * at once what it had, if nothing changed since. */
 export function useLoad<T>(path: string | null, again?: unknown): Loaded<T> {
   const [got, set] = useState<Loaded<T> & { path: string | null }>({ path })
   useEffect(() => {
     if (!path) return
     let gone = false
     load<T>(path).then(
-      (data) => gone || set({ path, data }),
+      (data) => {
+        if (again !== undefined) last.set(path, { again, data })
+        if (!gone) set({ path, data })
+      },
       (e: Error) => gone || set((g) => ({ path, data: g.path === path ? g.data : undefined, error: e.message })),
     )
     return () => {
@@ -51,7 +58,9 @@ export function useLoad<T>(path: string | null, again?: unknown): Loaded<T> {
     }
   }, [path, again])
   // never the last page's data
-  return got.path === path ? got : {}
+  if (got.path === path && (got.data !== undefined || got.error)) return got
+  const had = path ? last.get(path) : undefined
+  return had && again !== undefined && had.again === again ? { data: had.data as T } : {}
 }
 
 export interface Live {

@@ -47,7 +47,7 @@ pub struct Block {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub mirrors: Option<String>,
     #[serde(skip)]
-    has_ports: bool,
+    pub has_ports: bool,
 }
 
 impl Block {
@@ -963,6 +963,12 @@ impl Logic {
     }
 
     // ── Browsing ────────────────────────────────────────────────────────────
+
+    /// All blocks, in document order.
+    #[cfg(feature = "web")]
+    pub fn blocks_in_order(&self) -> impl Iterator<Item = &Block> {
+        self.order.iter().filter_map(|u| self.blocks.get(u))
+    }
 
     /// Blocks a person can look at (no ref plumbing, no empty containers),
     /// in document order.

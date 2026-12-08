@@ -7,6 +7,7 @@ use anyhow::Result;
 use loxone_config::LoxoneDoc;
 use serde::Serialize;
 
+use super::pages::{self, Status};
 use super::source::{self, File, Place};
 use crate::logic::Logic;
 
@@ -35,6 +36,9 @@ struct Thing {
     /// Line ranges, its definition first
     #[serde(skip_serializing_if = "Vec::is_empty")]
     lines: Vec<(usize, usize)>,
+    /// What the draft does to it
+    #[serde(skip_serializing_if = "Option::is_none")]
+    status: Option<Status>,
 }
 
 #[derive(Debug, Serialize)]
@@ -48,9 +52,10 @@ struct Page {
     line: Option<usize>,
 }
 
-/// `place` finds a block in the source.
+/// `was` is the program without the draft. `place` finds a block in the source.
 pub fn build(
     doc: &LoxoneDoc,
+    was: Option<&LoxoneDoc>,
     logic: &Logic,
     files: &[File],
     place: impl Fn(&str) -> Option<Place>,
@@ -83,8 +88,11 @@ pub fn build(
             }
         }
     }
+    let now = pages::elements(doc);
+    let before = was.map(pages::elements);
     let things = logic
-        .browsable()
+        .blocks_in_order()
+        .filter(|b| !b.is_ref())
         .filter_map(|b| {
             let (page, by) = match (own.get(b.uuid.as_str()), by.get(&b.uuid)) {
                 (Some(p), _) => (Some(p.clone()), None),
@@ -92,7 +100,8 @@ pub fn build(
                 (None, None) => (None, None),
             };
             let place = place(&b.uuid);
-            if page.is_none() && place.is_none() {
+            // a rule has no ports, but source
+            if place.is_none() && (page.is_none() || !b.has_ports) {
                 return None;
             }
             let (file, lines) = match place {
@@ -107,6 +116,7 @@ pub fn build(
                 by,
                 file,
                 lines,
+                status: pages::status(&now, before.as_ref(), &b.uuid),
             })
         })
         .collect();
@@ -156,10 +166,15 @@ pub fn slugs(lock: &loxone_config::Lockfile) -> HashMap<String, String> {
 }
 
 /// The map of a project.
-pub fn of_project(doc: &LoxoneDoc, lock: &loxone_config::Lockfile, files: &[File]) -> Result<Map> {
+pub fn of_project(
+    doc: &LoxoneDoc,
+    was: Option<&LoxoneDoc>,
+    lock: &loxone_config::Lockfile,
+    files: &[File],
+) -> Result<Map> {
     let logic = Logic::parse(&doc.to_bytes())?;
     let slugs = slugs(lock);
-    build(doc, &logic, files, |uuid| {
+    build(doc, was, &logic, files, |uuid| {
         source::locate(files, slugs.get(uuid)?)
     })
 }
@@ -188,7 +203,9 @@ mod tests {
             name: "one.loxl".into(),
             text: "page \"One\" (room: \"Hall\")\n\nmoods m\nend\nn = Not(In: key.Q)\n".into(),
         }];
-        let m = build(&doc, &logic, &files, |u| {
+        let was = XML.replace("Turned", "Straight");
+        let was = LoxoneDoc::parse(was.as_bytes()).unwrap();
+        let m = build(&doc, Some(&was), &logic, &files, |u| {
             (u == "n").then(|| Place {
                 file: "one.loxl".into(),
                 ranges: vec![(3, 4), (5, 5)],
@@ -197,6 +214,8 @@ mod tests {
         .unwrap();
         let thing = |u: &str| m.things.iter().find(|t| t.uuid == u).unwrap();
         assert_eq!(thing("n").page.as_deref(), Some("p1"));
+        assert_eq!(thing("n").status, Some(Status::Changed));
+        assert_eq!(thing("s").status, None);
         assert_eq!(thing("n").lines, [(5, 5), (3, 4)]);
         assert_eq!(thing("s").by.as_deref(), Some("r"));
         assert_eq!(m.refs["r"], "s");

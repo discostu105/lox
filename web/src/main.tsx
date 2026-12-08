@@ -1,18 +1,20 @@
 import { StrictMode, useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type KeyboardEvent } from 'react'
 import { createRoot } from 'react-dom/client'
 import { load, useLive, useLoad } from './api'
-import { ChatPanel, isWish, useChat, type Overview } from './chat'
+import { ChatPanel, isWish, useChat, type About, type Overview } from './chat'
 import { ChangesPage, count, DraftBar, type Draft } from './changes'
 import { AutomationsPage } from './rules'
 import { SwitchesPage } from './switches'
 import { SourcePage } from './ide'
 import { LogicPages, LogicPageView } from './logic'
-import { Atlas, type WorldMap } from './atlas'
+import { Atlas, AtlasContext, type Subject, type View, type Ways, type WorldMap } from './atlas'
 import { useCursor } from './cursor'
-import { color, inRoom, isOn, kindOf, rooms, search, temperature, type House } from './model'
+import { loadFiles } from './language'
+import { color, inRoom, isOn, kindOf, rooms, temperature, type House, type SourceFile } from './model'
 import { ActivityPage, ControlPage, Devices, Home, RoomPage } from './pages'
 import type { Outside } from './outside'
 import { back, go, useHash, usePath } from './router'
+import { Scroll, useKeyboard } from './scroll'
 import { stored } from './stored'
 import './style.css'
 import { Icon, Link, Wait, type IconName } from './ui'
@@ -57,14 +59,25 @@ function Login({ done }: { done: () => void }) {
 }
 
 /** `ask` and `chat` are there if there is an assistant. */
-function Search({ house, ask, chat }: { house: House; ask?: (text: string) => void; chat?: () => void }) {
+function Search(p: { house: House; atlas: Atlas; view?: View; again: unknown; ask?: (text: string) => void; chat?: () => void }) {
+  const { house, atlas, view, again, ask, chat } = p
   const [query, setQuery] = useState('')
   const [pick, setPick] = useState<number>()
   const input = useRef<HTMLInputElement>(null)
-  const found = search(house, query)
+  const [files, setFiles] = useState<SourceFile[]>([])
+  const using = !!query
+  useEffect(() => {
+    let gone = false
+    // without them, it finds the rest
+    if (using) loadFiles().then((f) => f && !gone && setFiles(f.files), () => {})
+    return () => {
+      gone = true
+    }
+  }, [using, again])
+  const found = useMemo(() => atlas.find(house, files, query, view), [atlas, house, files, query, view])
   const rows = found.length + (ask ? 1 : 0)
   const at = pick ?? (ask && isWish(query, found.length) ? found.length : 0)
-  const label = ask ? 'Find or ask something' : 'Find a room, light or blind'
+  const label = ask ? 'Find or ask something' : 'Find something'
   useEffect(() => {
     const key = (e: globalThis.KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key === 'k') {
@@ -108,7 +121,7 @@ function Search({ house, ask, chat }: { house: House; ask?: (text: string) => vo
       {query.trim() && (
         <div className="card srl">
           {found.map((f, i) => (
-            <button type="button" key={f.path} className={`row ${i === at ? 'pk' : ''}`} onClick={() => open(f.path)}>
+            <button type="button" key={f.path} ref={i === pick ? seen : undefined} className={`row ${i === at ? 'pk' : ''} ${f.kind === 'code' ? 'cd' : ''}`} onClick={() => open(f.path)}>
               <Icon name={f.kind} />
               <div>
                 <b>{f.title}</b>
@@ -117,7 +130,7 @@ function Search({ house, ask, chat }: { house: House; ask?: (text: string) => vo
             </button>
           ))}
           {ask ? (
-            <button type="button" className={`row ${at === found.length ? 'pk' : ''}`} onClick={tell}>
+            <button type="button" className={`row asks ${at === found.length ? 'pk' : ''}`} onClick={tell}>
               <Icon name="chat" />
               <div>
                 <b>Ask the assistant</b>
@@ -151,6 +164,9 @@ function Search({ house, ask, chat }: { house: House; ask?: (text: string) => vo
   )
 }
 
+/** Keep what the arrow keys picked in sight. */
+const seen = (el: HTMLElement | null) => el?.scrollIntoView({ block: 'nearest' })
+
 /** The sidebar of a wide screen. */
 function Rail(p: { house?: House; page: string; id?: string; room?: string; unsaved: number; theme: string; flip: () => void }) {
   const [mini, setMini] = useState(stored('rail') === 'mini')
@@ -170,7 +186,8 @@ function Rail(p: { house?: House; page: string; id?: string; room?: string; unsa
       </Link>
       <div className="rb">
         {NAV.map(([to, icon, title]) => {
-          const on = to === p.page && !(to === 'activity' && p.id)
+          // the room is marked, however it is shown
+          const on = to === p.page && !(to === 'activity' && p.id) && !(p.room && (to === 'logic' || to === 'source'))
           return (
             <Link key={to} to={`/${to}`} className={on ? 'ri on' : 'ri'} title={mini ? title : undefined}>
               <Icon name={icon} />
@@ -226,10 +243,19 @@ const NAV: [string, IconName, string][] = [
   ['source', 'code', 'Source'],
 ]
 
+/** What the user looks at, for the assistant. */
+function seenAs({ kind, id }: Subject, ways: Ways): About | undefined {
+  if (kind === 'thing') return ways.title ? { title: ways.title, page: ways.control ?? '', block: id } : undefined
+  if (kind === 'room') return { title: ways.title, page: `/room/${id}` }
+  const file = ways.source?.split('#')[0]
+  return file ? { title: ways.title || decodeURIComponent(file.slice('/source/'.length)), page: file } : undefined
+}
+
 function App() {
   const [open, setOpen] = useState<boolean>()
   const [theme, setTheme] = useState(stored('theme') ?? 'dark')
   const live = useLive(open === true)
+  useKeyboard()
   const draft = useLoad<Draft>(open && live.house ? 'draft' : null, live.draft).data
   const outside = useLoad<Outside>(open && live.house ? 'outside' : null, live.outside).data
   const ai = useLoad<Overview>(open && live.house ? 'ai' : null).data?.on ?? false
@@ -250,6 +276,7 @@ function App() {
   const file = path.slice(1).join('/')
   const at = atlas?.at(path, hash, page === 'source' && cursor?.file === file ? cursor.line : undefined)
   const ways = at && atlas?.ways(at.subject)
+  const about = at && ways && seenAs(at.subject, ways)
 
   useEffect(() => {
     load<{ ok: boolean }>('session').then(
@@ -283,16 +310,51 @@ function App() {
     stored('theme', next)
     setTheme(next)
   }
-  // the whole screen
+  // it scrolls by itself
   const full = page === 'source' || (page === 'logic' && !!id)
   const props = house && { house, fresh: live.activity, draft: live.draft, busy: live.saving?.running ?? false }
   const up = page === 'control' && control?.room ? `/room/${control.room}` : page === 'activity' && id ? `/room/${id}` : page === 'logic' ? '/logic' : page === 'source' ? '/source' : '/'
+  const body = !props ? (
+    <Wait error={live.error} />
+  ) : page === '' ? (
+    <Home {...props} />
+  ) : page === 'room' && atlas && id && (sub === 'logic' || sub === 'source') ? (
+    map ? (
+      <RoomPlaces atlas={atlas} room={id} name={ways?.title ?? ''} what={sub} again={again} />
+    ) : (
+      <Wait error={mapError} />
+    )
+  ) : page === 'room' ? (
+    <RoomPage {...props} room={id ?? ''} />
+  ) : page === 'control' ? (
+    <ControlPage key={id} {...props} uuid={id ?? ''} />
+  ) : page === 'activity' ? (
+    <ActivityPage {...props} room={id} />
+  ) : page === 'automations' ? (
+    <AutomationsPage {...props} />
+  ) : page === 'switches' ? (
+    <SwitchesPage {...props} />
+  ) : page === 'devices' ? (
+    <Devices />
+  ) : page === 'changes' ? (
+    <ChangesPage draft={draft} saving={live.saving} fresh={live.draft} outside={outside} />
+  ) : page === 'source' ? (
+    <SourcePage again={again} />
+  ) : page === 'logic' ? (
+    !id ? (
+      <LogicPages again={again} />
+    ) : (
+      <LogicPageView house={props.house} uuid={id} again={again} draft={live.draft} />
+    )
+  ) : (
+    <p className="m">This page does not exist.</p>
+  )
   return (
-    <div className={`frame ${full ? 'src' : ''} ${talking ? 'talk' : ''}`}>
-      <Rail house={house} page={page} id={id} room={room} unsaved={count(draft)} theme={theme} flip={flip} />
-      <main className="app">
-        {(!full || at) && (
-          <div className="top">
+    <AtlasContext value={atlas}>
+      <div className={talking ? 'frame talk' : 'frame'}>
+        <Rail house={house} page={page} id={id} room={room} unsaved={count(draft)} theme={theme} flip={flip} />
+        <main className="app">
+          <div className={page ? 'top' : 'top home'}>
             {page ? (
               <button className="ib" aria-label="Back" onClick={() => back(up)}>
                 <Icon name="back" />
@@ -316,67 +378,37 @@ function App() {
                 </span>
               </>
             )}
-            {!full && (
-              <span className="only-small">
-                <button className="ib" aria-label="Switch between light and dark" onClick={flip}>
-                  <Icon name="theme" />
-                </button>
-              </span>
-            )}
+            <span className="only-small">
+              <button className="ib" aria-label="Switch between light and dark" onClick={flip}>
+                <Icon name="theme" />
+              </button>
+            </span>
+          </div>
+          {house && (live.error || !house.online) && (
+            <p className="note" role="status">
+              {live.error ??
+                (house.restarting
+                  ? 'The Miniserver restarts its program. Live values come back in about a minute.'
+                  : 'The Miniserver is not connected. Values may be old.')}
+            </p>
+          )}
+          {full ? (
+            body
+          ) : (
+            <Scroll key={path.join('/')} path={path.join('/')}>
+              {body}
+            </Scroll>
+          )}
+        </main>
+        {house && (
+          <div className="dock">
+            {page !== 'changes' && <DraftBar draft={draft} saving={live.saving} outside={outside} />}
+            {atlas && <Search house={house} atlas={atlas} view={at?.view} again={live.draft} ask={ai ? chat.ask : undefined} chat={ai ? (chat.open ? chat.hide : chat.show) : undefined} />}
           </div>
         )}
-        {house && (live.error || !house.online) && (
-          <p className="note" role="status">
-            {live.error ??
-              (house.restarting
-                ? 'The Miniserver restarts its program. Live values come back in about a minute.'
-                : 'The Miniserver is not connected. Values may be old.')}
-          </p>
-        )}
-        {!props ? (
-          <Wait error={live.error} />
-        ) : page === '' ? (
-          <Home {...props} />
-        ) : page === 'room' && atlas && id && (sub === 'logic' || sub === 'source') ? (
-          map ? (
-            <RoomPlaces atlas={atlas} room={id} name={ways?.title ?? ''} what={sub} again={again} />
-          ) : (
-            <Wait error={mapError} />
-          )
-        ) : page === 'room' ? (
-          <RoomPage {...props} room={id ?? ''} />
-        ) : page === 'control' ? (
-          <ControlPage key={id} {...props} uuid={id ?? ''} />
-        ) : page === 'activity' ? (
-          <ActivityPage {...props} room={id} />
-        ) : page === 'automations' ? (
-          <AutomationsPage {...props} />
-        ) : page === 'switches' ? (
-          <SwitchesPage {...props} />
-        ) : page === 'devices' ? (
-          <Devices />
-        ) : page === 'changes' ? (
-          <ChangesPage draft={draft} saving={live.saving} fresh={live.draft} outside={outside} />
-        ) : page === 'source' ? (
-          <SourcePage again={again} />
-        ) : page === 'logic' ? (
-          !id ? (
-            <LogicPages again={again} />
-          ) : (
-            <LogicPageView house={props.house} uuid={id} again={again} draft={live.draft} />
-          )
-        ) : (
-          <p className="m">This page does not exist.</p>
-        )}
-      </main>
-      {house && (
-        <div className="dock">
-          {page !== 'changes' && <DraftBar draft={draft} saving={live.saving} outside={outside} />}
-          <Search house={house} ask={ai ? chat.ask : undefined} chat={ai ? (chat.open ? chat.hide : chat.show) : undefined} />
-        </div>
-      )}
-      {talking && <ChatPanel chat={chat} news={live.news} fresh={live.again + live.draft} saving={live.saving} />}
-    </div>
+        {talking && <ChatPanel chat={chat} news={live.news} fresh={live.again + live.draft} saving={live.saving} about={about} />}
+      </div>
+    </AtlasContext>
   )
 }
 

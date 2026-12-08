@@ -606,6 +606,7 @@ pub fn changes(
             groups.push(Group {
                 title: format!("{}, {}", k.panel_name, k.name),
                 to: Some("/switches".into()),
+                at: Some(k.uuid.clone()),
                 subject: format!("Switch {}", k.panel_name),
                 lines,
             });

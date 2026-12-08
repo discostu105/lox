@@ -340,6 +340,20 @@ async fn a_wish_becomes_a_draft_that_can_be_undone() {
 }
 
 #[tokio::test]
+async fn the_model_knows_which_block_the_user_looks_at() {
+    let a = with(SOURCE, LIMITS, steps(vec![text("It is a light.")])).await;
+    let body = json!({"text": "what is this?", "page": "/source/licht.loxl", "about": LIGHT});
+    let (status, v) = a.h.send("POST", "ai/chats", Some(body)).await;
+    assert_eq!(status, 200, "{v}");
+    a.end(v["chat"].as_str().unwrap()).await;
+    let first = a.m.asked.lock().unwrap()[0].clone();
+    let system = first.1["messages"][0]["content"].as_str().unwrap();
+    let seen = "looking at \"Licht Wohnzimmer\"";
+    assert!(system.contains(seen), "{system}");
+    assert!(system.contains("the source file \"licht.loxl\""));
+}
+
+#[tokio::test]
 async fn an_undo_keeps_what_came_after() {
     let a = with(
         SOURCE,

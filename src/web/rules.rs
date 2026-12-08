@@ -1050,10 +1050,11 @@ pub fn changes(
     if old != new {
         said.objects.extend(container(&c.doc));
     }
-    let mut group = |title: &str, lines: Vec<String>| {
+    let mut group = |uuid: &str, title: &str, lines: Vec<String>| {
         out.push(Group {
             title: format!("Automation \"{title}\""),
             to: Some("/automations".into()),
+            at: Some(uuid.to_string()),
             subject: format!("Automation {title}"),
             lines,
         });
@@ -1094,12 +1095,12 @@ pub fn changes(
             continue;
         }
         said.objects.insert(uuid.clone());
-        group(title, lines);
+        group(uuid, title, lines);
     }
     for (uuid, (title, _)) in &old {
         if !new.contains_key(uuid) {
             said.objects.insert(uuid.clone());
-            group(title, vec!["Deleted".into()]);
+            group(uuid, title, vec!["Deleted".into()]);
         }
     }
     let mut times: Vec<Group> = Vec::new();
@@ -1120,6 +1121,7 @@ pub fn changes(
             None => times.push(Group {
                 subject: format!("Times of {name}"),
                 to: Some("/automations".into()),
+                at: Some(p.object_uuid.clone()),
                 title: name,
                 lines: vec![line],
             }),

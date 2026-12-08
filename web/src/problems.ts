@@ -2,12 +2,12 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from '
 import type { Loaded } from './api'
 import type { Buffer } from './buffer'
 import { unpaired } from './files'
-import { ask, loadFiles, type Files, type Problem } from './language'
+import { ask, lastFiles, loadFiles, type Files, type Problem } from './language'
 import { isC } from './source'
 
 /** The source files, loaded again when `again` changes. */
 export function useFiles(again: unknown): Loaded<Files> {
-  const [got, set] = useState<Loaded<Files>>({})
+  const [got, set] = useState<Loaded<Files>>(() => ({ data: lastFiles() }))
   useEffect(() => {
     let gone = false
     loadFiles().then(

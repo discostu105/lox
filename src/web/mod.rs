@@ -683,7 +683,8 @@ async fn get_map(State(app): S) -> Api {
                 .filter(|(name, _)| !source::is_program(name))
                 .map(|(name, text)| source::File { name, text })
                 .collect();
-            map::of_project(&c.doc, &c.lock, &files)
+            let was = (!draft.files.is_empty()).then_some(&c.base);
+            map::of_project(&c.doc, was, &c.lock, &files)
         })
         .await?;
         return Ok(Json(json!(map)));
@@ -694,7 +695,7 @@ async fn get_map(State(app): S) -> Api {
             .map(|(name, text)| source::File { name, text })
             .collect();
         let doc = LoxoneDoc::parse(&program.bytes)?;
-        map::build(&doc, &program.logic, &files, |uuid| {
+        map::build(&doc, None, &program.logic, &files, |uuid| {
             source::locate_decompiled(&program.logic, &files, uuid)
         })
     })

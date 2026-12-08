@@ -31,6 +31,9 @@ At the top, *Control*, *Logic* and *Source* show the same thing in another way: 
 Config, or as Lox Logic. Select another block, or put the cursor somewhere else in the source, and they follow. For a
 room, they show its controls, its pages and its files.
 
+The search at the bottom finds rooms, controls, blocks, pages and lines of source. What you changed and have not saved
+has a dot. **Changes** links to its block and its lines.
+
 ## Changing moods
 
 Open a light to change its moods. This needs a Lox Logic project in a git repository (see [Source](#source)).

@@ -2,13 +2,19 @@ import { useSyncExternalStore } from 'react'
 
 const changed = 'lox:navigate'
 
+/** The page is new, not one to come back to. */
+let began = true
+// not in the tests
+globalThis.addEventListener?.('popstate', () => (began = false))
+export const isNew = () => began
+
 export function go(path: string, replace = false) {
   if (path === location.pathname + location.hash) return
   // how many pages of lox are behind this one
   const depth = pages() + (replace ? 0 : 1)
   history[replace ? 'replaceState' : 'pushState']({ depth }, '', path)
+  began = !replace
   dispatchEvent(new Event(changed))
-  scrollTo(0, 0)
 }
 
 const pages = (): number => history.state?.depth ?? 0

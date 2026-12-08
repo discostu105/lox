@@ -9,40 +9,17 @@ import { useFiles, useProblems } from './problems'
 import { go, useHash, usePathname } from './router'
 import { Code, isC, type Snapshot } from './source'
 import { stored } from './stored'
-import { Icon, Link, plainClick, Wait } from './ui'
+import { Icon, Link, plainClick, Wait, Mark } from './ui'
 
 /** The source files: a tree on the left, the open file on the right. */
 export function SourcePage({ again }: { again: unknown }) {
   const { data, error } = useFiles(again)
-  useKeyboard()
   return (
     <>
       <h1 className="vh">Source</h1>
       {data ? <Ide {...data} /> : <Wait error={error} />}
     </>
   )
-}
-
-/** The room that the keyboard of a phone leaves. */
-function useKeyboard() {
-  useEffect(() => {
-    const v = visualViewport
-    const root = document.documentElement.style
-    const fit = () => {
-      const open = v && v.scale === 1 && innerHeight - v.height > 100
-      if (open) root.setProperty('--room', `${Math.round(v.height)}px`)
-      else root.removeProperty('--room')
-      // Safari moves the page up instead
-      if (open && v.offsetTop) scrollTo(0, 0)
-    }
-    v?.addEventListener('resize', fit)
-    v?.addEventListener('scroll', fit)
-    return () => {
-      v?.removeEventListener('resize', fit)
-      v?.removeEventListener('scroll', fit)
-      root.removeProperty('--room')
-    }
-  }, [])
 }
 
 const MAC = /Mac|iP(hone|ad)/.test(navigator.platform)
@@ -139,12 +116,6 @@ function Ide({ project, files }: Files) {
   return (
     <div className={name ? 'ide file' : 'ide'} style={{ '--sw': `${width}px` } as CSSProperties}>
       <header className="ih">
-        {!name && (
-          <Link to="/" className="ib">
-            <Icon name="back" />
-            <span className="vh">Home</span>
-          </Link>
-        )}
         <b>{name ? (project ? base(name) : name) : 'Source'}</b>
         {changed.includes(name) && <Mark />}
         <span className="sp" />
@@ -342,12 +313,6 @@ function OpenFile(p: {
     </>
   )
 }
-
-const Mark = () => (
-  <i className="mk" title="Not saved">
-    <span className="vh">not saved</span>
-  </i>
-)
 
 /** The open files of the last visit. */
 function remembered(): string[] {

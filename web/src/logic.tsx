@@ -466,7 +466,7 @@ function Details({ node: n, house, pages, again, close }: { node: Node; house: H
         </button>
       </header>
       <div className="lgi">
-        {b?.status && <p className={`st ${b.status}`}>{{ new: 'New, not saved yet', changed: 'Changed, not saved yet', gone: 'Removed, not saved yet' }[b.status]}</p>}
+        {b?.status && <p className={`sv ${b.status}`}>{{ new: 'New, not saved yet', changed: 'Changed, not saved yet', gone: 'Removed, not saved yet' }[b.status]}</p>}
         {value && <p className="vl">{value}</p>}
         <div className="bt">
           {elsewhere && !elsewhere.endsWith(`#${b?.uuid}`) && (

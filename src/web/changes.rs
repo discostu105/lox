@@ -14,6 +14,9 @@ pub struct Group {
     /// Its page
     #[serde(skip_serializing_if = "Option::is_none")]
     pub to: Option<String>,
+    /// Its block
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub at: Option<String>,
     pub lines: Vec<String>,
     /// It in the name of a save
     #[serde(skip)]
@@ -49,6 +52,8 @@ pub struct Changes {
     pub groups: Vec<Group>,
     /// Everything else, as `lox config diff` words it
     pub other: Vec<String>,
+    /// The block of each line in `other`
+    pub other_at: Vec<Option<String>>,
 }
 
 impl Changes {

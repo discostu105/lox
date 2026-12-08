@@ -281,7 +281,7 @@ export function cause(a: Activity, trigger?: Block): string {
 }
 
 /** The controls, rooms that match every word typed. */
-export function search(h: House, query: string): { title: string; sub: string; path: string; kind: Kind | 'room' }[] {
+export function search(h: House, query: string, max = 6): { title: string; sub: string; path: string; kind: Kind | 'room' }[] {
   const words = fold(query).split(/\s+/).filter(Boolean)
   if (!words.length) return []
   const room = new Map(h.rooms.map((r) => [r.uuid, r.name]))
@@ -298,10 +298,10 @@ export function search(h: House, query: string): { title: string; sub: string; p
   return all
     .filter((x) => words.every((w) => fold(`${x.title} ${x.sub}`).includes(w)))
     .sort((a, b) => Number(fold(b.title).startsWith(first)) - Number(fold(a.title).startsWith(first)))
-    .slice(0, 6)
+    .slice(0, max)
 }
 
-const fold = (s: string) =>
+export const fold = (s: string) =>
   s
     .toLowerCase()
     .replace(/ß/g, 'ss')
