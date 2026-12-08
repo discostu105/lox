@@ -29,7 +29,7 @@ export function Settings({ uuid, blind, draft, busy }: { uuid: string; blind: bo
   )
   const more = have.filter((s) => s.advanced)
   return (
-    <Section title={blind ? 'Sun automatic and times' : 'Motion and times'}>
+    <Section id="settings" title={blind ? 'Sun automatic and times' : 'Motion and times'}>
       {data.facts.map((f) => (
         <p className="m" key={f}>
           {f}

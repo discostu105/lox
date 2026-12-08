@@ -61,9 +61,21 @@ export interface Wiring {
   outputs: { key: string; block: Block }[]
 }
 
+/** What is connected to an input or output of a control. */
+export interface End {
+  key: string
+  block: Block
+  /** There is logic in between */
+  logic: boolean
+}
+
 export interface Why {
   wiring: Wiring | null
   triggers: Record<string, Block>
+  /** What can switch it */
+  from: End[]
+  /** What it switches */
+  to: End[]
 }
 
 export interface Device {
@@ -71,6 +83,8 @@ export interface Device {
   name: string
   type: string
   place?: string
+  /** None: not in the program */
+  uuid?: string
   serial?: string
   firmware?: string
 }

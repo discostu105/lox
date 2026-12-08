@@ -16,7 +16,7 @@ interface Editing {
   key: Key
 }
 
-function Panels({ panels, targets, busy }: { panels: Panel[]; targets: Target[]; busy: boolean }) {
+export function Panels({ panels, targets, busy }: { panels: Panel[]; targets: Target[]; busy: boolean }) {
   const [open, setOpen] = useState<Editing>()
   return (
     <>
@@ -31,7 +31,7 @@ function Panels({ panels, targets, busy }: { panels: Panel[]; targets: Target[];
               <div>
                 <b>{k.name}</b>
                 {lines(k, p.room).map((l, i) => (
-                  <span className={l === 'Nothing' ? 'm no' : 'm'} key={i}>
+                  <span className={l === 'Nothing' ? 'm nil' : 'm'} key={i}>
                     {l}
                   </span>
                 ))}
@@ -110,7 +110,7 @@ interface Chosen {
   name: string
 }
 
-function KeyEditor({ panel, k, targets, close }: { panel: Panel; k: Key; targets: Target[]; close: () => void }) {
+export function KeyEditor({ panel, k, targets, close }: { panel: Panel; k: Key; targets: Target[]; close: () => void }) {
   const [acts, setActs] = useState<Chosen[]>(k.acts.map((a) => ({ ...a, name: full(a, panel.room) })))
   const [adding, setAdding] = useState(false)
   const [query, setQuery] = useState('')

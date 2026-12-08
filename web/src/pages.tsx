@@ -14,17 +14,19 @@ import {
   state,
   temperature,
   type Activity,
-  type Block,
   type Control,
   type Device,
   type House,
   type Why,
 } from './model'
+import { RoomDevices } from './devices'
+import { Because, Effects, SwitchedBy, Unreachable, useWays } from './why'
+import { causeIcon } from './causes'
 import { Moods } from './moods'
 import { Settings } from './settings'
 import { RoomSwitches } from './switches'
 import { clock, day, when } from './time'
-import { BlindTile, ControlRow, Icon, Lamp, Link, Row, Section, Wait, Window, type IconName, Mark } from './ui'
+import { BlindTile, ControlRow, Icon, Lamp, Link, Row, Section, Wait, Window, Mark } from './ui'
 
 interface Page {
   house: House
@@ -37,9 +39,6 @@ interface Page {
 }
 
 // ── Activity ──────────────────────────────────────────────────────────────────
-
-const causeIcon = (a: Activity): IconName =>
-  a.triggerType === 'user' ? 'user' : a.triggerType === 'logic' || a.triggerType === 'rule' ? 'activity' : 'tap'
 
 function Events({ list, house, named }: { list: Activity[]; house: House; named: boolean }) {
   return (
@@ -227,6 +226,7 @@ export function RoomPage({ house, fresh, draft, busy, room }: Page & { room: str
         )}
         {group('Energy', of('energy'))}
         {group('More', of('other'))}
+        <RoomDevices room={room} />
       </div>
     </>
   )
@@ -234,57 +234,12 @@ export function RoomPage({ house, fresh, draft, busy, room }: Page & { room: str
 
 // ── Control ───────────────────────────────────────────────────────────────────
 
-/** Where a block is, in words. */
-const place = (b: Block) => [b.device, b.room ?? b.page].filter((x) => x && x !== b.title).join(', ')
-
-function Blocks({ title, wires }: { title: string; wires: { key: string; block: Block }[] }) {
-  if (!wires.length) return null
-  return (
-    <Section title={title}>
-      <div className="card">
-        {wires.map((w, i) => (
-          <Row
-            key={i}
-            lead={<Icon name={w.block.device ? 'device' : 'other'} />}
-            title={w.block.title || w.block.type}
-            sub={place(w.block)}
-            end={<span className="m s">{w.key}</span>}
-          />
-        ))}
-      </div>
-    </Section>
-  )
-}
-
-function Because({ a, why }: { a: Activity; why?: Why }) {
-  const trigger = a.triggerUuid ? why?.triggers[a.triggerUuid] : undefined
-  const steps: [IconName, string][] = [
-    [causeIcon(a), cause(a, trigger)],
-    ['activity', a.what],
-    ...(a.impacts ?? []).map((i): [IconName, string] => ['light', i]),
-  ]
-  return (
-    <div className="card pad">
-      <ol className="chain">
-        {steps.map(([icon, text], i) => (
-          <li key={i}>
-            <Icon name={icon} />
-            <div>
-              <b>{text}</b>
-            </div>
-            {i === 0 && <span className="m tn">{when(a.ts)}</span>}
-          </li>
-        ))}
-      </ol>
-    </div>
-  )
-}
-
 export function ControlPage({ house, fresh, draft, busy, uuid }: Page & { uuid: string }) {
   const c = house.controls.find((c) => c.uuid === uuid)
   const activity = useLoad<Activity[]>(c?.history ? `activity?limit=20&control=${encodeURIComponent(uuid)}` : null, fresh)
   const changed = useAtlas()?.changed(uuid)
   const why = useLoad<Why>(c ? `why/${uuid}` : null, fresh)
+  const edit = useWays(draft, busy)
   if (!c) return <p className="m">This control does not exist.</p>
   const room = house.rooms.find((r) => r.uuid === c.room)
   const kind = kindOf(c)
@@ -318,12 +273,13 @@ export function ControlPage({ house, fresh, draft, busy, uuid }: Page & { uuid: 
           {last && <span className="m">Last event {when(last.ts)}</span>}
         </div>
       </div>
+      <Unreachable why={why.data} />
       {c.type === 'LightControllerV2' && <Moods light={c} online={house.online && !house.restarting} draft={draft} busy={busy} />}
       {(c.type === 'LightControllerV2' || c.type === 'Jalousie') && <Settings uuid={uuid} blind={kind === 'blind'} draft={draft} busy={busy} />}
       {c.history && (
         <Section title="Why?">
           {last ? (
-            <Because a={last} why={why.data} />
+            <Because a={last} why={why.data} uuid={uuid} settings={c.type === 'LightControllerV2' || c.type === 'Jalousie'} edit={edit} />
           ) : activity.data ? (
             <p className="m">Nothing has happened since loxli started recording.</p>
           ) : (
@@ -339,8 +295,8 @@ export function ControlPage({ house, fresh, draft, busy, uuid }: Page & { uuid: 
         )}
         {why.data?.wiring && (
           <>
-            <Blocks title="Can switch it" wires={why.data.wiring.inputs} />
-            <Blocks title="It switches" wires={why.data.wiring.outputs} />
+            <SwitchedBy why={why.data} uuid={uuid} house={house} edit={edit} />
+            <Effects why={why.data} house={house} />
             {why.data.wiring.params.length > 0 && (
               <Section title="Settings in Loxone Config">
                 <div className="card">
@@ -357,6 +313,7 @@ export function ControlPage({ house, fresh, draft, busy, uuid }: Page & { uuid: 
         )}
       </div>
       {!why.data && <Wait error={why.error} />}
+      {edit.dialog}
     </>
   )
 }
@@ -371,56 +328,6 @@ function Earlier({ list, house }: { list: Activity[]; house: House }) {
           Show {list.length - 4} more
         </button>
       )}
-    </>
-  )
-}
-
-// ── Devices ───────────────────────────────────────────────────────────────────
-
-const PROBLEM: Record<Device['status'], string> = {
-  ok: '',
-  offline: 'not reachable',
-  missing: 'the Miniserver does not find it',
-  'not-in-program': 'not in the program',
-  'serial-changed': 'replaced by another device',
-}
-
-export function Devices() {
-  const { data, error } = useLoad<Device[]>('devices')
-  const row = (d: Device, i: number) => (
-    <Row
-      key={i}
-      className={d.status === 'ok' ? 'dv' : 'dv off'}
-      lead={<Icon name="device" />}
-      title={d.name}
-      sub={[d.type, d.status !== 'ok' && d.place, PROBLEM[d.status], d.firmware && `firmware ${d.firmware}`].filter(Boolean).join(', ')}
-    />
-  )
-  const bad = data?.filter((d) => d.status !== 'ok') ?? []
-  const places = [...new Set(data?.filter((d) => d.status === 'ok').map((d) => d.place ?? ''))].sort((a, b) => Number(!a) - Number(!b) || a.localeCompare(b))
-  return (
-    <>
-      <div>
-        <h1>Devices</h1>
-        {data && (
-          <p className="m">
-            {data.length - bad.length} working{bad.length > 0 && `, ${bad.length} with problems`}
-          </p>
-        )}
-      </div>
-      {!data && <Wait error={error} />}
-      {bad.length > 0 && (
-        <Section title="Problems">
-          <div className="card">{bad.map(row)}</div>
-        </Section>
-      )}
-      <div className="cols">
-        {places.map((p) => (
-          <Section key={p} title={p || 'No room'}>
-            <div className="card">{data?.filter((d) => d.status === 'ok' && (d.place ?? '') === p).map(row)}</div>
-          </Section>
-        ))}
-      </div>
     </>
   )
 }

@@ -35,6 +35,7 @@ pub struct View {
 pub struct Rule {
     /// Its name in the source; `None` for a rule that is only in the app
     pub id: Option<String>,
+    pub uuid: String,
     pub title: String,
     pub active: bool,
     /// Fires when all conditions of a group hold
@@ -441,6 +442,7 @@ pub fn view(
             let mut r = Rule {
                 id: source.map(|s| s.0.clone()),
                 own: source.is_some_and(|s| s.1),
+                uuid: uuid.clone(),
                 title,
                 active: true,
                 groups: Vec::new(),

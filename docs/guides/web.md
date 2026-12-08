@@ -17,12 +17,14 @@ loxli web serve      # open http://127.0.0.1:8480
 The web UI works on phone and desktop:
 
 - **Home**: the rooms, which lights are on, and what needs attention (smoke, stale air, devices with problems).
-- **A room**: its lights, blinds and sensors, live.
-- **A control**: what it does now, what switched it last, and what else can switch it.
+- **A room**: its lights, blinds and sensors, live, and its devices.
+- **A control**: what it does now, what switched it last, and what else can switch it. From there you get to the key,
+  automation or settings, to change them.
 - **Activity**: everything that switched, and what caused it.
 - **Wall switches**: what each key does.
 - **Automations**: what the house does by itself.
-- **Devices**: which ones work and which do not.
+- **Devices**: which ones work and which do not. A device shows what it switches and what uses its sensors. *Make it
+  flash* helps to find it. That needs a user with the rights Device management and Expert mode.
 - **Logic**: the pages of Loxone Config, to look at. Tap a block to see its wires and settings. A wire lights up
   when its value is on, as far as the app shows that value. Your unsaved changes are marked.
 - **Changes**: what you changed and have not saved, and the last saves. *Source* compares all changed files with what
@@ -32,7 +34,7 @@ At the top, *Control*, *Logic* and *Source* show the same thing in another way: 
 Config, or as Lox Logic. Select another block, or put the cursor somewhere else in the source, and they follow. For a
 room, they show its controls, its pages and its files.
 
-The search at the bottom finds rooms, controls, blocks, pages and lines of source. What you changed and have not saved
+The search at the bottom finds rooms, controls, devices, blocks, pages and lines of source. What you changed and have not saved
 has a dot. **Changes** links to its block and its lines.
 
 ## Changing moods

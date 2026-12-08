@@ -26,7 +26,7 @@ export interface Key {
   uuid: string
   name: string
   acts: Doing[]
-  logic: { uuid: string; name: string }[]
+  logic: { uuid: string; name: string; to?: string[] }[]
 }
 
 export interface Panel {

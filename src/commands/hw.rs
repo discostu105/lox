@@ -4,14 +4,13 @@
 use anyhow::{Context, Result, bail};
 use clap::ValueEnum;
 use loxone_client::client::LoxClient;
-use serde_json::Value;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use crate::commands::RunContext;
 use crate::config::Config;
-use crate::livelearn::{self, Base, Clock, Found, Http, PairedDevice, Reply};
+use crate::livelearn::{self, Base, Clock, Found, LiveHttp, PairedDevice};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
 pub enum Tech {
@@ -34,16 +33,6 @@ impl Tech {
 
 pub const MAX_SEARCH_SECONDS: u64 = 600;
 pub const MAX_IDENTIFY_SECONDS: u64 = 300;
-
-/// The Miniserver over HTTP: one GET each, never retried.
-struct LiveHttp<'a>(&'a LoxClient);
-
-impl Http for LiveHttp<'_> {
-    fn get(&mut self, path: &str) -> Result<Reply> {
-        let (status, body) = self.0.get_once(path, None)?;
-        Ok(livelearn::parse_reply(status, &body))
-    }
-}
 
 /// Real time; Ctrl-C cancels the wait.
 struct LiveClock {
@@ -108,43 +97,9 @@ fn on_ctrl_c() -> Arc<AtomicBool> {
     flag
 }
 
-fn read_json(lox: &LoxClient, path: &str) -> Result<Value> {
-    let body = lox.get_text(path)?;
-    let r = livelearn::parse_reply(200, &body);
-    if r.code != 200 {
-        bail!(
-            "the Miniserver refused {path} (code {}). The user loxli connects with needs the \
-             rights Device management and Expert mode.",
-            r.code
-        );
-    }
-    serde_json::from_str(&r.value)
-        .with_context(|| format!("unexpected answer from the Miniserver to {path}"))
-}
-
-/// The Miniservers and the technologies each offers.
-fn miniservers(lox: &LoxClient) -> Result<Vec<(String, Vec<String>)>> {
-    let ms = livelearn::parse_miniservers(&read_json(lox, livelearn::LIST_MINISERVERS)?);
-    if ms.is_empty() {
-        bail!(
-            "the Miniserver lists no device search. It needs firmware 13.3 or later and a user \
-             with the rights Device management and Expert mode."
-        );
-    }
-    Ok(ms)
-}
-
 /// The paired devices of the given technologies, with room names.
 fn paired_devices(lox: &mut LoxClient, techs: &[&str]) -> Result<Vec<PairedDevice>> {
-    let mut out = Vec::new();
-    for (ms, offered) in miniservers(lox)? {
-        for tech in techs {
-            if offered.iter().any(|t| t == tech) {
-                let v = read_json(lox, &livelearn::listtree_cmd(&ms, tech, true))?;
-                out.extend(livelearn::parse_devices(&v, tech));
-            }
-        }
-    }
+    let mut out = livelearn::paired(lox, techs)?;
     // names are a nicety: the list stands without the structure file
     if let Ok(st) = lox.get_structure() {
         let rooms = livelearn::room_names(st);
@@ -157,9 +112,9 @@ fn paired_devices(lox: &mut LoxClient, techs: &[&str]) -> Result<Vec<PairedDevic
 
 fn bases(lox: &LoxClient, tech: &str) -> Result<Vec<Base>> {
     let mut out = Vec::new();
-    for (ms, offered) in miniservers(lox)? {
+    for (ms, offered) in livelearn::miniservers(lox)? {
         if offered.iter().any(|t| t == tech) {
-            let v = read_json(lox, &livelearn::listtree_cmd(&ms, tech, false))?;
+            let v = livelearn::read_json(lox, &livelearn::listtree_cmd(&ms, tech, false))?;
             out.extend(livelearn::parse_bases(&v, tech));
         }
     }

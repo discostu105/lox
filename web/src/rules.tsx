@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { send, useLoad } from './api'
 import {
   DAYS,
@@ -24,6 +24,7 @@ import {
 } from './autos'
 import { Dialog } from './dialog'
 import { full, pick, upper } from './keys'
+import { go, useHash } from './router'
 import { SettingEditor } from './settings'
 import { Icon, Row, Section, Wait } from './ui'
 
@@ -41,6 +42,15 @@ export function AutomationsPage({ draft, busy }: Props) {
   const [schedule, setSchedule] = useState<Schedule>()
   const [pulse, setPulse] = useState<Automations['pulses'][0]>()
   const [failed, setFailed] = useState('')
+  // a link may ask for one
+  const wanted = useHash().slice(1)
+  useEffect(() => {
+    if (!data || !wanted) return
+    const r = data.rules.find((r) => r.uuid === wanted)
+    if (r?.id && !r.unclear && !busy) setRule(r)
+    if (data.editable && !busy) setPulse(data.pulses.find((p) => p.uuid === wanted))
+    go('/automations', true)
+  }, [data, wanted, busy])
   const own = data?.rules.filter((r) => r.id) ?? []
   const app = data?.rules.filter((r) => !r.id) ?? []
   const flip = ({ id, title, active, groups, then }: Rule) => {
