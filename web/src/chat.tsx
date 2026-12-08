@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react'
+import { useCallback, useEffect, useId, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react'
 import { ApiError, load, send, useLoad } from './api'
 import type { Draft, Saving } from './changes'
 import { blocks, type Span } from './markdown'
-import { MoodList } from './outside'
+import { Source } from './compare'
+import { Confirm, List, MoodList } from './outside'
 import { go } from './router'
 import { stored } from './stored'
 import { when } from './time'
@@ -20,6 +21,10 @@ export interface Message {
     /** It touches doors, alarms and the like */
     careful: boolean
     undone: boolean
+    /** The Miniserver runs it */
+    applied?: boolean
+    /** The save that applied it */
+    commit?: string | null
     can_undo: boolean
   } | null
 }
@@ -51,6 +56,18 @@ export function patch(c: Conversation, n: number, m: Message): Conversation | un
   messages[n] = m
   return { ...c, messages }
 }
+
+/** The message whose change waits to be applied: the last one that does. */
+export const waiting = (messages: Message[]): number => messages.findLastIndex((m) => m.change?.can_undo)
+
+/** Why the server wants a yes */
+interface Doubt {
+  text: string
+  lines: string[]
+}
+
+/** The server's answer to undoing something delicate */
+const UNSURE = 'This needs a confirmation.'
 
 /** Whether something typed into the search is for the assistant, not a name. */
 export function isWish(query: string, found: number): boolean {
@@ -93,7 +110,67 @@ const Markdown = ({ text }: { text: string }): ReactNode =>
     )
   })
 
-function ChangeCard({ of, undo, review, busy }: { of: NonNullable<Message['change']>; undo: () => void; review: () => void; busy: boolean }) {
+/** The source of a change, loaded when somebody looks. */
+function ChangeSource({ path }: { path: string }) {
+  const [open, setOpen] = useState(false)
+  const got = useLoad<Draft['files']>(open ? path : null)
+  return (
+    <details className="ch" onToggle={(e) => setOpen(e.currentTarget.open)}>
+      <summary>Show the source</summary>
+      {got.error && <p className="err">{got.error}</p>}
+      {Object.entries(got.data ?? {}).map(([name, f]) => (
+        <div key={name}>
+          <span className="m s">{name}</span>
+          <Source before={f.before} after={f.after} />
+        </div>
+      ))}
+    </details>
+  )
+}
+
+function ChangeCard({
+  of,
+  chat,
+  n,
+  last,
+  saving,
+  undo,
+  review,
+  busy,
+}: {
+  of: NonNullable<Message['change']>
+  chat: string
+  /** Its message */
+  n: number
+  /** Nothing after it waits to be applied */
+  last: boolean
+  saving?: Saving
+  undo: () => void
+  review: () => void
+  busy: boolean
+}) {
+  const [doubts, setDoubts] = useState<Doubt[]>()
+  const [unsure, setUnsure] = useState(false)
+  const [error, setError] = useState('')
+  // how an earlier save ended is not about this change
+  const [saw, setSaw] = useState(false)
+  useEffect(() => {
+    if (saving?.running) setSaw(true)
+  }, [saving?.running])
+  const here = last && of.can_undo
+  const problem = error || (here && saw && !saving?.running && saving?.error) || ''
+  const post = (path: string, confirmed: boolean) => {
+    setError('')
+    setDoubts(undefined)
+    setUnsure(false)
+    return send('POST', path, { confirmed })
+  }
+  const apply = (confirmed: boolean) =>
+    post(`ai/chats/${chat}/apply`, confirmed)
+      .then((r) => setDoubts((r as { confirm?: Doubt[] }).confirm))
+      .catch((e: Error) => setError(e.message))
+  const takeBack = (confirmed: boolean) =>
+    post(`saves/${of.commit}/undo`, confirmed).catch((e: Error) => (e.message === UNSURE ? setUnsure(true) : setError(e.message)))
   return (
     <div className={`card cc ${of.undone ? 'gone' : ''}`}>
       {of.changes.lights.map((l) => (
@@ -128,17 +205,64 @@ function ChangeCard({ of, undo, review, busy }: { of: NonNullable<Message['chang
           <span>This may be about a door, an alarm or the heating. Look closely.</span>
         </div>
       )}
+      {!of.undone && <ChangeSource path={`ai/chats/${chat}/source/${n}`} />}
+      {problem && (
+        <div className="ch err" role="alert">
+          <span>{problem}</span>
+        </div>
+      )}
       {of.undone ? (
         <p className="ch m s">Undone</p>
+      ) : of.applied ? (
+        <div className="ch">
+          {unsure ? (
+            <Confirm yes="Undo" done={() => takeBack(true)} cancel={() => setUnsure(false)}>
+              <b>This may be about doors, alarms or heating. Undo it?</b>
+            </Confirm>
+          ) : (
+            <div className="acts">
+              <span className="done" role="status">
+                <Icon name="check" />
+                Applied
+              </span>
+              {of.commit && (
+                <button className="btn sm" disabled={busy} onClick={() => takeBack(false)}>
+                  Undo
+                </button>
+              )}
+            </div>
+          )}
+          {saw && saving?.warning && <p className="err">{saving.warning}</p>}
+        </div>
+      ) : of.can_undo && here && saving?.running ? (
+        <p className="ch st m" role="status">
+          {saving.step}
+        </p>
+      ) : of.can_undo && here && doubts?.length ? (
+        <div className="ch">
+          <Confirm yes="Apply" done={() => apply(true)} cancel={() => setDoubts(undefined)}>
+            {doubts.map((d) => (
+              <div key={d.text}>
+                <b>{d.text}</b>
+                {!!d.lines.length && <List of={d.lines} />}
+              </div>
+            ))}
+          </Confirm>
+        </div>
       ) : of.can_undo ? (
         <div className="ch">
           <div className="acts">
             <button className="btn sm" disabled={busy} onClick={undo}>
               Undo
             </button>
-            <button className="btn sm pri sp" onClick={review}>
+            <button className="btn sm" onClick={review}>
               Review
             </button>
+            {here && (
+              <button className="btn sm pri sp" disabled={busy} onClick={() => apply(false)}>
+                Apply
+              </button>
+            )}
           </div>
         </div>
       ) : null}
@@ -166,7 +290,7 @@ function Answer({ m, children }: { m: Message; children: ReactNode }) {
           {m.parts.at(-1)?.kind === 'text' ? '' : 'Working on it'}
         </p>
       )}
-      {m.note && (
+      {m.note && !m.change?.applied && (
         <p className="note" role="alert">
           {m.note}
         </p>
@@ -259,6 +383,8 @@ export function ChatPanel(p: {
   const [conv, setConv] = useState<Conversation>()
   const [list, setList] = useState(false)
   const [text, setText] = useState(stored('chat-text') ?? '')
+  const [atOnce, setAtOnce] = useState(stored('chat-apply') === 'on')
+  const atOnceId = useId()
   const [error, setError] = useState('')
   const [sending, setSending] = useState(false)
   const [again, setAgain] = useState(0)
@@ -303,6 +429,7 @@ export function ChatPanel(p: {
 
   const messages = conv?.id === id ? conv.messages : []
   const running = messages.at(-1)?.status === 'running'
+  const last = waiting(messages)
 
   // keep the end in sight, unless somebody scrolled up
   useEffect(() => {
@@ -316,7 +443,7 @@ export function ChatPanel(p: {
     setSending(true)
     setError('')
     follow.current = true
-    send('POST', 'ai/chats', { chat: to, text: t, page: p.about ? about?.page : location.pathname, about: about?.block })
+    send('POST', 'ai/chats', { chat: to, text: t, page: p.about ? about?.page : location.pathname, about: about?.block, at_once: atOnce })
       .then((r) => {
         const got = (r as { chat: string }).chat
         stored('chat-id', got)
@@ -456,7 +583,7 @@ export function ChatPanel(p: {
                   {e}
                 </button>
               ))}
-              <p className="m s">The assistant switches things at once. Changes take effect when you save them.</p>
+              <p className="m s">The assistant switches things at once. Changes take effect when you apply them.</p>
             </div>
           )}
           {messages.map((m, n) =>
@@ -466,7 +593,7 @@ export function ChatPanel(p: {
               </p>
             ) : (
               <Answer m={m} key={n}>
-                {m.change && <ChangeCard of={m.change} undo={() => undo(n)} review={review} busy={running || !!p.saving?.running} />}
+                {m.change && <ChangeCard of={m.change} chat={id ?? ''} n={n} last={n === last} saving={p.saving} undo={() => undo(n)} review={review} busy={running || !!p.saving?.running} />}
               </Answer>
             ),
           )}
@@ -494,6 +621,18 @@ export function ChatPanel(p: {
               </button>
             </p>
           )}
+          <p className="now">
+            <input
+              type="checkbox"
+              id={atOnceId}
+              checked={atOnce}
+              onChange={(e) => {
+                stored('chat-apply', e.target.checked ? 'on' : 'off')
+                setAtOnce(e.target.checked)
+              }}
+            />
+            <label htmlFor={atOnceId}>Apply at once</label>
+          </p>
           {voice.state !== 'off' && (
             <>
               <button type="button" className="ib" aria-label="Cancel" onClick={voice.cancel}>

@@ -314,7 +314,8 @@ async fn a_wish_becomes_a_draft_that_can_be_undone() {
     a.end(&chat).await;
     let sent = a.sent();
     assert!(
-        sent.contains("make the reading light warmer") && sent.contains("You changed: "),
+        sent.contains("make the reading light warmer")
+            && sent.contains("You changed, not applied yet: "),
         "{sent}"
     );
 
@@ -1231,4 +1232,184 @@ fn scripted(req: &Value, _: usize) -> Say {
             "It has four moods: **Viel Licht**, **Lesen**, **Abendlicht** and **Kino**. *Lesen* is on now.\n\n1. Tap a mood to change it\n2. Or tell me what you would like",
         ),
     }
+}
+
+/// Wait until the Miniserver has it.
+async fn applied(a: &Ai, chat: &str, n: usize) -> Value {
+    let s = a.h.saved().await;
+    assert_eq!(s["error"], Value::Null, "{s}");
+    let v = a.h.get(&format!("ai/chats/{chat}")).await;
+    v["messages"][n]["change"].clone()
+}
+
+impl Ai {
+    fn untouched(&self) -> bool {
+        self.h.ms.uploaded.lock().unwrap().is_none()
+    }
+
+    async fn more(&self, chat: &str, text: &str, at_once: bool) -> Value {
+        let body = json!({"chat": chat, "text": text, "at_once": at_once});
+        assert_eq!(self.h.send("POST", "ai/chats", Some(body)).await.0, 200);
+        self.end(chat).await
+    }
+
+    async fn at_once(&self, text: &str) -> (String, Value) {
+        let body = json!({"text": text, "at_once": true});
+        let (status, v) = self.h.send("POST", "ai/chats", Some(body)).await;
+        assert_eq!(status, 200, "{v}");
+        let chat = v["chat"].as_str().unwrap().to_string();
+        let end = self.end(&chat).await;
+        (chat, end)
+    }
+}
+
+#[tokio::test]
+async fn a_change_is_applied_and_undone_in_the_chat() {
+    let a = with(
+        SOURCE,
+        LIMITS,
+        steps(vec![dim("Lesen", 2700), text("Warmer.")]),
+    )
+    .await;
+    let (chat, _) = a.run("warmer").await;
+    assert!(a.untouched());
+    let files = a.h.get(&format!("ai/chats/{chat}/source/1")).await;
+    assert_eq!(files["licht.loxl"]["before"], SOURCE);
+    let (status, v) =
+        a.h.send("POST", &format!("ai/chats/{chat}/apply"), None)
+            .await;
+    assert_eq!((status, &v["ok"]), (200, &json!(true)), "{v}");
+    let c = applied(&a, &chat, 1).await;
+    assert_eq!(
+        (&c["applied"], &c["can_undo"]),
+        (&json!(true), &json!(false))
+    );
+    assert!(a.h.source().contains("2700K"));
+
+    let undo = format!("saves/{}/undo", c["commit"].as_str().unwrap());
+    let (status, v) = a.h.send("POST", &undo, None).await;
+    assert_eq!(status, 200, "{v}");
+    let c = applied(&a, &chat, 1).await;
+    assert_eq!(c["undone"], true);
+    assert!(!a.h.source().contains("2700K"));
+}
+
+#[tokio::test]
+async fn it_applies_a_change_when_asked_to() {
+    let a = with(
+        SOURCE,
+        LIMITS,
+        steps(vec![
+            dim("Lesen", 2700),
+            text("Warmer."),
+            Say::Call("apply", json!({})),
+            text("On it."),
+        ]),
+    )
+    .await;
+    let (chat, _) = a.run("warmer").await;
+    assert!(a.untouched());
+    let end = a.more(&chat, "yes, apply it", false).await;
+    assert_eq!(end["note"], Value::Null, "{end}");
+    assert_eq!(applied(&a, &chat, 1).await["applied"], true);
+    assert!(a.h.source().contains("2700K"));
+}
+
+#[tokio::test]
+async fn apply_at_once_applies_every_change() {
+    let a = with(
+        SOURCE,
+        LIMITS,
+        steps(vec![
+            text("Hello."),
+            dim("Lesen", 2700),
+            text("Warmer."),
+            dim("Lesen", 4000),
+            text("Colder."),
+        ]),
+    )
+    .await;
+    let (chat, _) = a.at_once("hello").await;
+    assert!(a.untouched());
+    a.more(&chat, "warmer", true).await;
+    assert_eq!(applied(&a, &chat, 3).await["applied"], true);
+    a.more(&chat, "colder", true).await;
+    assert_eq!(applied(&a, &chat, 5).await["applied"], true);
+    assert!(a.h.source().contains("4000K"));
+}
+
+#[tokio::test]
+async fn delicate_changes_wait_for_an_ok() {
+    let door = "\nauf = Monoflop(\"Haustür öffnen\", Time: 2s)\n";
+    let a = with(
+        &format!("{SOURCE}{door}"),
+        LIMITS,
+        steps(vec![
+            Say::Call(
+                "edit",
+                json!({"file": "licht.loxl", "old": "Time: 2s", "new": "Time: 9s"}),
+            ),
+            Say::Call("apply", json!({})),
+            text("Done."),
+        ]),
+    )
+    .await;
+    let (chat, end) = a.at_once("x").await;
+    assert_eq!(end["status"], "done");
+    assert!(end["note"].as_str().unwrap().contains("needs your OK"));
+    let path = format!("ai/chats/{chat}/apply");
+    let (_, v) = a.h.send("POST", &path, None).await;
+    assert!(v["confirm"][0]["text"].as_str().unwrap().contains("doors"));
+    assert!(a.untouched());
+    let yes = Some(json!({"confirmed": true}));
+    assert_eq!(a.h.send("POST", &path, yes).await.0, 200);
+    assert_eq!(applied(&a, &chat, 1).await["applied"], true);
+}
+
+#[tokio::test]
+async fn changes_of_the_user_wait_for_an_ok() {
+    let a = with(
+        SOURCE,
+        LIMITS,
+        steps(vec![dim("Lesen", 2700), text("Warmer.")]),
+    )
+    .await;
+    let mut m = a.h.moods().await;
+    m[2]["name"] = json!("Spät");
+    assert_eq!(a.h.put(&m).await.0, 200);
+    let (chat, end) = a.at_once("warmer").await;
+    assert!(end["note"].as_str().unwrap().contains("needs your OK"));
+    assert!(a.untouched());
+    // the draft goes, and the change with it
+    assert_eq!(a.h.send("DELETE", "draft", None).await.0, 200);
+    let v = a.h.get(&format!("ai/chats/{chat}")).await;
+    assert_eq!(v["messages"][1]["change"]["can_undo"], false);
+    assert_eq!(v["messages"][1]["change"]["applied"], false);
+    assert_eq!(
+        a.h.send("POST", &format!("ai/chats/{chat}/apply"), None)
+            .await
+            .0,
+        422
+    );
+}
+
+#[tokio::test]
+async fn a_failed_apply_keeps_the_change() {
+    let a = with(
+        SOURCE,
+        LIMITS,
+        steps(vec![dim("Lesen", 2700), text("Warmer.")]),
+    )
+    .await;
+    // somebody is working on the files
+    std::fs::write(a.h.root.join("pages/licht.loxl"), format!("{SOURCE}\n")).unwrap();
+    let (chat, _) = a.at_once("warmer").await;
+    assert_ne!(a.h.saved().await["error"], Value::Null);
+    let v = a.h.get(&format!("ai/chats/{chat}")).await;
+    let c = &v["messages"][1]["change"];
+    assert_eq!(
+        (&c["applied"], &c["can_undo"]),
+        (&json!(false), &json!(true))
+    );
+    assert!(a.untouched());
 }

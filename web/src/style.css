@@ -580,6 +580,11 @@ h3.lab { margin-bottom: 8px; }
   * { animation: none !important; transition: none !important; }
 }
 .abt { flex: 1 0 100%; display: flex; align-items: center; gap: 2px; margin: 0; color: var(--ink2); font-size: 13.5px; min-width: 0; }
+.now { flex: 1 0 100%; display: flex; align-items: center; gap: 8px; margin: 0; color: var(--ink2); font-size: 13.5px; }
+.now input { accent-color: var(--acc); width: 16px; height: 16px; margin: 0; }
+.now label { padding: 6px 0; cursor: pointer; }
+.cc .acts .done { flex: 1; display: inline-flex; align-items: center; gap: 6px; }
+.cc .acts .done svg.i { width: 16px; height: 16px; }
 .abt span { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .abt .ib { min-height: 30px; min-width: 30px; width: 30px; height: 30px; }
 .abt svg.i { width: 14px; height: 14px; }

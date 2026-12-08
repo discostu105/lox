@@ -1,0 +1,1 @@
+- **`loxli web`**: apply the assistant's changes right in the chat, or let it apply them: ask for it, or turn on **Apply at once**. Changes about doors, alarms, users or heating always wait for your OK.

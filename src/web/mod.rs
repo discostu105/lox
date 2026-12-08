@@ -753,6 +753,7 @@ fn set_draft(app: &App, draft: Draft) -> Result<()> {
     draft.store(&app.draft_file)?;
     *app.draft.lock().unwrap() = draft;
     editor::next_revision();
+    ai::drafted(app);
     app.hub.send("draft", &Value::Null);
     Ok(())
 }
@@ -1034,7 +1035,13 @@ fn start_save(
                 undoes.as_deref(),
                 &say,
             )
-            .inspect(|_| set_outside(&a, found.settled_by_save()))
+            .inspect(|saved| {
+                set_outside(&a, found.settled_by_save());
+                match &undoes {
+                    Some(commit) => ai::undone(&a, commit),
+                    None => ai::saved(&a, &draft, saved.commit.as_deref()),
+                }
+            })
         })
         .await
         .map_err(anyhow::Error::from)

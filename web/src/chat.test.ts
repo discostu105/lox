@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { isWish, patch, type Message } from './chat'
+import { isWish, patch, waiting, type Message } from './chat'
 
 test('a wish is not a name', () => {
   expect(isWish('hall', 1)).toBe(false)
@@ -17,4 +17,17 @@ test('a message replaces or follows the others', () => {
   expect(patch(c, 2, m('x'))?.messages.length).toBe(3)
   // one in between is missing
   expect(patch(c, 3, m('x'))).toBe(undefined)
+})
+
+test('the last change that waits is the one to apply', () => {
+  const m = (can_undo?: boolean): Message => ({
+    role: 'assistant',
+    ts: 0,
+    parts: [],
+    status: 'done',
+    note: null,
+    change: can_undo === undefined ? null : { changes: { lights: [], groups: [], other: [] }, careful: false, undone: false, can_undo },
+  })
+  expect(waiting([m(), m(true), m(true), m(false), m()])).toBe(2)
+  expect(waiting([m(), m(false)])).toBe(-1)
 })

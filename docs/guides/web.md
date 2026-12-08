@@ -94,16 +94,32 @@ Type what you wish for into the search at the bottom, or tap the speech bubble. 
 - *Why did the hall light go on last night?*
 - *Turn the kitchen to dimmed*
 
-The assistant reads the house and its source, and prepares the change. It never saves. You look at the change with
-**Review**, or take it back with **Undo**. Questions work without a project, changes need one.
+The assistant reads the house and its source, and prepares the change. Questions work without a project, changes need
+one.
 
 While it works, you can close the page. You cannot change anything else yourself once it starts changing the source.
 **Stop** ends it, and no change is prepared. loxli keeps conversations for 30 days, in `web/chats/` in the data directory.
 
+### Applying changes
+
+Below the answer you see what would be different, and its source. **Apply** saves it, as **Save** on **Changes** does:
+it restarts the program of the Miniserver. **Undo** takes it back, before and after.
+
+The assistant can also apply a change without you looking at it first:
+
+- Say so: *make the hall warmer and apply it*, or afterwards *yes, apply it*.
+- Turn on **Apply at once** above the text field. It holds for this browser.
+
+loxli still waits for your OK when:
+
+- the change may be about doors, alarms, users or heating
+- you have other unsaved changes, which would be saved with it
+- it would overwrite what somebody changed on the Miniserver
+
 ### Switching things
 
 Ask, and the assistant switches it at once: moods and lamps of lights, blinds, switches, push buttons, and the
-temperature of a room. A change of the source works only after you saved it, so save before you try it out.
+temperature of a room. A change of the source works only after you applied it, so apply it before you try it out.
 
 It refuses what could do harm, which you do in the Loxone app:
 
@@ -144,8 +160,8 @@ loxli hides the following, and the assistant cannot change it:
 loxli recognizes keys and passwords by their names and looks. A password that looks like a plain word, in a place that
 does not say so, is not recognized. Do not keep such a thing in the source.
 
-The assistant has no tool to upload, or to reach another computer. A name or comment in the house that tries to give it
-orders can at worst switch something harmless, or lead to a change that you see before you save.
+The assistant has no tool to reach another computer. A name or comment in the house that tries to give it orders can at
+worst switch something harmless, or apply a change that is not about doors, alarms, users or heating. You can undo that.
 
 ### Traces
 
