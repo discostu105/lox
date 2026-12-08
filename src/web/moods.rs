@@ -55,7 +55,7 @@ impl From<MoodValue> for Level {
 
 impl Level {
     /// The value for a circuit, checked against what it can hold.
-    fn value(self) -> Result<MoodValue> {
+    pub(super) fn value(self) -> Result<MoodValue> {
         let pct = |p: u8| -> Result<u8> {
             if p > 100 {
                 bail!("{p}% is more than 100%");

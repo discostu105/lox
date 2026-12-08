@@ -353,6 +353,7 @@ async fn demo() {
         kept: Mutex::default(),
         ai: None,
         trace: Default::default(),
+        trying: Default::default(),
     });
     let l = tokio::net::TcpListener::bind(listen).await.unwrap();
     axum::serve(l, router(app)).await.unwrap();

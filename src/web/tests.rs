@@ -365,6 +365,12 @@ async fn house_traced(
         })
         .to_vec(),
     );
+    for c in hub.house().json["controls"].as_array().unwrap() {
+        if let Some(uuid) = c["states"]["activeMoods"].as_str() {
+            say(&hub, uuid, "[1]");
+        }
+    }
+    hub.set_online(true);
     let fake = FakeRef(ms.clone());
     let app = Arc::new(App {
         hub: Arc::new(hub),
@@ -379,6 +385,7 @@ async fn house_traced(
         kept: Mutex::default(),
         ai,
         trace,
+        trying: Default::default(),
     });
     let l = tokio::net::TcpListener::bind(listen).await.unwrap();
     let url = format!("http://{}/api/", l.local_addr().unwrap());
@@ -390,6 +397,15 @@ async fn house_traced(
         uuids: HashMap::new(),
         _dir: dir,
     }
+}
+
+/// The Miniserver tells a state.
+fn say(hub: &hub::Hub, uuid: &str, text: &str) {
+    hub.apply(vec![loxone_client::stream::StateEvent::TextState {
+        uuid: uuid.into(),
+        icon_uuid: String::new(),
+        text: text.into(),
+    }]);
 }
 
 impl House {
@@ -1607,4 +1623,63 @@ async fn demo() {
         _ => {}
     }
     std::future::pending::<()>().await;
+}
+
+// ── Trying moods ──────────────────────────────────────────────────────────────
+
+#[tokio::test]
+async fn a_mood_can_be_tried_on_the_lamps() {
+    let mut st = structure();
+    let mut subs = serde_json::Map::new();
+    for (n, typ) in [(1, "Switch"), (2, "ColorPickerV2")] {
+        let sub = json!({"name": "Lampe", "type": typ, "states": {}});
+        subs.insert(format!("{LIGHT}/AI{n}"), sub);
+    }
+    st["controls"][LIGHT]["subControls"] = subs.into();
+    let dir = tempfile::tempdir().unwrap();
+    let file = project(dir.path(), SOURCE);
+    let h = house_at("127.0.0.1:0", Duration::ZERO, dir, file, Some(st), None).await;
+    let levels = |kelvin: u16| {
+        Some(json!({"levels": {
+            "1": {"kind": "on"},
+            "2": {"kind": "white", "percent": 40, "kelvin": kelvin},
+            "9": {"kind": "on"},
+        }}))
+    };
+    let (status, v) = h.send("POST", &format!("try/{LIGHT}"), None).await;
+    assert_eq!(status, 200, "{v}");
+    let path = format!("try/{}", v["id"].as_str().unwrap());
+    for kelvin in [2700, 2700, 4000] {
+        assert_eq!(h.send("PUT", &path, levels(kelvin)).await.0, 200);
+    }
+    assert_eq!(h.send("PUT", &path, levels(100)).await.0, 422);
+    assert_eq!(h.send("DELETE", &path, None).await.0, 200);
+    assert_eq!(
+        *h.ms.commands.lock().unwrap(),
+        [
+            "AI1/on",
+            "AI2/temp(40,2700)",
+            "AI2/temp(40,4000)",
+            "changeTo/1"
+        ]
+        .map(|c| format!("{LIGHT}/{c}"))
+    );
+    // late messages change nothing
+    assert_eq!(h.send("PUT", &path, levels(3000)).await.0, 410);
+    assert_eq!(h.send("DELETE", &path, None).await.0, 200);
+    assert_eq!(h.ms.commands.lock().unwrap().len(), 4);
+    // nothing of it is in the draft
+    assert_eq!(h.get("draft").await["files"], json!({}));
+
+    // somebody else tries: the first one's lamps go back
+    let (_, v) = h.send("POST", &format!("try/{LIGHT}"), None).await;
+    let path = format!("try/{}", v["id"].as_str().unwrap());
+    h.send("PUT", &path, levels(2700)).await;
+    let (status, _) = h.send("POST", &format!("try/{LIGHT}"), None).await;
+    assert_eq!(status, 200);
+    let last = h.ms.commands.lock().unwrap().last().cloned();
+    assert_eq!(last, Some(format!("{LIGHT}/changeTo/1")));
+    assert_eq!(h.send("PUT", &path, levels(2700)).await.0, 410);
+
+    assert_eq!(h.send("POST", "try/nothing", None).await.0, 422);
 }

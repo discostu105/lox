@@ -258,6 +258,9 @@ dialog::backdrop { background: #080c0b99; }
 .lh b { flex: 1; font-weight: 560; overflow-wrap: anywhere; }
 .sw { width: 52px; height: 32px; border-radius: 16px; background: var(--up); border: 1px solid var(--edge2); position: relative; flex: none; transition: 0.15s; }
 .sw::after { content: ''; position: absolute; width: 26px; height: 26px; border-radius: 50%; background: #fff; top: 2px; left: 2px; transition: 0.15s; box-shadow: 0 1px 4px #0006; }
+.try { padding: 0 2px; }
+.try p { margin: 2px 0 0; }
+.sw:disabled { opacity: 0.45; }
 .sw.on { background: var(--acc); }
 .sw.on::after { left: 22px; }
 .slider { display: grid; gap: 7px; font-size: 14px; }

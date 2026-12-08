@@ -39,10 +39,14 @@ has a dot. **Changes** links to its block and its lines.
 
 Open a light to change its moods. This needs a Lox Logic project in a git repository (see [Source](#source)).
 
-1. Tap a mood and set its name, brightness and colors. Nothing happens in the house yet.
+1. Tap a mood and set its name, brightness and colors. Nothing happens in the house yet, unless you turn on
+   **Try it on the lamps**.
 2. Tap **Review** to see all your changes, in words and as source.
 3. Tap **Save**. loxli uploads the project, as `loxli config push` does, and restarts the program of the Miniserver.
    Then it commits the change, and pushes it if the branch has a remote.
+
+With **Try it on the lamps**, the real lamps follow what you set. They go back when you close the mood, or when loxli
+has not heard from your phone for 45 seconds. If somebody switches the light meanwhile, it stays as they want it.
 
 **Undo** takes a save back, and is a save itself. It works until something else changes the same file.
 

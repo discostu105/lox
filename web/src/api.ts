@@ -28,6 +28,8 @@ export async function load<T>(path: string, init?: RequestInit): Promise<T> {
 export const send = (method: string, path: string, body?: unknown) =>
   load(path, {
     method,
+    // also when the page closes
+    keepalive: method === 'DELETE',
     ...(body !== undefined && { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }),
   })
 

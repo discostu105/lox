@@ -146,7 +146,7 @@ language: "lxir" became Lox Logic, `.lxir` became `.loxl`). It came from github.
 | `src/run_context.rs` | `RunContext`: the global flags every front-end reads |
 | `src/mcp/` | `loxli mcp` on rmcp. Config-as-code tools run the CLI as a child process (`config_tools.rs`). Design: `docs/design-mcp.md` |
 | `src/control_history.rs` | Why a control switched: the Miniserver's own history of it |
-| `src/web/` | `loxli web serve` (feature `web`): JSON API and event stream. The pages are a React app in `web/`. After changing it, run `npm run build` there and commit `src/web/dist/` |
+| `src/web/` | `loxli web serve` (feature `web`): JSON API and event stream. The pages are a React app in `web/`. After changing it, run `npm run build` there and commit `src/web/dist/`. Design and roadmap: `docs/design-web.md` |
 | `src/tui/` | `loxli tui` (feature `tui`), Elm-style `update()` over `App`. Design: `docs/design-tui.md` |
 
 ### Key design points
