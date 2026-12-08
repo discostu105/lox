@@ -42,7 +42,7 @@ function Login({ done }: { done: () => void }) {
   }
   return (
     <form className="login card" onSubmit={submit}>
-      <span className="logo">lox</span>
+      <span className="logo">loxli</span>
       <label>
         Password
         <input type="password" autoComplete="current-password" autoFocus value={password} onChange={(e) => setPassword(e.target.value)} />
@@ -188,7 +188,7 @@ function Rail(p: { house?: House; page: string; id?: string; room?: string; unsa
   return (
     <nav className={mini ? 'rail mini' : 'rail'} aria-label="Main">
       <Link to="/" className="logo">
-        <span>lox</span>
+        <span>loxli</span>
       </Link>
       <div className="rb">
         {NAV.map(([to, icon, title]) => {
@@ -368,7 +368,7 @@ function App() {
                 <Icon name="back" />
               </button>
             ) : (
-              <span className="logo">lox</span>
+              <span className="logo">loxli</span>
             )}
             {at ? (
               <>

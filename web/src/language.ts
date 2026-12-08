@@ -66,7 +66,7 @@ async function put(file: string, before: string, after: string): Promise<Sent> {
       body: JSON.stringify({ file, before, after }),
     })
   } catch {
-    return { error: 'lox is not reachable.' }
+    return { error: 'loxli is not reachable.' }
   }
   const body = await res.json().catch(() => null)
   if (res.ok) {

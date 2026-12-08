@@ -201,7 +201,7 @@ export function OutsideChanges({ outside, busy, draft, delicate }: { outside: Ou
       .finally(() => setSending(false))
   }
   return (
-    <Section title="Something changed outside lox">
+    <Section title="Something changed outside loxli">
       <p className="m s">You can save again once this is settled.</p>
       {outside.blocked.map((b) => (
         <p className="note wrap" key={b}>
@@ -213,7 +213,7 @@ export function OutsideChanges({ outside, busy, draft, delicate }: { outside: Ou
           <b>New version of Loxone Config</b>
           <p>
             Somebody saved the program with {outside.version.to}. Your project knows {outside.version.from}.
-            {!outside.version.tested && ' lox was not tested with the new version. Check the house after your next save.'}
+            {!outside.version.tested && ' loxli was not tested with the new version. Check the house after your next save.'}
           </p>
         </div>
       )}
@@ -224,13 +224,13 @@ export function OutsideChanges({ outside, busy, draft, delicate }: { outside: Ou
             <div className="ch" key={a.title}>
               <b className="b">{a.title}</b>
               <Signed of={a.lines} />
-              {!a.can_take && <p className="m s">lox cannot take this over yet.</p>}
+              {!a.can_take && <p className="m s">loxli cannot take this over yet.</p>}
             </div>
           ))}
           {hopeless && (
             <div className="ch">
               <p className="m s">
-                Saving would delete what lox cannot take over. To keep it, open Loxone Config, load the project from the
+                Saving would delete what loxli cannot take over. To keep it, open Loxone Config, load the project from the
                 Miniserver and save it. Then tap Check.
               </p>
             </div>
@@ -253,7 +253,7 @@ export function OutsideChanges({ outside, busy, draft, delicate }: { outside: Ou
               <p className="m s">
                 {c.can_take
                   ? 'Your project says something else.'
-                  : 'Your project says something else, and lox cannot take this over. To keep the change, edit the source by hand.'}
+                  : 'Your project says something else, and loxli cannot take this over. To keep the change, edit the source by hand.'}
               </p>
               {!stuck && pick(c.uuid, c.title, c.can_take, true)}
             </div>

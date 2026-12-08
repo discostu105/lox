@@ -1,4 +1,4 @@
-//! `lox access learn`: read an NFC tag's ID at a Code Touch. Starts the
+//! `loxli access learn`: read an NFC tag's ID at a Code Touch. Starts the
 //! Code Touch's learn mode over the WebSocket (`nfc/startlearn`), waits for
 //! its `nfcLearnResult` state to report a tag, and always ends learn mode
 //! again (`nfc/stoplearn`) — on success, error, timeout and cancel alike.
@@ -43,7 +43,7 @@ const STOP_WAIT: Duration = Duration::from_secs(2);
 /// How long to wait for the key and salt for a secured command.
 const SALT_WAIT: Duration = Duration::from_secs(5);
 
-/// The longest learn session lox asks for.
+/// The longest learn session loxli asks for.
 pub const MAX_TIMEOUT: Duration = Duration::from_secs(300);
 
 const START: &str = "nfc/startlearn";
@@ -57,7 +57,7 @@ pub struct Target {
     pub result_state: String,
     /// `isSecured`: learn mode only as a secured command
     pub secured: bool,
-    /// The user lox connects with, whose visualization password signs
+    /// The user loxli connects with, whose visualization password signs
     /// secured commands
     pub user: String,
     /// That password; needed when `secured`
@@ -184,7 +184,7 @@ fn entry_without_id(text: &str) -> Option<bool> {
 fn known_tag_hint(touch: &str) -> String {
     format!(
         "the tag is probably paired already, so {} opened the door instead of reading it. \
-         Only unpaired tags can be learned. `lox user show` lists a user's tags",
+         Only unpaired tags can be learned. `loxli user show` lists a user's tags",
         touch
     )
 }
@@ -237,7 +237,7 @@ fn start_refused(code: u16, target: &Target) -> anyhow::Error {
         ),
         401 | 403 | 500 => anyhow::anyhow!(
             "the Miniserver refused to start learning at {} (code {}). Connect as an admin \
-             with a visualization password: `lox setup set --user <admin>`",
+             with a visualization password: `loxli setup set --user <admin>`",
             touch,
             code
         ),

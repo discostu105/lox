@@ -35,7 +35,7 @@ pub fn routes() -> Router<Arc<App>> {
 // ── The files ─────────────────────────────────────────────────────────────────
 
 /// Counts the drafts, so that a page can tell an old answer from a new one.
-/// It begins with the time: lox may have started again since.
+/// It begins with the time: loxli may have started again since.
 static REVISION: LazyLock<AtomicU64> =
     LazyLock::new(|| AtomicU64::new(chrono::Utc::now().timestamp_millis() as u64));
 
@@ -54,7 +54,7 @@ async fn turn(app: &App) -> std::result::Result<tokio::sync::OwnedMutexGuard<()>
     wait.await.map_err(|_| {
         Failure(
             StatusCode::CONFLICT,
-            anyhow!("lox is busy saving. Try again in a moment."),
+            anyhow!("loxli is busy saving. Try again in a moment."),
         )
     })
 }
@@ -340,7 +340,7 @@ impl Desk {
             }
             text.push_str(&moved.concat());
         }
-        let after = self.ws.compile().context("lox cannot rename this here")?;
+        let after = self.ws.compile().context("loxli cannot rename this here")?;
         let d = diff::diff(&before.doc, &after.doc);
         // what the draft adds gets new ids with every compile
         let base = before.base.index().by_uuid;
@@ -374,7 +374,7 @@ impl Desk {
     }
 }
 
-/// Why a draft does not compile, without how lox found out.
+/// Why a draft does not compile, without how loxli found out.
 pub fn plain_error(e: &anyhow::Error) -> String {
     let text = format!("{e:#}");
     let text = text

@@ -126,7 +126,7 @@ pub fn cmd_off(
     switch(ctx, "off", name_or_uuid, room, all_in_room)
 }
 
-/// `lox on` and `lox off`: one control, or every control of a room.
+/// `loxli on` and `loxli off`: one control, or every control of a room.
 fn switch(
     ctx: &RunContext,
     cmd: &str,
@@ -218,7 +218,7 @@ pub fn cmd_blind(
     )
 }
 
-/// `lox blind` on a resolved client, writing what it prints to `out`.
+/// `loxli blind` on a resolved client, writing what it prints to `out`.
 fn blind_on(
     ctx: &RunContext,
     lox: &mut LoxClient,
@@ -270,7 +270,7 @@ fn blind_on(
     Ok(())
 }
 
-/// `lox blind up|down`: full travel that checks the blind moves (see
+/// `loxli blind up|down`: full travel that checks the blind moves (see
 /// [`blind::full_travel`]).
 fn blind_travel(
     ctx: &RunContext,
@@ -1158,7 +1158,7 @@ mod tests {
         assert_eq!(crate::categorize_error(&e), "forbidden");
     }
 
-    // ── lox blind against a mock Miniserver ────────────────────────────────
+    // ── loxli blind against a mock Miniserver ────────────────────────────────
 
     mod blind_cli {
         use super::super::*;
@@ -1231,7 +1231,7 @@ mod tests {
             .unwrap()
         }
 
-        /// Run `lox blind <name> <action> [pos]`; returns what it printed.
+        /// Run `loxli blind <name> <action> [pos]`; returns what it printed.
         fn run(
             ms: &MockServer,
             ctx: &RunContext,

@@ -1,5 +1,5 @@
 //! Blinds (Jalousie): what their states mean, and full travel that checks the
-//! blind really moves. Shared by `lox blind` and the MCP `blind` tool.
+//! blind really moves. Shared by `loxli blind` and the MCP `blind` tool.
 //!
 //! A Jalousie's `/all` answer has `StatePos` (0 = up/open, 1 = down/closed),
 //! `StateUp`/`StateDown` (1 while the motor runs that way) and `StateShade`

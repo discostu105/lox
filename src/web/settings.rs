@@ -413,7 +413,7 @@ pub fn edit(ws: &mut Workspace, c: &Compiled, uuid: &str, edits: &[SettingEdit])
     let (_, el) = element(&after.doc, uuid).context("The blind or light is gone")?;
     for e in edits {
         if read(&typ, el, &e.key).0 != Some(e.value) {
-            bail!("lox cannot set this here. Change it in the source.");
+            bail!("loxli cannot set this here. Change it in the source.");
         }
     }
     Ok(())

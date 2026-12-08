@@ -816,7 +816,7 @@ async fn secrets_stay_at_home() {
     assert_eq!(a.result(2), "Nothing found.");
     assert_eq!(a.result(3), "Nothing found.");
     assert!(
-        a.result(4).contains("lox hides this part"),
+        a.result(4).contains("loxli hides this part"),
         "{}",
         a.result(4)
     );
@@ -865,7 +865,7 @@ async fn a_save_comes_first() {
     assert_eq!(a.h.send("POST", "save", None).await.0, 200);
     let (_, end) = a.run("x").await;
     assert_eq!(end["change"], Value::Null, "{end}");
-    assert!(a.result(1).contains("lox is saving"), "{}", a.result(1));
+    assert!(a.result(1).contains("loxli is saving"), "{}", a.result(1));
     assert_eq!(a.h.saved().await["error"], Value::Null);
 }
 
@@ -943,7 +943,7 @@ async fn it_changes_a_key_a_blind_and_a_rule() {
         (6, "\"id\":\"abends\""),
         (6, "fulldown"),
         (7, "Switched off"),
-        (8, "lox hides this part"),
+        (8, "loxli hides this part"),
         (9, "no such rule"),
         (10, "At 23:00"),
     ] {

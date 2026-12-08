@@ -5,7 +5,7 @@
 //! download of the program file does not contain them, and loading an
 //! uploaded `sps_new.zip` deletes them (def.log: `Loading sps_new.zip - Remove
 //! old custom changes`). Loxone Config merges them in first ("Load from
-//! Miniserver"). lox names them and refuses, except for the ones that belong
+//! Miniserver"). loxli names them and refuses, except for the ones that belong
 //! to the app rather than the program, which [`fold_app_owned`] carries into
 //! the upload: the push settings of registered phones, users and groups.
 //! Moods and automatic rules belong to the program: [`fold_program`] puts them
@@ -607,7 +607,7 @@ fn page_of(doc: &LoxoneDoc, path: &[usize]) -> Option<String> {
     })
 }
 
-/// Before `lox config upload` / `restore`: list what loading `upload_xml`
+/// Before `loxli config upload` / `restore`: list what loading `upload_xml`
 /// would delete, on stderr. Best effort — a failed check is reported, not
 /// fatal, because these commands already need `--force`.
 pub(crate) fn warn_before_upload(cfg: &crate::config::Config, upload_xml: Option<&[u8]>) {

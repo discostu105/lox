@@ -63,7 +63,7 @@ pub(crate) enum CtxCmd {
     },
     /// Migrate flat config to a 'default' context
     Migrate,
-    /// Shortcut: `lox ctx <name>` = `lox ctx use <name>`
+    /// Shortcut: `loxli ctx <name>` = `loxli ctx use <name>`
     #[command(external_subcommand)]
     External(Vec<String>),
 }
@@ -91,11 +91,11 @@ pub fn cmd_ctx(ctx: &RunContext, action: CtxCmd) -> Result<()> {
         CtxCmd::Migrate => ctx_migrate(ctx),
         CtxCmd::External(args) => {
             if args.len() == 1 {
-                // `lox ctx <name>` is a shortcut for `lox ctx use <name>`
+                // `loxli ctx <name>` is a shortcut for `loxli ctx use <name>`
                 ctx_use(ctx, args[0].clone())
             } else {
                 bail!(
-                    "Unknown ctx subcommand '{}'. Run: lox ctx --help",
+                    "Unknown ctx subcommand '{}'. Run: loxli ctx --help",
                     args.join(" ")
                 );
             }
@@ -116,7 +116,7 @@ fn ctx_add(
 
     if global.contexts.contains_key(&name) {
         bail!(
-            "Context '{}' already exists. Remove it first: lox ctx remove {}",
+            "Context '{}' already exists. Remove it first: loxli ctx remove {}",
             name,
             name
         );
@@ -205,7 +205,7 @@ fn ctx_list(ctx: &RunContext) -> Result<()> {
             println!("{}", serde_json::json!({ "contexts": [] }));
         } else {
             println!(
-                "No contexts configured. Add one: lox ctx add <name> --host ... --user ... --pass ..."
+                "No contexts configured. Add one: loxli ctx add <name> --host ... --user ... --pass ..."
             );
         }
         return Ok(());
@@ -280,7 +280,7 @@ fn ctx_current(ctx: &RunContext) -> Result<()> {
     } else if ctx.json {
         println!("{}", serde_json::json!({ "context": null, "local": false }));
     } else {
-        println!("No active context. Run: lox ctx use <name>");
+        println!("No active context. Run: loxli ctx use <name>");
     }
     Ok(())
 }
@@ -400,7 +400,7 @@ fn ctx_init(
         println!("     .lox/scenes/        — scene definitions");
         if cfg.host.is_empty() {
             println!("\n   Next: edit .lox/config.yaml or run:");
-            println!("     lox setup set --host <host> --user <user> --pass <pass>");
+            println!("     loxli setup set --host <host> --user <user> --pass <pass>");
         }
     }
     Ok(())

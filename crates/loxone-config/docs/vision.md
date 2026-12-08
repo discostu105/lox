@@ -68,7 +68,7 @@ it has come.
   Visualization still stays in Loxone Config. Rooms and categories moved to source with
   [D136](decisions/0136-rooms-and-categories.md) (#324): they are created there, their icons and colours
   are still set in Loxone Config.
-- Transport. Talking to the Miniserver (FTP, HTTP, credentials) belongs to `lox`. The library stays
+- Transport. Talking to the Miniserver (FTP, HTTP, credentials) belongs to `loxli`. The library stays
   pure: bytes in, bytes out.
 - Simulating what Loxone does not document. `loxl test` simulates the blocks whose behavior Loxone
   documents ([simulator.md](simulator.md)) and refuses the rest by name.

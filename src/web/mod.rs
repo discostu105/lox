@@ -1,4 +1,4 @@
-//! `lox web`: the web UI.
+//! `loxli web`: the web UI.
 //!
 //! The pages are a React app (`web/`), built into `src/web/dist/` and compiled
 //! into the binary. They read JSON from `/api/` and follow `/api/events`
@@ -66,7 +66,7 @@ use workspace::{Draft, Workspace};
 pub enum WebCmd {
     /// Serve the web UI
     #[command(
-        after_help = "Examples:\n  lox web serve                                   # http://127.0.0.1:8480\n  LOX_WEB_PASSWORD=… lox web serve --listen 0.0.0.0:8480\n  lox web serve --project ~/my-house              # show this project's Lox Logic files"
+        after_help = "Examples:\n  loxli web serve                                   # http://127.0.0.1:8480\n  LOX_WEB_PASSWORD=… loxli web serve --listen 0.0.0.0:8480\n  loxli web serve --project ~/my-house              # show this project's Lox Logic files"
     )]
     Serve {
         /// Address and port to listen on
@@ -174,7 +174,7 @@ pub fn cmd_web(ctx: &RunContext, action: WebCmd) -> Result<()> {
         if ctx.json {
             println!("{}", json!({ "url": url }));
         } else if !ctx.quiet {
-            println!("▶  lox web on {url}");
+            println!("▶  loxli web on {url}");
         }
         tokio::spawn(app.hub.clone().follow());
         // Pages keep their event stream open, so a graceful shutdown would
@@ -228,7 +228,7 @@ struct App {
 impl App {
     fn project(&self) -> Result<PathBuf> {
         self.project.clone().context(
-            "Changing things needs a Lox Logic project. Start `lox web serve` in its directory, or with --project.",
+            "Changing things needs a Lox Logic project. Start `loxli web serve` in its directory, or with --project.",
         )
     }
 }
@@ -743,7 +743,7 @@ fn idle(app: &App) -> std::result::Result<tokio::sync::OwnedMutexGuard<()>, Fail
         Failure(
             StatusCode::CONFLICT,
             anyhow::anyhow!(
-                "lox or its assistant is busy with your changes. Try again in a moment."
+                "loxli or its assistant is busy with your changes. Try again in a moment."
             ),
         )
     })
@@ -1012,7 +1012,7 @@ fn start_save(
                 .as_ref()
                 .is_some_and(|t| t.same_app(&found) && found.app_can_go());
             if !found.settled() && !app_goes {
-                bail!("Something changed outside lox. Look at it first, then save again.");
+                bail!("Something changed outside loxli. Look at it first, then save again.");
             }
             let only_app = draft.files.is_empty() && a.kept.lock().unwrap().is_empty();
             if only_app && !app_goes {
@@ -1043,12 +1043,12 @@ fn start_save(
             Ok(saved) => {
                 span.ok();
                 if let Some(w) = &saved.warning {
-                    eprintln!("lox web: saved, but: {w}");
+                    eprintln!("loxli web: saved, but: {w}");
                     span.event("warning");
                 }
             }
             Err(e) => {
-                eprintln!("lox web: the save failed: {e:#}");
+                eprintln!("loxli web: the save failed: {e:#}");
                 span.failed("save failed", &format!("{e:#}"));
             }
         }

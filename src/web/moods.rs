@@ -34,7 +34,7 @@ pub enum Level {
         percent: u8,
         kelvin: u16,
     },
-    /// A value lox cannot read; kept as it is
+    /// A value loxli cannot read; kept as it is
     Raw {
         value: u32,
     },
@@ -176,7 +176,7 @@ pub(super) fn circuits(
             1 => "dimmer",
             4 => "color",
             5 | 6 => "full",
-            // a kind lox does not know stays as it is
+            // a kind loxli does not know stays as it is
             _ => continue,
         };
         out.push(Circuit { n, name, kind });

@@ -1,4 +1,4 @@
-//! `lox hw ls`, `lox hw search` and `lox hw identify`: the Miniserver's
+//! `loxli hw ls`, `loxli hw search` and `loxli hw identify`: the Miniserver's
 //! device search (see [`crate::livelearn`]).
 
 use anyhow::{Context, Result, bail};
@@ -67,8 +67,8 @@ impl Clock for LiveClock {
     }
 }
 
-/// Catch Ctrl-C: the first one sets the flag (lox then sends the stop
-/// command), a second one ends lox at once.
+/// Catch Ctrl-C: the first one sets the flag (loxli then sends the stop
+/// command), a second one ends loxli at once.
 fn on_ctrl_c() -> Arc<AtomicBool> {
     let flag = Arc::new(AtomicBool::new(false));
     let set = flag.clone();
@@ -113,7 +113,7 @@ fn read_json(lox: &LoxClient, path: &str) -> Result<Value> {
     let r = livelearn::parse_reply(200, &body);
     if r.code != 200 {
         bail!(
-            "the Miniserver refused {path} (code {}). The user lox connects with needs the \
+            "the Miniserver refused {path} (code {}). The user loxli connects with needs the \
              rights Device management and Expert mode.",
             r.code
         );
@@ -381,7 +381,7 @@ fn find_device(lox: &mut LoxClient, serial: &str) -> Result<PairedDevice> {
     devs.into_iter()
         .find(|d| livelearn::normalize_serial(&d.serial) == key)
         .with_context(|| {
-            format!("no paired device has the serial {serial}. `lox hw ls` lists them.")
+            format!("no paired device has the serial {serial}. `loxli hw ls` lists them.")
         })
 }
 

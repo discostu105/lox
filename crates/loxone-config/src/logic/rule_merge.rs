@@ -1,4 +1,4 @@
-//! Bring rules edited in the app into source (`lox config merge`).
+//! Bring rules edited in the app into source (`loxli config merge`).
 //!
 //! The app saves a rule edit into the program file, so a download carries it.
 //! A push compiles the module against that download, and a `rule` declaration
@@ -67,7 +67,7 @@ pub fn merge_rules(
         owned.truncate(5);
         return Err(Error::Compile(format!(
             "the live config changed what the source owns since the base ({n} change(s), first: \
-             {}). Review them with `lox logic diff`, update the module, and run the merge again",
+             {}). Review them with `loxli logic diff`, update the module, and run the merge again",
             owned.join("; ")
         )));
     }

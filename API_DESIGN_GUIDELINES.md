@@ -8,13 +8,13 @@ Commands follow three patterns depending on context:
 
 | Pattern | When to use | Examples |
 |---------|------------|---------|
-| `lox <verb> <target>` | Generic actions that work on any control type | `lox on "X"`, `lox off "X"`, `lox get "X"` |
-| `lox <noun> <target> <action>` | Device-specific commands with typed actions | `lox blind "X" up`, `lox gate "X" open`, `lox door "X" lock` |
-| `lox <noun> <subcommand>` | Resource management / multi-operation groups | `lox config download`, `lox token fetch`, `lox light mood "X" plus` |
+| `loxli <verb> <target>` | Generic actions that work on any control type | `loxli on "X"`, `loxli off "X"`, `loxli get "X"` |
+| `loxli <noun> <target> <action>` | Device-specific commands with typed actions | `loxli blind "X" up`, `loxli gate "X" open`, `loxli door "X" lock` |
+| `loxli <noun> <subcommand>` | Resource management / multi-operation groups | `loxli config download`, `loxli token fetch`, `loxli light mood "X" plus` |
 
 **Rules:**
-- New device-type commands → pattern 2 (`lox <device> <target> <action>`)
-- New admin/management commands → pattern 3 (`lox <noun> <subcommand>`)
+- New device-type commands → pattern 2 (`loxli <device> <target> <action>`)
+- New admin/management commands → pattern 3 (`loxli <noun> <subcommand>`)
 - Only add pattern 1 for truly universal operations (on/off/get are the only ones)
 
 ## Global Flags
@@ -52,7 +52,7 @@ These flags are available on every command:
   - `--force` = "I know this is dangerous, do it anyway" (config upload)
 
 ### Arguments
-- **Positional** for the primary target and action: `lox blind "Beschattung" up`
+- **Positional** for the primary target and action: `loxli blind "Beschattung" up`
 - **Flags** only when there are multiple optional parameters on the same command (rare)
 - **Room disambiguation** uses `-r`/`--room` on every command that resolves a control name
 
@@ -109,7 +109,7 @@ Follow the three-component pattern:
 
 ```rust
 // Good
-bail!("'{}' is type '{}', not a LightController. Use `lox ls -t LightController` to find light controls.", name, typ);
+bail!("'{}' is type '{}', not a LightController. Use `loxli ls -t LightController` to find light controls.", name, typ);
 
 // Bad
 bail!("Invalid control type");
@@ -117,7 +117,7 @@ bail!("Invalid control type");
 
 ## Shell Completions
 
-`lox completions <shell>` generates completions for bash, zsh, and fish via `clap_complete`. When adding new commands or flags, completions update automatically from the clap definitions.
+`loxli completions <shell>` generates completions for bash, zsh, and fish via `clap_complete`. When adding new commands or flags, completions update automatically from the clap definitions.
 
 ## Backwards Compatibility
 

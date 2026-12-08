@@ -447,7 +447,7 @@ fn every_setting_of_a_project() {
             continue;
         };
         let e = RuleEdit {
-            title: "lox test".into(),
+            title: "loxli test".into(),
             active: true,
             groups: vec![vec![Cond::Sun {
                 what: "dusk".into(),

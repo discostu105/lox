@@ -2,7 +2,7 @@
 //! elements of the program file: what is found but not in the program, in the
 //! program but offline or missing, or replaced (another serial).
 //!
-//! Shared by `lox hw status` and the MCP server; it returns data.
+//! Shared by `loxli hw status` and the MCP server; it returns data.
 
 use anyhow::Result;
 use loxone_client::client::LoxClient;

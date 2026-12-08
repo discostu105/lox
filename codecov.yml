@@ -8,7 +8,7 @@ coverage:
         target: auto
 
 fixes:
-  - "/home/runner/work/lox/lox/::"
+  - "/home/runner/work/loxli/loxli/::"
 
 comment:
   layout: "reach,diff,flags,files"

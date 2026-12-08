@@ -360,7 +360,7 @@ pub fn render(app: &App, area: Rect, buf: &mut Buffer, cid: Cid, focus: bool, se
         app.last_dir.get(&cid).copied(),
     )
     .map(|p| p.action.to_cli(&c.name, h.room_name(cid)))
-    .unwrap_or_else(|| format!("lox get {}", crate::actions::shell_quote(&c.name)));
+    .unwrap_or_else(|| format!("loxli get {}", crate::actions::shell_quote(&c.name)));
     let cy = bottom - 1;
     put(
         buf,

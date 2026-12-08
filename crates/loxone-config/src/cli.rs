@@ -1,6 +1,6 @@
 //! Command-line interface over the library, so the Lox Logic pipeline is usable
 //! without writing Rust: by humans, scripts, and AI agents alike. The
-//! `loxl` binary runs it, and so does `lox logic` inside the lox CLI.
+//! `loxl` binary runs it, and so does `loxli logic` inside the loxli CLI.
 //!
 //! Every subcommand is a thin wrapper over one public library entry point;
 //! nothing here has semantics of its own.
@@ -373,7 +373,7 @@ check, fmt, lint, drift, coverage and rename use the project's files by default.
 type AnyError = Box<dyn std::error::Error>;
 
 /// How help and error hints spell the command: `loxl` for the standalone
-/// binary, `lox logic` inside lox.
+/// binary, `loxli logic` inside loxli.
 static PROG: std::sync::OnceLock<String> = std::sync::OnceLock::new();
 
 fn prog() -> &'static str {
@@ -749,14 +749,14 @@ fn fragment_dir(file: &Path) -> &Path {
 }
 
 /// Load a module — one `.loxl` file, or a directory of fragments — the way
-/// every command here does (also used by lox's `config push`).
+/// every command here does (also used by loxli's `config push`).
 pub fn read_module(path: &str) -> Result<Module, AnyError> {
     load_module(path).map_err(|e| placed_text(&e).into())
 }
 
 /// The files of a module — one `.loxl` file, or a directory of fragments in
 /// module order — with their text, for a command that rewrites them in place
-/// (lox's `config merge`).
+/// (loxli's `config merge`).
 pub fn module_sources(path: &std::path::Path) -> Result<Vec<(PathBuf, String)>, AnyError> {
     let files = if path.is_dir() {
         module_dir_files(path).map_err(|(p, e)| format!("{p}: {e}"))?
@@ -3281,9 +3281,9 @@ mod tests {
         assert_eq!(
             spell_as(
                 "loxl check m.loxl, `loxl fmt` and _periphery.loxl x",
-                "lox logic"
+                "loxli logic"
             ),
-            "lox logic check m.loxl, `lox logic fmt` and _periphery.loxl x"
+            "loxli logic check m.loxl, `loxli logic fmt` and _periphery.loxl x"
         );
     }
 

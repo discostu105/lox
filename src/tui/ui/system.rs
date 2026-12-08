@@ -990,7 +990,7 @@ fn config(app: &App, area: Rect, buf: &mut Buffer) {
     );
     let explain = [
         "Loxone Config writes a backup to the Miniserver's SD card on every save.",
-        "P (`lox config pull`) downloads the newest one and commits it to git when it changed.",
+        "P (`loxli config pull`) downloads the newest one and commits it to git when it changed.",
     ];
     let commits = match &app.commits {
         None => {
@@ -1005,7 +1005,7 @@ fn config(app: &App, area: Rect, buf: &mut Buffer) {
                 &[
                     "no config history",
                     e,
-                    "set it up with: lox config init <dir>",
+                    "set it up with: loxli config init <dir>",
                     explain[0],
                 ],
             );
@@ -1371,8 +1371,8 @@ fn update(app: &App, area: Rect, buf: &mut Buffer) {
     put(buf, inner, x, y, s, st);
     y += 2;
     let lines = [
-        "U  install the latest release (lox update install)",
-        "R  reboot the Miniserver (lox reboot)",
+        "U  install the latest release (loxli update install)",
+        "R  reboot the Miniserver (loxli reboot)",
         "",
         "Both ask you to type the context name. The TUI stays open and",
         "reconnects on its own when the Miniserver is back.",

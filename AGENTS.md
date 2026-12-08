@@ -6,14 +6,14 @@ Guidance for Claude Code and other AI agents working in this repository.
 - [WRITING_GUIDELINES.md](WRITING_GUIDELINES.md): all text people read (help, errors, comments, docs, changelog).
   Keep it short and plain.
 - [docs/architecture.md](docs/architecture.md): control resolution, caches, token auth, the data layout and the
-  Loxone endpoints lox uses.
+  Loxone endpoints loxli uses.
 
 ## Commands
 
 ```bash
 cargo build                   # debug
 cargo build --release         # production binary
-cargo run -- <args>           # run lox, e.g. cargo run -- ls -o json
+cargo run -- <args>           # run loxli, e.g. cargo run -- ls -o json
 cargo run --bin loxl -- help  # run loxl, the Lox Logic CLI
 cargo check
 cargo clippy
@@ -22,7 +22,7 @@ cargo test <test_name>        # one test
 cargo test -p loxone-config   # one crate (also -p loxone-client)
 ```
 
-These cover the whole workspace (`default-members`): the `lox` package at the root and the library crates
+These cover the whole workspace (`default-members`): the `loxli` package at the root and the library crates
 `crates/loxone-config` and `crates/loxone-client`.
 
 ## Pre-push CI checklist
@@ -78,23 +78,23 @@ The library crates keep their own versions in `crates/<crate>/Cargo.toml`:
 
 ## Architecture
 
-A Cargo workspace: the `lox` binary (root package) and two library crates that `lox` uses by path. Both crates are
+A Cargo workspace: the `loxli` binary (root package) and two library crates that `loxli` uses by path. Both crates are
 published on crates.io.
 
 - `crates/loxone-client` talks to the Miniserver: HTTP, token auth, the WebSocket stream, FTP, statistics.
 - `crates/loxone-config` handles the program file: `.Loxone`, backup ZIPs, the `.loxl` language. It never touches
   the network.
 
-Policy stays in lox: contexts and config files, aliases, risk levels and confirmations (`actions.rs`), scenes, the
+Policy stays in loxli: contexts and config files, aliases, risk levels and confirmations (`actions.rs`), scenes, the
 CLI, TUI and MCP server, and output formatting. HTTP is reqwest blocking, and `main()` runs on tokio for the
 WebSocket parts. The blocking client has its own thread pool, so both coexist.
 
 ### loxone-client
 
-lox builds a `Connection` (host, credentials, `verify_ssl`, token and structure cache paths) with
+loxli builds a `Connection` (host, credentials, `verify_ssl`, token and structure cache paths) with
 `Config::connection()`, and a `LoxClient` with the aliases with `Config::client()`.
 
-- Its errors are its own `loxone_client::Error` (thiserror). In lox they become anyhow errors, so find an HTTP
+- Its errors are its own `loxone_client::Error` (thiserror). In loxli they become anyhow errors, so find an HTTP
   status with `util::http_status(&e)`, not `downcast_ref::<HttpStatusError>()`.
 - It prints nothing unless `set_verbose` asks for request logs.
 - Modules: `client.rs` (`LoxClient`: control resolution, structure cache, categories, global states, operating
@@ -107,12 +107,12 @@ lox builds a `Connection` (host, credentials, `verify_ssl`, token and structure 
 
 Loxone config as code: lossless `.Loxone` XML, the UUID model, the `.loxl` language, compile/decompile/adopt, the
 lockfile, semantic diff and (feature `archive`) backup ZIPs with the LoxCC codec. Its CLI is
-`crates/loxone-config/src/cli.rs`, run by the `loxl` binary and by `lox logic` (arguments passed through as-is).
+`crates/loxone-config/src/cli.rs`, run by the `loxl` binary and by `loxli logic` (arguments passed through as-is).
 
 **Before changing it, read `crates/loxone-config/AGENTS.md`.** In short: format facts are documented, never guessed.
 The connector table only takes live-verified entries. Never commit real configs.
 
-`lox` itself is not published, because the crate name is taken. The crate was called lxir until v0.3.0 (the
+`loxli` itself is not published, because the crate name is taken. The crate was called lxir until v0.3.0 (the
 language: "lxir" became Lox Logic, `.lxir` became `.loxl`). It came from github.com/discostu105/lxir via
 `git subtree` with its history. That repo is archived.
 
@@ -120,34 +120,34 @@ language: "lxir" became Lox Logic, `.lxir` became `.loxl`). It came from github.
 
 | File | Purpose |
 |------|---------|
-| `src/main.rs` | Top-level `Cli`/`Cmd` (help template, global flags), dispatch, the JSON error envelope (`categorize_error`). `lox logic` hands its arguments to `loxone_config::cli` |
+| `src/main.rs` | Top-level `Cli`/`Cmd` (help template, global flags), dispatch, the JSON error envelope (`categorize_error`). `loxli logic` hands its arguments to `loxone_config::cli` |
 | `src/commands/*.rs` | One module per command group, each with its clap enum next to its handler: `control` (on/off, blind, light, input, music, …), `inspect` (ls, get, stream, if, autopilot, …), `energy`, `system` (status, update, files, otel, …), `access` (user, access), `config_cmd` (setup, alias, scene, cache, token, config), `ctx`, `completions`, `schema` |
-| `src/commands/config_insight.rs` | Read-only `lox config diff/show/wiring/find/lint/history` |
-| `src/config_push.rs` | `lox config push`: drift check, compile against the live download, byte-exact staging, upload, restart, verify, move `base`, the app-changes guard; `lox config sync`. A `Miniserver` trait with a fake for tests |
+| `src/commands/config_insight.rs` | Read-only `loxli config diff/show/wiring/find/lint/history` |
+| `src/config_push.rs` | `loxli config push`: drift check, compile against the live download, byte-exact staging, upload, restart, verify, move `base`, the app-changes guard; `loxli config sync`. A `Miniserver` trait with a fake for tests |
 | `src/push_users.rs` | The push's user guard: live users against the program file's users |
 | `src/config.rs` | `Config`, `GlobalConfig`: flat or multi-context config, context resolution, project-local `.lox/` |
 | `src/util.rs` | Shared helpers: `xml_attr`/`json_val_str`, `http_status`, RGB→HSV, path encoding, terminal formatting |
 | `src/actions.rs` | Writes: per-control-type commands and risk levels (CLI, TUI, MCP) |
 | `src/inventory.rs` | Reads: sensors, energy meters, a light controller's moods (CLI, MCP) |
-| `src/hardware.rs` | Hardware for `lox hw status` and MCP `hw_status`: `/data/status` against the program file's serials |
-| `src/energy.rs` | Energy flow for `lox energy`, MCP `get_energy_flow` and the TUI: EFM node roles, `/all` parsing, meter ranking |
+| `src/hardware.rs` | Hardware for `loxli hw status` and MCP `hw_status`: `/data/status` against the program file's serials |
+| `src/energy.rs` | Energy flow for `loxli energy`, MCP `get_energy_flow` and the TUI: EFM node roles, `/all` parsing, meter ranking |
 | `src/logic.rs` | Adapter over loxone-config: program blocks, wires, `WiringView`, lint, block history, the logic diff |
 | `src/snapshot.rs` | Where a `.Loxone` comes from: config repo commits (hash, `v273`, date, `<hash>^`), working copy, cache, FTP, files |
 | `src/gitops.rs` | Config repo: init, pull (FTP → LoxCC → diff → commit), log, restore |
 | `src/scene.rs` | Scenes from YAML. A scene is named, never given as a path |
 | `src/usermgmt.rs` | User management: users, groups, NFC tags, access codes, the Code Touch access log |
-| `src/nfc_learn.rs` | `lox access learn`: a Code Touch's learn mode over the WebSocket |
+| `src/nfc_learn.rs` | `loxli access learn`: a Code Touch's learn mode over the WebSocket |
 | `src/visu.rs` | The visualization password and secured commands |
-| `src/loxone_xml.rs` | Users, access rights and devices of a program file, as lox lists them |
+| `src/loxone_xml.rs` | Users, access rights and devices of a program file, as loxli lists them |
 | `src/custom_changes.rs` | The Miniserver's custom changes (`/sys/custom/*.LoxCC`): what the app changed |
-| `src/app_catalogue.rs` | `LoxAPP3.json` in a config ZIP, updated by `lox config push` |
-| `src/otel.rs` | `lox otel serve/push`: the OTLP exporter and its command |
+| `src/app_catalogue.rs` | `LoxAPP3.json` in a config ZIP, updated by `loxli config push` |
+| `src/otel.rs` | `loxli otel serve/push`: the OTLP exporter and its command |
 | `src/xml.rs` | Tag and attribute reading for the Miniserver's XML answers |
 | `src/run_context.rs` | `RunContext`: the global flags every front-end reads |
-| `src/mcp/` | `lox mcp` on rmcp. Config-as-code tools run the CLI as a child process (`config_tools.rs`). Design: `docs/design-mcp.md` |
+| `src/mcp/` | `loxli mcp` on rmcp. Config-as-code tools run the CLI as a child process (`config_tools.rs`). Design: `docs/design-mcp.md` |
 | `src/control_history.rs` | Why a control switched: the Miniserver's own history of it |
-| `src/web/` | `lox web serve` (feature `web`): JSON API and event stream. The pages are a React app in `web/`. After changing it, run `npm run build` there and commit `src/web/dist/` |
-| `src/tui/` | `lox tui` (feature `tui`), Elm-style `update()` over `App`. Design: `docs/design-tui.md` |
+| `src/web/` | `loxli web serve` (feature `web`): JSON API and event stream. The pages are a React app in `web/`. After changing it, run `npm run build` there and commit `src/web/dist/` |
+| `src/tui/` | `loxli tui` (feature `tui`), Elm-style `update()` over `App`. Design: `docs/design-tui.md` |
 
 ### Key design points
 
@@ -157,7 +157,7 @@ and the OTel exporter (`otel.rs`) never import one another's modules. They call 
 
 - loxone-client for anything about the Miniserver's API (`system_status()`, `diagnostics()`).
 - `actions.rs` for writes, `config_push.rs` for uploading a project.
-- `inventory.rs`, `logic.rs` and `energy.rs` for lox's reads.
+- `inventory.rs`, `logic.rs` and `energy.rs` for loxli's reads.
 
 Fetch, then format. A read that a second front-end could use returns data from a shared layer, and the front-end
 prints it. When a command needs such a read, move it there first.

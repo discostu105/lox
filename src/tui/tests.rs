@@ -564,7 +564,7 @@ fn j8_copy_cli_and_uuid() {
         _ => None,
     });
     let cli = cli.expect("y copies");
-    assert!(cli.starts_with("lox "), "{}", cli);
+    assert!(cli.starts_with("loxli "), "{}", cli);
     assert!(cli.contains("Blind South"), "{}", cli);
     h.keys(&["Y"]);
     let blind = h.cid("Blind South", "Living room");
@@ -1426,7 +1426,7 @@ fn all_screens_render_at_all_sizes() {
                 assert_eq!(s.lines().count(), hh as usize);
                 if w >= 80 {
                     assert!(
-                        s.lines().next().unwrap().contains("lox"),
+                        s.lines().next().unwrap().contains("loxli"),
                         "{}×{} {}\n{}",
                         w,
                         hh,
@@ -1968,7 +1968,7 @@ fn chart_timeframes_periods_compare() {
     });
     let copied = copied.expect("copied");
     assert!(
-        copied.starts_with("lox history \"Room climate\" -r \"Living room\" --month "),
+        copied.starts_with("loxli history \"Room climate\" -r \"Living room\" --month "),
         "{}",
         copied
     );

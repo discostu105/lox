@@ -1,4 +1,4 @@
-<title>lox tui</title>
+<title>loxli tui</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Condensed:wght@500;600&family=IBM+Plex+Sans:wght@400;500&family=JetBrains+Mono:wght@400;700&display=swap">
@@ -68,7 +68,7 @@ footer{margin-top:56px;padding-top:20px;border-top:1px solid var(--line);color:v
 <div class="wrap">
 <header class="intro">
   <div class="eyebrow">Design proposal · round 2</div>
-  <h1><span>lox</span> tui</h1>
+  <h1><span>loxli</span> tui</h1>
   <p class="lede">A full-screen, keyboard-first, live terminal view of a Loxone installation. This round borrows btop's visual language: braille graphs with height gradients, gradient meters, pane titles in notches of the border, and key hints in the focused pane's bottom border instead of a separate footer. Every frame is an exact cell grid, and the theme switcher re-renders every frame. The spec is in <code>docs/design-tui.md</code>.</p>
   <div class="principles">
     <div><b>Live by default</b><span>Values come from the WebSocket stream. Nothing needs a manual refresh.</span></div>
@@ -95,65 +95,65 @@ footer{margin-top:56px;padding-top:20px;border-top:1px solid var(--line);color:v
   <div class="eyebrow">Screen 1 · key 1</div>
   <h2>Home: how is the house, and does anything need me?</h2>
   <p>Each room card shows temperature, a dot sparkline of its recent temperature, lights, blinds and presence. <b>Attention</b> collects everything that needs a person. The live ticker fades with age: new events are bright, older ones dim.</p>
-  <div class="win"><div class="win-bar"><span>lox tui</span><span>120×36</span></div><div class="win-body"><pre class="term" id="s-home"></pre></div></div>
+  <div class="win"><div class="win-bar"><span>loxli tui</span><span>120×36</span></div><div class="win-body"><pre class="term" id="s-home"></pre></div></div>
 </section>
 
 <section id="rooms">
   <div class="eyebrow">Screen 2 · key 2</div>
   <h2>Rooms: the control surface</h2>
   <p>Rooms, the controls in the room, and an inspector. The key hints live in the focused pane's bottom border and follow the selection. For the moving blind, <code>␣</code> reads “stop”; for a blind at rest it reads “▲ up” or “▼ down”, so you always know what Space will do before you press it.</p>
-  <div class="win"><div class="win-bar"><span>lox tui --screen rooms</span><span>120×36</span></div><div class="win-body"><pre class="term" id="s-rooms"></pre></div></div>
+  <div class="win"><div class="win-bar"><span>loxli tui --screen rooms</span><span>120×36</span></div><div class="win-body"><pre class="term" id="s-rooms"></pre></div></div>
 </section>
 
 <section id="wiring">
   <div class="eyebrow">Overlay · key w · powered by loxone-config</div>
   <h2>Wiring: why is this light on?</h2>
   <p>The config's logic around a control, read from the <code>.Loxone</code> file with loxone-config. Live values come from the stream, because the WebSocket state UUIDs are the block output connectors in the config (checked against a real config: 148 of 148 controls, 25 of 25 rooms). Wires from blocks without a visualization have no live value and are drawn dashed.</p>
-  <div class="win"><div class="win-bar"><span>lox tui · w</span><span>120×36</span></div><div class="win-body"><pre class="term" id="s-wiring"></pre></div></div>
+  <div class="win"><div class="win-bar"><span>loxli tui · w</span><span>120×36</span></div><div class="win-body"><pre class="term" id="s-wiring"></pre></div></div>
 </section>
 
 <section id="palette">
   <div class="eyebrow">Overlay · key : or Ctrl-k</div>
-  <h2>Palette: go to anything, or run a lox command</h2>
-  <p>Fuzzy search across controls, rooms, scenes, screens and sites. Text that starts with a lox verb is parsed by the same clap definitions as the CLI.</p>
-  <div class="win"><div class="win-bar"><span>lox tui</span><span>120×36</span></div><div class="win-body"><pre class="term" id="s-palette"></pre></div></div>
+  <h2>Palette: go to anything, or run a loxli command</h2>
+  <p>Fuzzy search across controls, rooms, scenes, screens and sites. Text that starts with a loxli verb is parsed by the same clap definitions as the CLI.</p>
+  <div class="win"><div class="win-bar"><span>loxli tui</span><span>120×36</span></div><div class="win-body"><pre class="term" id="s-palette"></pre></div></div>
 </section>
 
 <section id="events">
   <div class="eyebrow">Screen 3 · key 3</div>
   <h2>Events: what just happened?</h2>
   <p>An event-rate graph, then the feed. High-frequency meters collapse into one row, and noisy controls can be muted. Selecting an event shows everything that changed within ±2 s. Events stay in memory only (10k ring buffer), and nothing is written to disk.</p>
-  <div class="win"><div class="win-bar"><span>lox tui --screen events</span><span>120×36</span></div><div class="win-body"><pre class="term" id="s-events"></pre></div></div>
+  <div class="win"><div class="win-bar"><span>loxli tui --screen events</span><span>120×36</span></div><div class="win-body"><pre class="term" id="s-events"></pre></div></div>
 </section>
 
 <section id="energy">
   <div class="eyebrow">Screen 4 · key 4</div>
   <h2>Energy: where the power goes</h2>
   <p>A flow diagram whose arrows move at a speed proportional to the power. Below it, a mirrored braille graph in btop's net style: PV production above the line, consumption below it, and the forecast in grey after “now”.</p>
-  <div class="win"><div class="win-bar"><span>lox tui --screen energy</span><span>120×36</span></div><div class="win-body"><pre class="term" id="s-energy"></pre></div></div>
+  <div class="win"><div class="win-bar"><span>loxli tui --screen energy</span><span>120×36</span></div><div class="win-body"><pre class="term" id="s-energy"></pre></div></div>
 </section>
 
 <section id="system">
   <div class="eyebrow">Screen 5 · key 5</div>
   <h2>System: btop for the Miniserver</h2>
   <p>A large CPU graph colored by height, an inset box with per-metric meters and dot sparklines, Tree/Air devices with problems first, bus counters with deltas, and the log tail.</p>
-  <div class="win"><div class="win-bar"><span>lox tui --screen system</span><span>120×36</span></div><div class="win-body"><pre class="term" id="s-system"></pre></div></div>
+  <div class="win"><div class="win-bar"><span>loxli tui --screen system</span><span>120×36</span></div><div class="win-body"><pre class="term" id="s-system"></pre></div></div>
 </section>
 
 <section id="sites">
   <div class="eyebrow">Screen 6 · key 6</div>
   <h2>Sites: every Miniserver at a glance</h2>
-  <p>One row per <code>lox ctx</code> context, polled lightly while this screen is open.</p>
-  <div class="win"><div class="win-bar"><span>lox tui --screen sites</span><span>120×13</span></div><div class="win-body"><pre class="term" id="s-sites"></pre></div></div>
+  <p>One row per <code>loxli ctx</code> context, polled lightly while this screen is open.</p>
+  <div class="win"><div class="win-bar"><span>loxli tui --screen sites</span><span>120×13</span></div><div class="win-body"><pre class="term" id="s-sites"></pre></div></div>
 </section>
 
 <section id="overlays">
   <div class="eyebrow">Overlays · ? and confirm</div>
   <h2>Help and safety</h2>
   <p>The help overlay is generated from the same keymap table that drives dispatch and the border hints. Risky actions ask first, with <b>No</b> as the default.</p>
-  <div class="win"><div class="win-bar"><span>lox tui · ?</span><span>120×36</span></div><div class="win-body"><pre class="term" id="s-help"></pre></div></div>
+  <div class="win"><div class="win-bar"><span>loxli tui · ?</span><span>120×36</span></div><div class="win-body"><pre class="term" id="s-help"></pre></div></div>
   <div style="height:18px"></div>
-  <div class="win"><div class="win-bar"><span>lox tui · confirm</span><span>120×36</span></div><div class="win-body"><pre class="term" id="s-confirm"></pre></div></div>
+  <div class="win"><div class="win-bar"><span>loxli tui · confirm</span><span>120×36</span></div><div class="win-body"><pre class="term" id="s-confirm"></pre></div></div>
 </section>
 
 <section id="kit">
@@ -206,7 +206,7 @@ footer{margin-top:56px;padding-top:20px;border-top:1px solid var(--line);color:v
   <div class="grads" id="grads"></div>
 </section>
 
-<footer>Proposal for <code>lox tui</code> · branch <code>feat/tui-design</code> · The mockups use made-up example data, not a real installation.</footer>
+<footer>Proposal for <code>loxli tui</code> · branch <code>feat/tui-design</code> · The mockups use made-up example data, not a real installation.</footer>
 </div>
 
 <script>
@@ -291,7 +291,7 @@ const SPIN='⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏';
 const TABS=['home','rooms','events','energy','system','sites'],SUP=['¹','²','³','⁴','⁵','⁶'];
 
 function header(s,active){
-  let x=s.put(0,0,' lox ','hk b','gac')+1;
+  let x=s.put(0,0,' loxli ','hk b','gac')+1;
   TABS.forEach((t,i)=>{const on=i===active;x=s.put(x,0,SUP[i],on?'ac':'fn');x=s.put(x,0,t,on?'ac b ul':'dm');x+=2;});
   const R=[['home','tx b'],['  ●','ok'],[' live','tx'],[' 12ms','dm'],['  evening','on'],['  18.4°','tx'],[' ☼','pv'],['   ?','ac b'],[' help','dm']];
   const rx=s.w-1-R.reduce((a,p)=>a+L(p[0]),0);
@@ -333,7 +333,7 @@ function scrHome(){
   [[['⚠ ','wn'],['Bath window open','tx'],[' · rain in 20 min','dm']],
    [['⚠ ','wn'],['Window contact Bath','tx'],[' · battery 8%','dm']],
    [['● ','in'],['Front door unlocked','tx'],[' · since 13:02','dm']],
-   [['↑ ','in'],['Firmware 15.3.1 available','tx'],[' · lox update','dm']],
+   [['↑ ','in'],['Firmware 15.3.1 available','tx'],[' · loxli update','dm']],
    [['✓ ','ok'],['Miniserver healthy','tx'],[' · 0 bus errors','dm']]].forEach((p,i)=>s.rich(70,2+i,p));
 
   s.box(68,9,52,8,{title:'energy',meta:'self-use 86%'});
@@ -429,7 +429,7 @@ if(l)s.rich(23,y,[['●','on'],[String(l),'dm']]);if(f)s.put(25,y,f,f==='⚠'?'w
   kc(s,82,28,'␣','stop');kc(s,99,28,'+ -','step 10%');
   kc(s,82,29,'<','fully up');kc(s,99,29,'>','fully down');
   kc(s,82,30,'=','position…');kc(s,99,30,'m','shade');
-  s.rich(82,32,[['$ ','fn'],['lox','ac'],[' blind "Blind South" pos 30','tx']]);
+  s.rich(82,32,[['$ ','fn'],['loxli','ac'],[' blind "Blind South" pos 30','tx']]);
   if(toast)s.richR(117,34,[[' ✓ ','ok b','gov'],['Blind South → pos 30 ','tx','gov']]);
   return s;
 }
@@ -474,11 +474,11 @@ function scrPalette(){
   row(y+5,false,[['▾ ','in'],['Blind South','ac']],'Kids room','Jalousie','0%');
   row(y+6,false,[['◐ ','ac'],['Blind','ac'],['s ','tx'],['South','ac'],[' (all)','dm']],'Central','CentralJalousie','3 blinds');
   s.put(x+2,y+8,'COMMANDS','fn b');
-  s.rich(x+4,y+9,[['lox ','fn'],['blind','ac'],[' "Blind South" ','tx'],['up · down · stop · shade · pos N','dm']]);
-  s.rich(x+4,y+10,[['lox ','fn'],['blind','ac'],[' "Blind South" pos ','tx'],['<0-100>','in']]);
+  s.rich(x+4,y+9,[['loxli ','fn'],['blind','ac'],[' "Blind South" ','tx'],['up · down · stop · shade · pos N','dm']]);
+  s.rich(x+4,y+10,[['loxli ','fn'],['blind','ac'],[' "Blind South" pos ','tx'],['<0-100>','in']]);
   s.put(x+2,y+12,'SCENES','fn b');
   s.rich(x+4,y+13,[['▶ ','ac'],['south-shade','tx'],['    scene · 3 steps','dm']]);
-  s.rich(x+2,y+15,[['tip ','in b'],['start with a lox verb to run a command: ','dm'],['off --all-in-room Office','tx']]);
+  s.rich(x+2,y+15,[['tip ','in b'],['start with a loxli verb to run a command: ','dm'],['off --all-in-room Office','tx']]);
   return s;
 }
 
@@ -522,7 +522,7 @@ function scrEvents(){
   [['  ','14:32:04.9','Door contact','closed → open','in'],['▸ ','14:32:05.4','Motion','○ → ●','ac'],['  ','14:32:05.9','Light','active 0 → 1','in'],['  ','14:32:06.1','Light','brightness 0 → 40','in']]
     .forEach(([m,t,c,ch,k],i)=>s.rich(2,29+i,[[m,'ac'],[t,'dm'],['  Hallway  ','tx'],[c.padEnd(14),k==='ac'?'ac b':'tx'],[ch,'dm']]));
   s.rich(62,29,[['w ','ac b'],['shows the logic: ','dm'],['Motion ━━▶ LightController2 ━━▶ Light','tx']]);
-  s.rich(62,30,[['y ','ac b'],['copies ','dm'],['lox stream -c "Motion" -r Hallway','in']]);
+  s.rich(62,30,[['y ','ac b'],['copies ','dm'],['loxli stream -c "Motion" -r Hallway','in']]);
   return s;
 }
 
@@ -636,7 +636,7 @@ function scrHelp(){
   const x=12,y=3,w=96,h=30;
   s.box(x,y,w,h,{fill:true,focus:true,title:[['? ','ac b'],['help','tx b']],tabs:[[['rooms › controls','dm']]],meta:[['/','ac b'],[' search','tx']],hints:[['Esc','close'],['/','search']]});
   const col=(cx,cy,sections)=>{let yy=cy;for(const [title,items] of sections){s.put(cx,yy,title,'fn b');yy++;for(const [k,d,nw] of items){s.put(cx,yy,k,'ac b');s.put(cx+9,yy,d,'tx');if(nw)s.put(cx+9+L(d)+1,yy,'new','in');yy++;}yy++;}};
-  col(x+3,y+2,[['ACTIONS · on the selected item',[['␣','primary: toggle · stop · play'],['+  -','step the main value'],['<  >','minimum / maximum'],['=','set exact value…'],['s','stop'],['m','mode / mood…'],['a','all actions…'],['⏎','inspect'],['w','wiring: why is it like this?',1],['*','pin to Home'],['e','events for this item'],['y  Y','copy lox command / UUID'],['v  V','mark / mark all visible']]],
+  col(x+3,y+2,[['ACTIONS · on the selected item',[['␣','primary: toggle · stop · play'],['+  -','step the main value'],['<  >','minimum / maximum'],['=','set exact value…'],['s','stop'],['m','mode / mood…'],['a','all actions…'],['⏎','inspect'],['w','wiring: why is it like this?',1],['*','pin to Home'],['e','events for this item'],['y  Y','copy loxli command / UUID'],['v  V','mark / mark all visible']]],
     ['VIEW',[['b','group: room · category · type'],['f','favorites only'],['o','sort: name · activity · temp']]]]);
   col(x+50,y+2,[['SCREENS',[['1 … 6','home rooms events energy system sites']]],
     ['MOVE',[['j k ↑ ↓','move'],['h l ← →','pane left / right'],['Tab','next pane'],['g  G','first / last'],['^d ^u','half page'],['[  ]','previous / next sub-view']]],
@@ -650,7 +650,7 @@ function scrConfirm(){
   s.box(x,y,w,h,{fill:true,focus:true,border:'wn',title:[['⚠ ','wn b'],['confirm','tx b']],hints:[['y','unlock'],['N','cancel']]});
   s.rich(x+3,y+2,[['Unlock ','tx'],['Front door','tx b'],['?','tx']]);
   s.put(x+3,y+3,'Entrance · Door lock · locked since 13:02','dm');
-  s.rich(x+3,y+5,[['$ ','fn'],['lox','ac'],[' door "Front door" unlock','tx']]);
+  s.rich(x+3,y+5,[['$ ','fn'],['loxli','ac'],[' door "Front door" unlock','tx']]);
   s.rich(x+3,y+7,[[' y ','tx b','gkey'],[' unlock      ','tx'],[' N ','hk b','gac'],[' cancel','tx'],['  default','dm']]);
   return s;
 }

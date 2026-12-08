@@ -1,5 +1,5 @@
 //! Where a `.Loxone` config comes from: a file, a snapshot in the config repo
-//! (`lox config pull`), the per-context cache, or a fresh FTP download.
+//! (`loxli config pull`), the per-context cache, or a fresh FTP download.
 //!
 //! Nothing here writes to the Miniserver: a download only reads its newest
 //! backup.
@@ -23,7 +23,7 @@ pub struct CommitInfo {
     pub hash: String,
     /// Commit date, `%ci`
     pub date: String,
-    /// Subject without the `[ms] ` prefix `lox config pull` writes
+    /// Subject without the `[ms] ` prefix `loxli config pull` writes
     pub subject: String,
     pub body: String,
 }
@@ -49,7 +49,7 @@ pub fn repo_dir(cfg: &Config) -> Option<PathBuf> {
 
 fn need_repo(cfg: &Config) -> Result<PathBuf> {
     repo_dir(cfg).context(
-        "no config repository for this context — set it up with `lox config init <dir>` and `lox config pull`",
+        "no config repository for this context — set it up with `loxli config init <dir>` and `loxli config pull`",
     )
 }
 
@@ -113,7 +113,7 @@ pub fn resolve(cfg: &Config, spec: &str) -> Result<CommitInfo> {
     let repo = need_repo(cfg)?;
     let all = commits(cfg, 10_000)?;
     if all.is_empty() {
-        bail!("the config repository has no snapshots yet — run `lox config pull`");
+        bail!("the config repository has no snapshots yet — run `loxli config pull`");
     }
     let spec = spec.trim();
     let version = spec
@@ -150,7 +150,7 @@ pub fn resolve(cfg: &Config, spec: &str) -> Result<CommitInfo> {
     .filter(|h| !h.is_empty())
     .with_context(|| {
         format!(
-            "unknown snapshot '{}' — use a commit (see `lox config log`), a version like v273 or a date like 2026-08-25",
+            "unknown snapshot '{}' — use a commit (see `loxli config log`), a version like v273 or a date like 2026-08-25",
             spec
         )
     })?;
@@ -251,7 +251,7 @@ pub fn current_with_version(cfg: &Config, version: Option<&str>) -> Result<Snaps
         });
     }
     bail!(
-        "no config available offline — run `lox config pull`, pass --download (reads the newest backup via FTP), or --file <path>"
+        "no config available offline — run `loxli config pull`, pass --download (reads the newest backup via FTP), or --file <path>"
     )
 }
 
@@ -350,7 +350,7 @@ pub fn block_history(
     // one more than asked: the oldest shown change needs its predecessor
     let commits = commits(cfg, count.max(1) + 1)?;
     if commits.is_empty() {
-        bail!("the config repository has no snapshots yet — run `lox config pull`");
+        bail!("the config repository has no snapshots yet — run `loxli config pull`");
     }
     let snaps = commits
         .iter()

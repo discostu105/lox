@@ -1,4 +1,4 @@
-//! `lox config diff/show/wiring/find/lint/history`: read-only views of the
+//! `loxli config diff/show/wiring/find/lint/history`: read-only views of the
 //! logic in a `.Loxone` config, from a file, the config repo or the cache.
 
 use anyhow::{Context, Result, bail};
@@ -9,7 +9,7 @@ use crate::config::Config;
 use crate::logic::{self, BlockRef, Logic, TraceView, WireView};
 use crate::snapshot::{self, Snapshot};
 
-/// Which config a `lox config show/wiring/find/lint` looks at.
+/// Which config a `loxli config show/wiring/find/lint` looks at.
 #[derive(clap::Args, Debug, Clone, Default)]
 pub(crate) struct ConfigSource {
     /// A snapshot of the config repo: commit, version (v273) or date (2026-08-25)
@@ -85,7 +85,7 @@ pub fn cmd_diff(ctx: &RunContext, old: Option<String>, new: Option<String>) -> R
                 [_] => {
                     bail!("the config repository has only one snapshot — nothing to compare yet")
                 }
-                _ => bail!("the config repository has no snapshots yet — run `lox config pull`"),
+                _ => bail!("the config repository has no snapshots yet — run `loxli config pull`"),
             }
         }
     };
@@ -136,7 +136,7 @@ fn find_page(l: &Logic, q: &str) -> Result<String> {
     match hits.as_slice() {
         [one] => Ok(one.to_string()),
         [] => bail!(
-            "no page matching '{}' — `lox config show` lists the pages",
+            "no page matching '{}' — `loxli config show` lists the pages",
             q
         ),
         many => bail!(

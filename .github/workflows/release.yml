@@ -36,22 +36,22 @@ jobs:
         include:
           - target: x86_64-unknown-linux-musl
             os: ubuntu-latest
-            artifact: lox-linux-x86_64
+            artifact: loxli-linux-x86_64
           - target: aarch64-unknown-linux-musl
             os: ubuntu-latest
-            artifact: lox-linux-aarch64
+            artifact: loxli-linux-aarch64
           - target: x86_64-apple-darwin
             os: macos-latest
-            artifact: lox-macos-x86_64
+            artifact: loxli-macos-x86_64
           - target: aarch64-apple-darwin
             os: macos-latest
-            artifact: lox-macos-aarch64
+            artifact: loxli-macos-aarch64
           - target: x86_64-pc-windows-msvc
             os: windows-latest
-            artifact: lox-windows-x86_64
+            artifact: loxli-windows-x86_64
           - target: aarch64-pc-windows-msvc
             os: windows-latest
-            artifact: lox-windows-aarch64
+            artifact: loxli-windows-aarch64
 
     steps:
       - uses: actions/checkout@v7
@@ -90,12 +90,12 @@ jobs:
       - name: Rename binary (Unix)
         if: runner.os != 'Windows'
         run: |
-          cp target/${{ matrix.target }}/release/lox ${{ matrix.artifact }}
+          cp target/${{ matrix.target }}/release/loxli ${{ matrix.artifact }}
 
       - name: Rename binary (Windows)
         if: runner.os == 'Windows'
         run: |
-          cp target/${{ matrix.target }}/release/lox.exe ${{ matrix.artifact }}.exe
+          cp target/${{ matrix.target }}/release/loxli.exe ${{ matrix.artifact }}.exe
 
       - name: SHA256 checksum (Unix)
         if: runner.os != 'Windows'
@@ -146,8 +146,20 @@ jobs:
         uses: actions/download-artifact@v8
         with:
           path: artifacts
-          pattern: lox-*
+          pattern: loxli-*
           merge-multiple: true
+
+      # loxli was called lox up to v0.94: scripts that download
+      # releases/latest/download/lox-… keep working
+      - name: Binaries under the old name
+        working-directory: artifacts
+        run: |
+          for f in loxli-*; do
+            case "$f" in *.sha256) continue ;; esac
+            old="lox-${f#loxli-}"
+            cp "$f" "$old"
+            sha256sum "$old" > "$old.sha256"
+          done
 
       # The CHANGELOG section of this version in the release style (title
       # "vX.Y.Z — tagline", emoji headings), above GitHub's list of PRs
@@ -180,15 +192,15 @@ jobs:
         uses: actions/download-artifact@v8
         with:
           path: artifacts
-          pattern: lox-*
+          pattern: loxli-*
           merge-multiple: true
 
       - name: Prepare binaries
         run: |
           mkdir -p docker/linux/amd64 docker/linux/arm64
-          cp artifacts/lox-linux-x86_64 docker/linux/amd64/lox
-          cp artifacts/lox-linux-aarch64 docker/linux/arm64/lox
-          chmod +x docker/linux/amd64/lox docker/linux/arm64/lox
+          cp artifacts/loxli-linux-x86_64 docker/linux/amd64/loxli
+          cp artifacts/loxli-linux-aarch64 docker/linux/arm64/loxli
+          chmod +x docker/linux/amd64/loxli docker/linux/arm64/loxli
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v4
@@ -235,18 +247,18 @@ jobs:
         uses: actions/download-artifact@v8
         with:
           path: artifacts
-          pattern: lox-*
+          pattern: loxli-*
           merge-multiple: true
 
       - name: Update formula with checksums
         run: |
           VERSION="${TAG#v}"
-          export SHA_MACOS_ARM=$(awk '{print $1}' artifacts/lox-macos-aarch64.sha256)
-          export SHA_MACOS_X86=$(awk '{print $1}' artifacts/lox-macos-x86_64.sha256)
-          export SHA_LINUX_ARM=$(awk '{print $1}' artifacts/lox-linux-aarch64.sha256)
-          export SHA_LINUX_X86=$(awk '{print $1}' artifacts/lox-linux-x86_64.sha256)
+          export SHA_MACOS_ARM=$(awk '{print $1}' artifacts/loxli-macos-aarch64.sha256)
+          export SHA_MACOS_X86=$(awk '{print $1}' artifacts/loxli-macos-x86_64.sha256)
+          export SHA_LINUX_ARM=$(awk '{print $1}' artifacts/loxli-linux-aarch64.sha256)
+          export SHA_LINUX_X86=$(awk '{print $1}' artifacts/loxli-linux-x86_64.sha256)
 
-          sed -i "s/^  version \".*\"/  version \"${VERSION}\"/" Formula/lox.rb
+          sed -i "s/^  version \".*\"/  version \"${VERSION}\"/" Formula/loxli.rb
 
           # Update SHA256 values in order of appearance:
           # 1st = macos-aarch64, 2nd = macos-x86_64,
@@ -261,7 +273,7 @@ jobs:
               os.environ["SHA_LINUX_X86"],
           ]
 
-          with open("Formula/lox.rb") as f:
+          with open("Formula/loxli.rb") as f:
               content = f.read()
 
           idx = [0]
@@ -272,7 +284,7 @@ jobs:
 
           content = re.sub(r'sha256 "[^"]*"', replacer, content)
 
-          with open("Formula/lox.rb", "w") as f:
+          with open("Formula/loxli.rb", "w") as f:
               f.write(content)
           PYEOF
 
@@ -280,7 +292,7 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add Formula/lox.rb
+          git add Formula/loxli.rb
           if git diff --cached --quiet; then
             echo "Formula already at ${TAG}"
             exit 0
@@ -312,7 +324,7 @@ jobs:
           for crate in loxone-config loxone-client; do
             version=$(cargo metadata --no-deps --format-version 1 \
               | jq -r --arg c "$crate" '.packages[] | select(.name == $c) | .version')
-            if curl -fsS -o /dev/null -A "lox release (github.com/${GITHUB_REPOSITORY})" \
+            if curl -fsS -o /dev/null -A "loxli release (github.com/${GITHUB_REPOSITORY})" \
                  "https://crates.io/api/v1/crates/${crate}/${version}"; then
               echo "${crate} ${version} is on crates.io already"
             elif [ -z "$CARGO_REGISTRY_TOKEN" ]; then

@@ -17,19 +17,19 @@ nav_order: 5
 
 ## Overview
 
-`lox` is a single static Rust binary, built from a Cargo workspace:
+`loxli` is a single static Rust binary, built from a Cargo workspace:
 
-- **`lox`** (the root package): the CLI, the TUI, the MCP server, contexts and config, risk levels and
+- **`loxli`** (the root package): the CLI, the TUI, the MCP server, contexts and config, risk levels and
   confirmations, scenes, output formatting.
-- **[`loxone-client`](https://github.com/discostu105/lox/tree/main/crates/loxone-client)**
+- **[`loxone-client`](https://github.com/discostu105/loxli/tree/main/crates/loxone-client)**
   (`crates/loxone-client`): everything that talks to a Miniserver — HTTP, token auth, the WebSocket state stream,
   FTP, statistics. It takes a `Connection` (host, credentials, token and cache paths), reads no config files and
   is published on [crates.io](https://crates.io/crates/loxone-client).
-- **[`loxone-config`](https://github.com/discostu105/lox/tree/main/crates/loxone-config)** (`crates/loxone-config`):
+- **[`loxone-config`](https://github.com/discostu105/loxli/tree/main/crates/loxone-config)** (`crates/loxone-config`):
   Loxone config as code. It holds a lossless `.Loxone` XML layer, the UUID model, the `.loxl` language and compiler,
   the lockfile and the semantic diff. It never touches the network and is published on
-  [crates.io](https://crates.io/crates/loxone-config). Its CLI runs as the `loxl` binary and as `lox logic`. The
-  logic diffs, `lox config show/wiring/find/lint/history` and the TUI's wiring view are built on it.
+  [crates.io](https://crates.io/crates/loxone-config). Its CLI runs as the `loxl` binary and as `loxli logic`. The
+  logic diffs, `loxli config show/wiring/find/lint/history` and the TUI's wiring view are built on it.
 
 TLS is rustls (no OpenSSL). Certificate verification is off unless `verify_ssl: true` is set, since Miniservers use
 self-signed certificates.
@@ -37,7 +37,7 @@ self-signed certificates.
 ## Source structure
 
 The source files and the rules between them (front-ends share layers, never each other) are listed in
-[AGENTS.md](https://github.com/discostu105/lox/blob/main/AGENTS.md#source-files).
+[AGENTS.md](https://github.com/discostu105/loxli/blob/main/AGENTS.md#source-files).
 
 ## Control resolution
 
@@ -58,8 +58,8 @@ The Miniserver's `LoxApp3.json` (~150KB) is cached per context (`~/.lox/contexts
 24-hour TTL. Every command that needs control UUIDs loads it first.
 
 ```bash
-lox cache info      # where it is, how old
-lox cache refresh   # force re-fetch
+loxli cache info      # where it is, how old
+loxli cache refresh   # force re-fetch
 ```
 
 ## Automatic rules
@@ -67,13 +67,13 @@ lox cache refresh   # force re-fetch
 Automatic rules (autopilot) are made in the Loxone app. There is no API to run or edit them.
 
 - The structure file's `autopilot` key holds one container for all rules. The rules themselves are
-  `AutopilotRule` objects in the program file, so `lox autopilot ls` reads them through the `lox config` sources.
+  `AutopilotRule` objects in the program file, so `loxli autopilot ls` reads them through the `loxli config` sources.
 - The container's two states arrive only in the WebSocket's initial state dump. HTTP answers 404.
 - `changed` is the unix time of the last rule change, not of the last run.
 - `history` is text: recent runs separated by `|`, each `YYYY-MM-DD HH:MM:SS <rule uuid> <rule name>` in local time.
 - A rule or mood saved in the app lands in the Miniserver's custom changes, not in a new program file. `Download`
-  in `config_push.rs` puts it into the download, so that the rest of lox sees it as saved by Loxone Config. An upload discards
-  it, so compare `lox autopilot changed` with the time of the download the upload is based on.
+  in `config_push.rs` puts it into the download, so that the rest of loxli sees it as saved by Loxone Config. An upload discards
+  it, so compare `loxli autopilot changed` with the time of the download the upload is based on.
 
 ## Mixed sync/async runtime
 
@@ -95,7 +95,7 @@ or rejected. HTTP requests use Basic Auth.
 ```
 ~/.lox/
   config.yaml          # flat (one Miniserver) or multi-context
-  tui.yaml             # lox tui preferences
+  tui.yaml             # loxli tui preferences
   contexts/<name>/     # multi-context: per-context data
     cache/structure.json
     token.json

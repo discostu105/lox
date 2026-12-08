@@ -1,7 +1,7 @@
-//! `lox config push`: the user changes an upload would discard.
+//! `loxli config push`: the user changes an upload would discard.
 //!
 //! The Miniserver keeps changes to its user management (users, groups, NFC
-//! tags, access codes — made in the app or with `lox user`) apart from the
+//! tags, access codes — made in the app or with `loxli user`) apart from the
 //! program file until the program is saved again, and drops them when it
 //! loads an uploaded program file. The push compares the live users with the
 //! users of the program file it compiles against; the drift check compares

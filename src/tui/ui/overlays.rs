@@ -204,7 +204,7 @@ fn help(app: &App, body: Rect, buf: &mut Buffer, scroll: usize, filter: &str) {
     let r = centered(body, 84, body.height.saturating_sub(2));
     let mut nb = NotchBox::new()
         .title(Notch::new("help"))
-        .meta(Notch::new("lox tui"));
+        .meta(Notch::new("loxli tui"));
     if !filter.is_empty() {
         nb = nb.title(Notch::new(format!("/{}", filter)).active(true));
     } else {
@@ -333,7 +333,7 @@ fn palette_box(app: &App, body: Rect, buf: &mut Buffer, line: &Line, sel: usize)
             inner,
             inner.x + 4,
             inner.y,
-            "control, room, scene — or a lox command (light on …)",
+            "control, room, scene — or a loxli command (light on …)",
             th.s_faint(),
         );
     }
@@ -1206,7 +1206,7 @@ fn wiring(app: &App, body: Rect, buf: &mut Buffer, w: &WiringState) {
             WiringDoc::Missing => vec![
                 "no .Loxone config available".into(),
                 "d  download it from the Miniserver via FTP (cached per context)".into(),
-                "or run `lox config pull` for a versioned copy".into(),
+                "or run `loxli config pull` for a versioned copy".into(),
             ],
             WiringDoc::Failed(e) => vec![
                 "could not load the config".into(),

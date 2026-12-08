@@ -154,7 +154,7 @@ impl Redactor {
             1 => {}
             n => bail!("`old` is in {name} {n} times. Give more of the text around it."),
         }
-        const NO: &str = "lox hides this part: users, access, addresses and keys. You cannot change, move, add or remove such lines. Tell the user to do it in Source.";
+        const NO: &str = "loxli hides this part: users, access, addresses and keys. You cannot change, move, add or remove such lines. Tell the user to do it in Source.";
         let kept: Vec<(&str, &str)> = text
             .split('\n')
             .zip(&before)

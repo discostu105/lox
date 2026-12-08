@@ -1,6 +1,6 @@
 # Direction
 
-Open work is tracked in [GitHub issues](https://github.com/discostu105/lox/issues). What is done is in
+Open work is tracked in [GitHub issues](https://github.com/discostu105/loxli/issues). What is done is in
 git and the [changelog](../../../CHANGELOG.md). This page says where the crate is heading.
 
 ## Goals
@@ -21,6 +21,6 @@ git and the [changelog](../../../CHANGELOG.md). This page says where the crate i
 
 ## Non-goals
 
-- Transport and credentials. They stay in `lox`.
+- Transport and credentials. They stay in `loxli`.
 - Simulating block behavior that Loxone does not document. Such a test is refused, never guessed.
 - Pairing hardware, and replacing Loxone Config for visualization.

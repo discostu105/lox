@@ -176,7 +176,7 @@ pub fn parse_counter(v: &str) -> Option<f64> {
     if v.is_empty() { None } else { v.parse().ok() }
 }
 
-/// Firmware, PLC state and heap: what `lox status` shows first.
+/// Firmware, PLC state and heap: what `loxli status` shows first.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SystemStatus {
     /// `/dev/cfg/version`, e.g. `16.1.11.6`.

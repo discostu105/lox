@@ -333,10 +333,10 @@ def set_versions(version):
     with open("Cargo.lock", encoding="utf-8") as f:
         lock = f.read()
     lock, n = re.subn(
-        r'(\[\[package\]\]\nname = "lox"\nversion = ")[^"]+(")', rf"\g<1>{version}\g<2>", lock
+        r'(\[\[package\]\]\nname = "loxli"\nversion = ")[^"]+(")', rf"\g<1>{version}\g<2>", lock
     )
     if n != 1:
-        sys.exit("Cargo.lock: no single lox package entry")
+        sys.exit("Cargo.lock: no single loxli package entry")
     with open("Cargo.lock", "w", encoding="utf-8") as f:
         f.write(lock)
 

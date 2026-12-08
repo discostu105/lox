@@ -1,6 +1,6 @@
 # Demo video
 
-A scripted, reproducible screen recording of `lox tui --demo` with captions,
+A scripted, reproducible screen recording of `loxli tui --demo` with captions,
 for the README and social posts.
 
 ```bash
@@ -15,7 +15,7 @@ scripts/demo-video/make.sh
 
 1. **`script.toml`** is the storyboard. Each step has a caption, the keys to
    press, and how long to wait.
-2. **`record.py`** runs `lox tui --demo` in a pseudo-terminal of a fixed size
+2. **`record.py`** runs `loxli tui --demo` in a pseudo-terminal of a fixed size
    (120×28). It sends the keys on schedule and logs the output with timestamps
    as an asciicast. Captions and keys go into the cast as marker and input
    events. It uses a fresh `HOME`, so your saved TUI state and config are never

@@ -1,5 +1,5 @@
 // `print!`/`println!` for the whole crate: like std's, except that a closed
-// stdout (`lox … | head -1`) ends the process quietly instead of panicking.
+// stdout (`loxli … | head -1`) ends the process quietly instead of panicking.
 // Tests keep std's macros so libtest still captures their output.
 #[cfg(not(test))]
 macro_rules! print {
@@ -70,8 +70,8 @@ pub(crate) fn load_config_xml(path: &str) -> Result<Vec<u8>> {
 
 // ── CLI ───────────────────────────────────────────────────────────────────────
 
-/// The `lox --help` overview. `$tui` and `$web` are the lines for `lox tui` and
-/// `lox web`, empty in a build without the feature.
+/// The `loxli --help` overview. `$tui` and `$web` are the lines for `loxli tui` and
+/// `loxli web`, empty in a build without the feature.
 macro_rules! help_template {
     ($tui:literal, $web:literal) => {
         concat!(
@@ -146,7 +146,7 @@ const HELP_TEMPLATE: &str = help_template!("", "");
 
 #[derive(Parser)]
 #[command(
-    name = "lox",
+    name = "loxli",
     about = "Loxone Miniserver CLI",
     version,
     infer_subcommands = true,
@@ -221,7 +221,7 @@ pub(crate) enum Cmd {
         #[arg(long)]
         all_in_room: Option<String>,
     },
-    /// Set analog/virtual input value (use `lox input set` instead)
+    /// Set analog/virtual input value (use `loxli input set` instead)
     #[command(hide = true)]
     Set {
         /// Control name or UUID
@@ -231,7 +231,7 @@ pub(crate) enum Cmd {
         #[arg(long, short = 'r')]
         room: Option<String>,
     },
-    /// Momentary pulse (use `lox input pulse` instead)
+    /// Momentary pulse (use `loxli input pulse` instead)
     #[command(hide = true)]
     Pulse {
         name_or_uuid: String,
@@ -250,7 +250,7 @@ pub(crate) enum Cmd {
     ///
     /// up and down are full moves: the blind runs to its end position unless it
     /// is stopped. They are not jog steps; for those send the raw commands, e.g.
-    /// `lox send <blind> up` and then `lox send <blind> UpOff`.
+    /// `loxli send <blind> up` and then `loxli send <blind> UpOff`.
     /// up and down check that the blind moves: one moving the other way is
     /// stopped first (Loxone takes FullUp during a FullDown as a stop), one
     /// already moving that way gets nothing, and if the motor has not started
@@ -521,10 +521,10 @@ pub(crate) enum Cmd {
     /// List and inspect automatic rules (Automatik-Regel / Autopilot)
     ///
     /// A rule created or edited in the app can live only in the Miniserver's
-    /// custom changes, not in the program file: `lox autopilot ls` and a config
+    /// custom changes, not in the program file: `loxli autopilot ls` and a config
     /// download don't see it, and uploading a config discards it (the Miniserver
     /// logs "Remove old custom changes"). Before an upload, check that
-    /// `lox autopilot changed` is older than the download the upload is based on.
+    /// `loxli autopilot changed` is older than the download the upload is based on.
     Autopilot {
         #[command(subcommand)]
         action: AutopilotCmd,
@@ -533,7 +533,7 @@ pub(crate) enum Cmd {
     // ── System ───────────────────────────────────────────────────────────────
     /// Miniserver health
     Status {
-        /// Show energy meters (deprecated: use `lox energy` instead)
+        /// Show energy meters (deprecated: use `loxli energy` instead)
         #[arg(long, hide = true)]
         energy: bool,
         /// Show CPU, tasks, context switches, interrupts, SD card health
@@ -602,7 +602,7 @@ pub(crate) enum Cmd {
     #[command(
         long_about = "Interactive terminal UI: browse and switch controls by room, watch live events, \
 energy flow, Miniserver health and all configured sites. Press ? inside for keys.\n\n\
-Examples:\n  lox tui\n  lox tui --screen events\n  lox tui -r Kitchen\n  lox tui --read-only\n  lox tui --demo    # simulated house, no Miniserver needed"
+Examples:\n  loxli tui\n  loxli tui --screen events\n  loxli tui -r Kitchen\n  loxli tui --read-only\n  loxli tui --demo    # simulated house, no Miniserver needed"
     )]
     Tui {
         /// Start screen: home, rooms, events, energy, system, sites
@@ -683,7 +683,7 @@ Examples:\n  lox tui\n  lox tui --screen events\n  lox tui -r Kitchen\n  lox tui
         #[command(subcommand)]
         action: ConfigCmd,
     },
-    /// Config as code: Lox Logic modules compiled into the .Loxone config (`lox logic help`)
+    /// Config as code: Lox Logic modules compiled into the .Loxone config (`loxli logic help`)
     #[command(alias = "loxl", disable_help_flag = true)]
     Logic {
         /// Lox Logic command and its arguments, passed through as-is: check, fmt,
@@ -713,7 +713,7 @@ Examples:\n  lox tui\n  lox tui --screen events\n  lox tui -r Kitchen\n  lox tui
     },
     /// Model Context Protocol server (MCP 2026-07-28) for AI assistants (Claude, ChatGPT, Cursor, …)
     #[command(
-        after_help = "Examples:\n  lox mcp serve                 # stdio server (what MCP clients launch)\n  lox mcp config                # print config snippets for Claude Desktop / Claude Code\n  lox mcp tools --allow-risky   # list the tools a client would see\n  lox --ctx home mcp serve --read-only"
+        after_help = "Examples:\n  loxli mcp serve                 # stdio server (what MCP clients launch)\n  loxli mcp config                # print config snippets for Claude Desktop / Claude Code\n  loxli mcp tools --allow-risky   # list the tools a client would see\n  loxli --ctx home mcp serve --read-only"
     )]
     Mcp {
         #[command(subcommand)]
@@ -1037,7 +1037,7 @@ fn run(cli: Cli) -> Result<()> {
             // Lox Logic exits 1 on findings (check errors, a diff, drift) and 2 on
             // usage errors; scripts rely on both.
             use std::process::ExitCode;
-            let code = loxone_config::cli::main_with("lox logic", &args);
+            let code = loxone_config::cli::main_with("loxli logic", &args);
             if code != ExitCode::SUCCESS {
                 use std::io::Write;
                 let _ = std::io::stdout().flush();
@@ -1082,7 +1082,7 @@ mod tests {
         Cli::command().debug_assert();
     }
 
-    /// `lox --help` is written by hand; a command missing from it is one
+    /// `loxli --help` is written by hand; a command missing from it is one
     /// users do not find.
     #[test]
     fn the_help_overview_names_every_command() {
@@ -1146,7 +1146,7 @@ mod tests {
                 "confirmation_required",
             ),
             (
-                anyhow::anyhow!("Config not found. Run: lox setup set --host ..."),
+                anyhow::anyhow!("Config not found. Run: loxli setup set --host ..."),
                 "config_not_found",
             ),
             (http(401), "unauthorized"),

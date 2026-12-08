@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build lox, record the scripted demo session, render the video.
+# Build loxli, record the scripted demo session, render the video.
 #   scripts/demo-video/make.sh [script.toml]
 # Output: target/demo-video/lox-tui-demo.{mp4,srt,cast,gif}
 # (the README embeds a copy of the GIF: docs/media/lox-tui-demo.gif)

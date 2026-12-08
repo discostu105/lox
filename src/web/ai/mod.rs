@@ -126,7 +126,7 @@ impl Assistant {
             return;
         };
         if let Err(e) = store::save(&self.dir, &c) {
-            eprintln!("lox web: {e:#}");
+            eprintln!("loxli web: {e:#}");
         }
     }
 }
@@ -194,7 +194,7 @@ async fn chat(State(app): S, Path(id): Path<String>) -> Api {
 fn gone() -> Failure {
     Failure(
         StatusCode::NOT_FOUND,
-        anyhow!("This conversation is gone. lox keeps them for 30 days."),
+        anyhow!("This conversation is gone. loxli keeps them for 30 days."),
     )
 }
 
@@ -380,7 +380,7 @@ async fn work(app: Arc<App>, chat: String, seen: Seen, mut stopped: oneshot::Rec
     let end = tokio::select! {
         r = &mut thinking => match r {
             Ok(r) => r,
-            Err(_) => Err((Status::Failed, "Something went wrong inside lox.".to_string())),
+            Err(_) => Err((Status::Failed, "Something went wrong inside loxli.".to_string())),
         },
         Ok(()) = &mut stopped => Err((Status::Stopped, "Stopped.".to_string())),
         _ = tokio::time::sleep(ai.limits.time) =>
@@ -403,7 +403,7 @@ async fn work(app: Arc<App>, chat: String, seen: Seen, mut stopped: oneshot::Rec
         // not a problem
         Err((Status::Stopped, _)) => span.set("stopped", true),
         Err((_, why)) => {
-            eprintln!("lox web: the assistant failed: {why}");
+            eprintln!("loxli web: the assistant failed: {why}");
             span.failed("assistant failed", why);
         }
     }
@@ -500,7 +500,7 @@ async fn think(app: Arc<App>, chat: String, seen: Seen, span: Span, tally: Arc<T
                     span.event("The change does not compile");
                     messages.push(json!({"role": "assistant", "content": reply.text}));
                     messages.push(json!({"role": "user", "content": format!(
-                        "(From lox, not the user:) Your changes do not compile. Fix them, or take them back with `start_over`:\n{}",
+                        "(From loxli, not the user:) Your changes do not compile. Fix them, or take them back with `start_over`:\n{}",
                         turn.safe(&format!("{e:#}"))
                     )}));
                 }
@@ -577,7 +577,7 @@ async fn off<T: Send + 'static>(
 ) -> Result<T, (Status, String)> {
     match tokio::task::spawn_blocking(f).await {
         Ok(r) => r.map_err(|e| failed(format!("{e:#}"))),
-        Err(_) => Err(failed("Something went wrong inside lox.")),
+        Err(_) => Err(failed("Something went wrong inside loxli.")),
     }
 }
 

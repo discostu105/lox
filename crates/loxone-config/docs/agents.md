@@ -27,7 +27,7 @@ example module valid.
    `loxl check` catches wrong types/ports/directions on managed blocks
    without needing the base config.
 4. **Do not upload.** Compiling produces a file; sending it to a Miniserver
-   is a separate, human-gated step (lox's `config` commands, outside this
+   is a separate, human-gated step (loxli's `config` commands, outside this
    crate).
    Treat everything here as read-only toward the house.
 5. **Prefer `iname`/`uuid` matching over `title`** for externs — titles are

@@ -17,7 +17,7 @@ export async function load<T>(path: string, init?: RequestInit): Promise<T> {
   try {
     res = await fetch(`/api/${path}`, init)
   } catch {
-    throw new ApiError('lox is not reachable.', 0)
+    throw new ApiError('loxli is not reachable.', 0)
   }
   const body = await res.json().catch(() => null)
   if (!res.ok) throw new ApiError(body?.error ?? `Error ${res.status}`, res.status)

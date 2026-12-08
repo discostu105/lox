@@ -1,4 +1,4 @@
-//! `lox tui`: the interactive terminal UI.
+//! `loxli tui`: the interactive terminal UI.
 //!
 //! The design is in docs/design-tui.md.
 // Render helpers take a buffer, an area, a position and styling; bundling

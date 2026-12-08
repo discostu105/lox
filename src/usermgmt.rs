@@ -464,7 +464,7 @@ pub fn find_user<'a>(users: &'a [UserSummary], query: &str) -> Result<&'a UserSu
         return users
             .iter()
             .find(|u| u.uuid.eq_ignore_ascii_case(query))
-            .with_context(|| format!("No user matching '{}' — see `lox user ls`", query));
+            .with_context(|| format!("No user matching '{}' — see `loxli user ls`", query));
     }
     let q = query.to_lowercase();
     if let Some(u) = users.iter().find(|u| u.name.to_lowercase() == q) {
@@ -475,7 +475,7 @@ pub fn find_user<'a>(users: &'a [UserSummary], query: &str) -> Result<&'a UserSu
         .filter(|u| u.name.to_lowercase().contains(&q))
         .collect();
     match matches.as_slice() {
-        [] => bail!("No user matching '{}' — see `lox user ls`", query),
+        [] => bail!("No user matching '{}' — see `loxli user ls`", query),
         [u] => Ok(u),
         _ => bail!(
             "Ambiguous user '{}': {} — use the full name or the UUID",
@@ -500,7 +500,7 @@ fn needs_user_management(e: impl Into<anyhow::Error>) -> anyhow::Error {
     if refused {
         e.context(
             "the Miniserver refused to show its user management. Connect as a user with the \
-             right to manage users: `lox setup set --user <admin>`",
+             right to manage users: `loxli setup set --user <admin>`",
         )
     } else {
         e
@@ -574,7 +574,7 @@ pub fn resolve_user(lox: &LoxClient, query: &str) -> Result<User> {
 /// Where a change lives until Loxone Config saves the program again.
 pub const CHANGE_NOTE: &str = "user-management changes may live only in the Miniserver's \
      custom changes until Loxone Config saves the program; uploading an older program \
-     (Loxone Config, `lox config push`) can discard them";
+     (Loxone Config, `loxli config push`) can discard them";
 
 /// An NFC tag ID in one form: upper-case hex bytes separated by single
 /// spaces, as `getuser` and the learn result show it. Accepts any case, with
@@ -592,7 +592,7 @@ pub fn normalize_nfc_id(input: &str) -> Result<String> {
     {
         bail!(
             "'{}' is not an NFC tag ID: expected 4 to 16 hex bytes like '04 A1 B2 C3 D4 E5 F6' \
-             (spaces optional) — `lox access learn` reads one at a Code Touch",
+             (spaces optional) — `loxli access learn` reads one at a Code Touch",
             input
         );
     }
@@ -743,12 +743,12 @@ pub fn set_access_code(lox: &LoxClient, user_uuid: &str, code: &str) -> Result<C
              choose a different one"
         ),
         400 => bail!(
-            "the Miniserver does not know the user {} — see `lox user ls`",
+            "the Miniserver does not know the user {} — see `loxli user ls`",
             user_uuid
         ),
         429 => bail!(
             "the Miniserver blocks code changes for 5 minutes after 5 refused attempts — \
-             wait, and make sure the user lox connects with may manage users"
+             wait, and make sure the user loxli connects with may manage users"
         ),
         code => Err(change_refused(code, &shown)),
     }
@@ -835,7 +835,7 @@ impl UserChange {
         }
     }
 
-    /// The `lox` command that makes the same change.
+    /// The `loxli` command that makes the same change.
     pub fn cli(&self) -> String {
         let q = |s: &str| {
             if !s.is_empty() && s.chars().all(|c| c.is_alphanumeric() || "-_.".contains(c)) {
@@ -846,15 +846,15 @@ impl UserChange {
         };
         match (self.action.as_str(), &self.tag) {
             ("add-nfc-tag", Some(t)) => format!(
-                "lox user nfc add {} {} {}",
+                "loxli user nfc add {} {} {}",
                 q(&self.user),
                 q(&t.id),
                 q(&t.name)
             ),
             ("remove-nfc-tag", Some(t)) => {
-                format!("lox user nfc rm {} {}", q(&self.user), q(&t.id))
+                format!("loxli user nfc rm {} {}", q(&self.user), q(&t.id))
             }
-            _ => format!("lox user code set {}", q(&self.user)),
+            _ => format!("loxli user code set {}", q(&self.user)),
         }
     }
 
@@ -1873,7 +1873,7 @@ mod tests {
         });
         let e = remove_user_nfc(&fake(&server), ALICE, "AA BB CC DD").unwrap_err();
         assert!(
-            format!("{:#}", e).contains("lox setup set --user"),
+            format!("{:#}", e).contains("loxli setup set --user"),
             "{:#}",
             e
         );

@@ -35,7 +35,7 @@ use crate::usermgmt::{self, UserChange};
 use loxone_client::client::{Control, LoxClient};
 
 /// How long a `LoxClient` (and its in-memory structure) is reused before it is
-/// rebuilt from config — picks up `lox cache refresh` and changed credentials.
+/// rebuilt from config — picks up `loxli cache refresh` and changed credentials.
 const CLIENT_TTL: Duration = Duration::from_secs(15 * 60);
 
 /// How long a pending confirmation (MRTR `requestState`) stays valid.
@@ -644,7 +644,7 @@ pub struct LoxMcp {
     pending: Arc<Mutex<HashMap<String, Pending>>>,
     learn_io: LearnConnector,
     live: super::live::Live,
-    /// Runs `lox logic` and `lox config` for the config-as-code tools.
+    /// Runs `loxli logic` and `loxli config` for the config-as-code tools.
     runner: config_tools::Runner,
     tool_router: ToolRouter<Self>,
 }
@@ -833,8 +833,8 @@ impl LoxMcp {
                         "action_not_allowed",
                         format!(
                             "Refused: '{}' on '{}' needs the user's confirmation (doors, gates, alarm, \
-                             and controls on the `confirm:` list in the lox config) and this MCP client cannot ask the user to confirm it. The user can run it \
-                             themselves ({}) or restart the server with `lox mcp serve --allow-risky`.",
+                             and controls on the `confirm:` list in the loxli config) and this MCP client cannot ask the user to confirm it. The user can run it \
+                             themselves ({}) or restart the server with `loxli mcp serve --allow-risky`.",
                             action.describe(),
                             ctrl.name,
                             out.cli
@@ -1026,7 +1026,7 @@ impl LoxMcp {
                 format!(
                     "Refused: changes to users and NFC learning need the user's confirmation, \
                      and this MCP client cannot ask the user to confirm. The user can run it \
-                     themselves ({}) or restart the server with `lox mcp serve --allow-risky`.",
+                     themselves ({}) or restart the server with `loxli mcp serve --allow-risky`.",
                     cli
                 ),
             ))),
@@ -1228,7 +1228,7 @@ impl LoxMcp {
 
     #[tool(
         title = "List scenes",
-        description = "List the user's lox scenes (named multi-step command sequences) for `run_scene`.",
+        description = "List the user's loxli scenes (named multi-step command sequences) for `run_scene`.",
         output_schema = schema_for_output::<ops::SceneList>(),
         annotations(read_only_hint = true, open_world_hint = false)
     )]
@@ -1306,7 +1306,7 @@ impl LoxMcp {
 
     #[tool(
         title = "Check a Lox Logic module",
-        description = "Config as code: check the project's Lox Logic module for errors (syntax, references, block types, ports, wire directions), as `lox logic check --json`. No base config needed. Read-only.",
+        description = "Config as code: check the project's Lox Logic module for errors (syntax, references, block types, ports, wire directions), as `loxli logic check --json`. No base config needed. Read-only.",
         output_schema = schema_for_output::<CliRun>(),
         annotations(read_only_hint = true, open_world_hint = false)
     )]
@@ -1377,7 +1377,7 @@ impl LoxMcp {
 
     #[tool(
         title = "Diff two configs",
-        description = "What changed between two .Loxone configs: objects, parameters, rooms, categories, schedules, wires, users and access rights (codes as hashes). As `lox logic diff --json`; exit code 1 when they differ. Read-only.",
+        description = "What changed between two .Loxone configs: objects, parameters, rooms, categories, schedules, wires, users and access rights (codes as hashes). As `loxli logic diff --json`; exit code 1 when they differ. Read-only.",
         output_schema = schema_for_output::<CliRun>(),
         annotations(read_only_hint = true, open_world_hint = false)
     )]
@@ -1462,7 +1462,7 @@ impl LoxMcp {
 
     #[tool(
         title = "Sync check",
-        description = "Do the project and the Miniserver agree, as right after a verified push? Checks that the live config is the base, the module compiles to the base without changing the lockfile, and the Automatic Designer's rules did not change since the last push. As `lox config sync`; exit code 1 when a check fails. Downloads the config (read-only FTP).",
+        description = "Do the project and the Miniserver agree, as right after a verified push? Checks that the live config is the base, the module compiles to the base without changing the lockfile, and the Automatic Designer's rules did not change since the last push. As `loxli config sync`; exit code 1 when a check fails. Downloads the config (read-only FTP).",
         output_schema = schema_for_output::<CliRun>(),
         annotations(read_only_hint = true, open_world_hint = false)
     )]
@@ -1477,7 +1477,7 @@ impl LoxMcp {
 
     #[tool(
         title = "Push dry run",
-        description = "Prepare a push of the project without uploading: download the live config, check for drift, custom changes, user changes and rules changed in the app, compile against it and stage the upload ZIP. Returns what the push would change and why it would refuse. The upload itself is for the user to run (`lox config push --force`); this tool never uploads. Keeps the downloads and the staged ZIP in the project's backups/ folder.",
+        description = "Prepare a push of the project without uploading: download the live config, check for drift, custom changes, user changes and rules changed in the app, compile against it and stage the upload ZIP. Returns what the push would change and why it would refuse. The upload itself is for the user to run (`loxli config push --force`); this tool never uploads. Keeps the downloads and the staged ZIP in the project's backups/ folder.",
         output_schema = schema_for_output::<CliRun>(),
         annotations(read_only_hint = true, open_world_hint = false)
     )]
@@ -1719,7 +1719,7 @@ impl LoxMcp {
 
     #[tool(
         title = "Run scene",
-        description = "Run one of the user's lox scenes (see list_scenes). Steps run in order with their configured delays; progress is reported per step and the run stops when the request is cancelled.",
+        description = "Run one of the user's loxli scenes (see list_scenes). Steps run in order with their configured delays; progress is reported per step and the run stops when the request is cancelled.",
         output_schema = schema_for_output::<SceneRun>(),
         annotations(read_only_hint = false, destructive_hint = false, open_world_hint = false)
     )]
@@ -1858,7 +1858,7 @@ impl LoxMcp {
              phone to the reader within {} s.",
             target.name, secs
         );
-        let cli = format!("lox access learn \"{}\"", target.name);
+        let cli = format!("loxli access learn \"{}\"", target.name);
         if let Some(response) = self
             .confirm_change(
                 &ctx,
@@ -1990,15 +1990,15 @@ impl ServerHandler for LoxMcp {
         );
         ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
             .with_server_info(
-                Implementation::new("lox", env!("CARGO_PKG_VERSION"))
-                    .with_title("Loxone (lox)")
+                Implementation::new("loxli", env!("CARGO_PKG_VERSION"))
+                    .with_title("Loxone (loxli)")
                     .with_description("Control and inspect a Loxone smart home Miniserver")
                     .with_icons(vec![
                         Icon::new(icon)
                             .with_mime_type("image/svg+xml")
                             .with_sizes(vec!["any".to_string()]),
                     ])
-                    .with_website_url("https://github.com/discostu105/lox"),
+                    .with_website_url("https://github.com/discostu105/loxli"),
             )
             .with_instructions(self.instructions())
     }

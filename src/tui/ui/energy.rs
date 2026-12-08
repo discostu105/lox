@@ -22,7 +22,7 @@ use crate::tui::widgets::meter::meter;
 use crate::tui::widgets::notchbox::{Hint, Notch, NotchBox};
 use crate::tui::widgets::{cell, put};
 
-/// The energy flow (shared with `lox energy flow`) and the chargers / wallboxes.
+/// The energy flow (shared with `loxli energy flow`) and the chargers / wallboxes.
 #[derive(Debug, Default, Clone)]
 pub struct Flows {
     pub flow: Flow,
@@ -517,7 +517,7 @@ fn today(app: &App, area: Rect, buf: &mut Buffer) {
         } else {
             &[
                 "no statistics for today",
-                "the graph fills from live values while lox tui runs",
+                "the graph fills from live values while loxli tui runs",
             ]
         };
         common::empty(app, buf, inner, msg);

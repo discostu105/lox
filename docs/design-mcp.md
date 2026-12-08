@@ -1,6 +1,6 @@
-# Design: `lox mcp`
+# Design: `loxli mcp`
 
-`lox mcp serve` turns the installed binary into an MCP server over stdio. MCP clients that can't run shell commands
+`loxli mcp serve` turns the installed binary into an MCP server over stdio. MCP clients that can't run shell commands
 (Claude Desktop, Cursor, n8n, VS Code agents) get the same name resolution, contexts, caches and action layer as the
 CLI. The server is a protocol adapter on top of `src/actions.rs`, so it behaves like the CLI and the TUI.
 
@@ -15,9 +15,9 @@ Design goals:
 
 The server is built on [rmcp](https://crates.io/crates/rmcp) (default features off; `server`,
 `macros`, `transport-io`, `elicitation`). rmcp owns JSON-RPC framing, version negotiation, the
-lifecycle, cancellation and the result shapes of every revision. `lox` owns the tools.
+lifecycle, cancellation and the result shapes of every revision. `loxli` owns the tools.
 
-| Revision | Lifecycle | What `lox` uses |
+| Revision | Lifecycle | What `loxli` uses |
 |----------|-----------|-----------------|
 | **2026-07-28** | stateless: `server/discover`, per-request `_meta` (SEP-2575) | multi-round-trip confirmation (SEP-2322), cache hints on `tools/list` (SEP-2549), deterministic tool order |
 | 2025-11-25, 2025-06-18, 2025-03-26, 2024-11-05 | `initialize` handshake | server-to-client elicitation for confirmation |
@@ -37,14 +37,14 @@ instead of by hand.
 ## 3. Commands
 
 ```
-lox mcp serve  [--read-only | --allow-risky] [--allow-raw] [--profile <name>]   # run the server on stdio
-lox mcp config [--read-only | --allow-risky] [--allow-raw] [--profile <name>]   # print client config snippets
-lox mcp tools  [--read-only | --allow-risky] [--allow-raw] [--profile <name>]   # list the tools that would be exposed
+loxli mcp serve  [--read-only | --allow-risky] [--allow-raw] [--profile <name>]   # run the server on stdio
+loxli mcp config [--read-only | --allow-risky] [--allow-raw] [--profile <name>]   # print client config snippets
+loxli mcp tools  [--read-only | --allow-risky] [--allow-raw] [--profile <name>]   # list the tools that would be exposed
 ```
 
 Global flags keep their meaning: `--ctx home` pins the server to one Miniserver context,
 `--dry-run` makes every action tool a dry run, `-v` logs HTTP requests to stderr.
-`lox mcp config` embeds the absolute path of the running binary and any `--ctx`, so the snippet
+`loxli mcp config` embeds the absolute path of the running binary and any `--ctx`, so the snippet
 can be pasted as is.
 
 ## 4. Tools
@@ -65,25 +65,25 @@ a generated **`outputSchema`**, a title, and annotations (`readOnlyHint`, `destr
 | `list_sensors` | `kind?` (all, temperature, door-window, motion, smoke, energy), `room?` | sensor readings |
 | `get_energy_flow` | `top?` | production, consumption, grid import/export, battery charge and state of charge, the flow monitor's nodes; with `top`, the meters ranked by current power |
 | `list_light_moods` | `name`, `room?` | mood IDs and names of a lighting controller (WebSocket) |
-| `list_scenes` | — | local `lox` scenes with description and step count |
+| `list_scenes` | — | local `loxli` scenes with description and step count |
 | `system_status` | — | firmware, PLC state, heap |
 | `get_wiring` | `name`, `room?`, `trace?` (up, down, both), `depth?`, `all_params?`, `download?`, `live?` | The config logic around a control or block: inputs, outputs (hardware folded to device and room), non-default parameters, traced paths, and the app control it is. See below |
 | `list_users` | — | users with state and admin flag (`getuserlist2`) |
 | `get_user` | `name` | one user (`getuser`): state, validity, groups, NFC tags, number of access codes |
 | `access_log` | `code_touch`, `limit?` | the NFC Code Touch's access log (`/log/<uuid>.txt`), newest entries, decoded |
 | `access_check` | `user`, `code_touch?`, `cached?` | per Code Touch: verdict (granted, no-access-right, no-credential, user-disabled, unknown-full-access), the rights found, warnings where the program file and the live state disagree. Downloads the config via FTP (read-only) unless `cached` |
-| `hw_status` | `download?`, `problems?` | `/data/status` against the program file's hardware, as `lox hw status` |
-| `logic_check` | `project?` | `lox logic check --json` |
-| `logic_types` | `type?`, `search?` | `lox logic types`: the block catalogue, or one type |
-| `logic_coverage` | `project?` | `lox logic coverage --json` |
-| `logic_decompile` | `config`, `project?`, `managed_only?`, `all_params?` | `lox logic decompile`: a `.Loxone` as Lox Logic |
-| `logic_diff` | `old`, `new`, `project?` | `lox logic diff --json` between two configs |
-| `logic_drift` | `project?`, `config?` | `lox logic drift`: a config (default: the project's `base`) against the lock |
-| `logic_lint` | `project?` | `lox logic lint` |
-| `logic_compile` | `project?` | `lox logic compile` into a scratch directory, with a copy of the lock; then the diff from `base` |
-| `logic_test` | `project?`, `filter?` | `lox logic test` |
-| `config_sync` | `project?` | `lox config sync`: source, lock and the live config agree |
-| `config_push_dry_run` | `project?` | `lox config push --dry-run`: download, drift check, compile, stage. Never uploads |
+| `hw_status` | `download?`, `problems?` | `/data/status` against the program file's hardware, as `loxli hw status` |
+| `logic_check` | `project?` | `loxli logic check --json` |
+| `logic_types` | `type?`, `search?` | `loxli logic types`: the block catalogue, or one type |
+| `logic_coverage` | `project?` | `loxli logic coverage --json` |
+| `logic_decompile` | `config`, `project?`, `managed_only?`, `all_params?` | `loxli logic decompile`: a `.Loxone` as Lox Logic |
+| `logic_diff` | `old`, `new`, `project?` | `loxli logic diff --json` between two configs |
+| `logic_drift` | `project?`, `config?` | `loxli logic drift`: a config (default: the project's `base`) against the lock |
+| `logic_lint` | `project?` | `loxli logic lint` |
+| `logic_compile` | `project?` | `loxli logic compile` into a scratch directory, with a copy of the lock; then the diff from `base` |
+| `logic_test` | `project?`, `filter?` | `loxli logic test` |
+| `config_sync` | `project?` | `loxli config sync`: source, lock and the live config agree |
+| `config_push_dry_run` | `project?` | `loxli config push --dry-run`: download, drift check, compile, stage. Never uploads |
 
 `get_wiring` reads the config repo or the cached `.Loxone`. `download` fetches the config over FTP (read-only).
 `live` adds the current value to every wire whose source is a state the app streams, as
@@ -116,7 +116,7 @@ check its type, build an `actions::Action`, confirm it if needed (§5), and send
 | `run_scene` | scene name | — (user-authored); reports progress, stops on cancel |
 | `send_command` | raw Loxone command | only listed with `--allow-raw`; confirmed on risky types |
 
-`blind` `up`/`down` go through `blind::full_travel`, shared with `lox blind`: it reads `/all` first, stops a
+`blind` `up`/`down` go through `blind::full_travel`, shared with `loxli blind`: it reads `/all` first, stops a
 blind moving the other way (Loxone takes a full move against the running direction as a stop), sends nothing to
 one already moving that way, and polls for 2 s that `StateUp`/`StateDown` comes on. If not, it sends the command
 once more (`retried: true`); still nothing gives `ok: false`, a `message`, and an error result. Every `blind`
@@ -146,7 +146,7 @@ only in the Miniserver's custom changes until Loxone Config saves the program.
   it when the call carries a progress token.
 
 Results are structured content matching the tool's `outputSchema`: the resolved control, the action
-as text, the commands sent (PINs masked), the Miniserver response, and the equivalent `lox` command
+as text, the commands sent (PINs masked), the Miniserver response, and the equivalent `loxli` command
 line (`cli`).
 
 `run_scene` sends a `notifications/progress` per step when the request carries a progress token,
@@ -171,7 +171,7 @@ as a plain `Pushbutton` or `Switch` (e.g. "Tür öffnen" in an access category),
 also gated on controls whose icon or category icon names a door, gate, garage, lock or key
 (`IconsFilled/door-open.svg`, `login-key.svg`; category names are user-chosen and localized, icons are
 not), and on controls Loxone marks `isSecured`. Finally, the user can list any control under
-`confirm:` in the `lox` config (UUID, alias, or case-insensitive name substring with an optional
+`confirm:` in the `loxli` config (UUID, alias, or case-insensitive name substring with an optional
 `[Room]`); every action on a listed control is confirmed, e.g. a pool cover:
 
 ```yaml
@@ -233,7 +233,7 @@ them and can correct itself:
 { "ok": false, "error": "ambiguous_control", "message": "Ambiguous: 'Licht'. Pass `room`, write the name as 'Name [Room]', or use the UUID. …" }
 ```
 
-Codes match `lox -o json` (`control_not_found`, `ambiguous_control`, `config_not_found`,
+Codes match `loxli -o json` (`control_not_found`, `ambiguous_control`, `config_not_found`,
 `unauthorized`, `connection_error`, `tag_not_found`, `code_in_use`, `learn_timeout`, …) plus
 `invalid_arguments`, `action_not_allowed`, `denied_by_profile`,
 `declined_by_user`, `confirmation_expired` and `confirmation_mismatch`. Arguments that do not match the
@@ -244,10 +244,10 @@ Protocol errors are left to rmcp (unknown tool, malformed request, unsupported p
 
 ## 7. State and lifetime
 
-- Config is loaded lazily on the first tool call, so a client can list tools before `lox setup` has
+- Config is loaded lazily on the first tool call, so a client can list tools before `loxli setup` has
   run; the tool call then reports `config_not_found` with the fix.
 - The `LoxClient` (and its in-memory structure) is rebuilt every 15 minutes. That picks up
-  `lox cache refresh`, the 24 h structure TTL and changed credentials in long-lived client sessions.
+  `loxli cache refresh`, the 24 h structure TTL and changed credentials in long-lived client sessions.
 - Blocking work holds a mutex on the client; scene delays do not, so other tools stay usable while a
   scene waits.
 - EOF on stdin ends the server with exit code 0.
@@ -256,11 +256,11 @@ Protocol errors are left to rmcp (unknown tool, malformed request, unsupported p
 
 | File | Role |
 |------|------|
-| `src/mcp/mod.rs` | `ServerOptions`, `lox mcp serve/config/tools`, the stdio runtime |
+| `src/mcp/mod.rs` | `ServerOptions`, `loxli mcp serve/config/tools`, the stdio runtime |
 | `src/mcp/server.rs` | `LoxMcp`: `#[tool_router]` tools, typed parameters, confirmation (MRTR and elicitation), progress, cancellation, `tools/list` cache hints, server info |
 | `src/mcp/ops.rs` | synchronous Miniserver operations and the `JsonSchema` output types; `Lox` applies the profile to the structure |
 | `src/mcp/profile.rs` | profiles: tool categories, the built-in profile, `extends`, which controls a profile denies |
-| `src/mcp/config_tools.rs` | the config-as-code tools: runs `lox logic` and `lox config` as a child process |
+| `src/mcp/config_tools.rs` | the config-as-code tools: runs `loxli logic` and `loxli config` as a child process |
 | `src/mcp/tests.rs` | protocol tests: an rmcp client against the server over an in-memory duplex |
 
 ## 9. Testing
@@ -274,7 +274,7 @@ Protocol errors are left to rmcp (unknown tool, malformed request, unsupported p
   whose `required` fields are always present.
 - **CLI smoke tests** pipe JSON-RPC into the real binary: an `initialize` session, a `server/discover`
   session, a stateless 2026-07-28 `tools/call`, and `logic_check` and `logic_compile` on the example project.
-- **Config-as-code tools** run against a fake `lox` script in the protocol tests: arguments, working directory,
+- **Config-as-code tools** run against a fake `loxli` script in the protocol tests: arguments, working directory,
   the scratch output and a missing `lox.toml`.
 - **Interop**: the official Python SDK (`mcp` 2.2) was run against the release binary in `auto`
   (discover), pinned `2026-07-28`, and `legacy` modes, including the door confirmation. It caught the

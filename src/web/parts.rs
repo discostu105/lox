@@ -652,7 +652,7 @@ impl Parts<'_> {
             Value::Unit { unit, .. } if unit.is_time() => ValueKind::Duration,
             Value::Unit { .. } | Value::Number(_) => ValueKind::Number,
             Value::Bool(_) => ValueKind::Bool,
-            _ => bail!("The source says this in a way that lox cannot change here"),
+            _ => bail!("The source says this in a way that loxli cannot change here"),
         };
         let Item::Template(t) = &mut self.touch(tf).items[ti] else {
             unreachable!("template_at points at it")

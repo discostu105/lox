@@ -1,7 +1,7 @@
 //! The app catalogue in a config ZIP: `LoxAPP3.json`, which Loxone Config
 //! writes next to `sps0.LoxCC` and the Miniserver serves as
-//! `/data/LoxApp3.json` (the structure the app and `lox` read). The
-//! Miniserver does not rebuild it on start, so `lox config push` carries the
+//! `/data/LoxApp3.json` (the structure the app and `loxli` read). The
+//! Miniserver does not rebuild it on start, so `loxli config push` carries the
 //! changes to the app's controls into it ([`loxone_config::catalogue`]) and
 //! names what it cannot.
 

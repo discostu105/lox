@@ -1,4 +1,4 @@
-//! `lox completions`: print or install shell completions.
+//! `loxli completions`: print or install shell completions.
 
 use anyhow::{Result, bail};
 use clap::CommandFactory;
@@ -12,15 +12,15 @@ use crate::commands::RunContext;
 pub fn cmd_completions(_ctx: &RunContext, shell: Option<Shell>, install: bool) -> Result<()> {
     let detected = shell.or_else(detect_shell);
     let Some(sh) = detected else {
-        bail!("Could not detect shell. Specify one: lox completions bash|zsh|fish");
+        bail!("Could not detect shell. Specify one: loxli completions bash|zsh|fish");
     };
     let mut cmd = Cli::command();
     if install {
         install_completions(sh, &mut cmd)?;
     } else {
-        // Through `print!`, so `lox completions bash | head` exits quietly.
+        // Through `print!`, so `loxli completions bash | head` exits quietly.
         let mut buf = Vec::new();
-        generate(sh, &mut cmd, "lox", &mut buf);
+        generate(sh, &mut cmd, "loxli", &mut buf);
         print!("{}", String::from_utf8_lossy(&buf));
     }
     Ok(())
@@ -59,17 +59,17 @@ fn install_completions(shell: Shell, cmd: &mut clap::Command) -> Result<()> {
         Shell::Bash => {
             let dir = home.join(".local/share/bash-completion/completions");
             fs::create_dir_all(&dir)?;
-            (dir.join("lox"), "bash")
+            (dir.join("loxli"), "bash")
         }
         Shell::Zsh => {
             let dir = home.join(".zfunc");
             fs::create_dir_all(&dir)?;
-            (dir.join("_lox"), "zsh")
+            (dir.join("_loxli"), "zsh")
         }
         Shell::Fish => {
             let dir = home.join(".config/fish/completions");
             fs::create_dir_all(&dir)?;
-            (dir.join("lox.fish"), "fish")
+            (dir.join("loxli.fish"), "fish")
         }
         Shell::PowerShell => {
             // Install as a PowerShell profile script
@@ -80,15 +80,15 @@ fn install_completions(shell: Shell, cmd: &mut clap::Command) -> Result<()> {
             };
             let dir = documents.join("PowerShell");
             fs::create_dir_all(&dir)?;
-            (dir.join("lox_completions.ps1"), "powershell")
+            (dir.join("loxli_completions.ps1"), "powershell")
         }
         Shell::Elvish => {
-            bail!("Elvish completions must be installed manually — run: lox completions elvish");
+            bail!("Elvish completions must be installed manually — run: loxli completions elvish");
         }
         _ => bail!("Unsupported shell"),
     };
     let mut buf = Vec::new();
-    generate(shell, cmd, "lox", &mut buf);
+    generate(shell, cmd, "loxli", &mut buf);
     fs::write(&path, &buf)?;
 
     eprintln!("Installed {} completions to {}", label, path.display());
@@ -113,10 +113,10 @@ mod tests {
     fn test_completions_bash_generates_output() {
         let mut cmd = Cli::command();
         let mut buf = Vec::new();
-        generate(Shell::Bash, &mut cmd, "lox", &mut buf);
+        generate(Shell::Bash, &mut cmd, "loxli", &mut buf);
         let output = String::from_utf8(buf).unwrap();
         assert!(
-            output.contains("_lox"),
+            output.contains("_loxli"),
             "bash completions should define _lox function"
         );
         assert!(
@@ -129,7 +129,7 @@ mod tests {
     fn test_completions_zsh_generates_output() {
         let mut cmd = Cli::command();
         let mut buf = Vec::new();
-        generate(Shell::Zsh, &mut cmd, "lox", &mut buf);
+        generate(Shell::Zsh, &mut cmd, "loxli", &mut buf);
         let output = String::from_utf8(buf).unwrap();
         assert!(
             output.contains("compdef"),
@@ -141,11 +141,11 @@ mod tests {
     fn test_completions_fish_generates_output() {
         let mut cmd = Cli::command();
         let mut buf = Vec::new();
-        generate(Shell::Fish, &mut cmd, "lox", &mut buf);
+        generate(Shell::Fish, &mut cmd, "loxli", &mut buf);
         let output = String::from_utf8(buf).unwrap();
         assert!(
-            output.contains("complete -c lox"),
-            "fish completions should define completions for lox"
+            output.contains("complete -c loxli"),
+            "fish completions should define completions for loxli"
         );
     }
 
@@ -176,7 +176,7 @@ mod tests {
                 result.is_ok(),
                 "install_completions should succeed for powershell"
             );
-            let ps_file = tmp.join("Documents/PowerShell/lox_completions.ps1");
+            let ps_file = tmp.join("Documents/PowerShell/loxli_completions.ps1");
             assert!(
                 ps_file.exists(),
                 "powershell completion file should be created"
@@ -187,11 +187,11 @@ mod tests {
                 result.is_ok(),
                 "install_completions should succeed for bash"
             );
-            let bash_file = tmp.join(".local/share/bash-completion/completions/lox");
+            let bash_file = tmp.join(".local/share/bash-completion/completions/loxli");
             assert!(bash_file.exists(), "bash completion file should be created");
             let content = fs::read_to_string(&bash_file).unwrap();
             assert!(
-                content.contains("_lox"),
+                content.contains("_loxli"),
                 "installed file should contain bash completions"
             );
         }

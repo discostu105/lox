@@ -80,21 +80,21 @@ pub fn init(path: &Path, cfg: &Config) -> Result<PathBuf> {
     // Ensure user identity is configured for this repo (needed for commits in
     // headless/cron environments where global git config may not exist).
     if git_ok(&repo, &["config", "user.name"]).is_none() {
-        git(&repo, &["config", "user.name", "lox"])?;
+        git(&repo, &["config", "user.name", "loxli"])?;
     }
     if git_ok(&repo, &["config", "user.email"]).is_none() {
-        git(&repo, &["config", "user.email", "lox@localhost"])?;
+        git(&repo, &["config", "user.email", "loxli@localhost"])?;
     }
 
     let gitignore = repo.join(".gitignore");
     if !gitignore.exists() {
-        std::fs::write(&gitignore, "# lox config gitops\n*.tmp\n")?;
+        std::fs::write(&gitignore, "# loxli config gitops\n*.tmp\n")?;
         git(&repo, &["add", ".gitignore"])?;
         // Only commit if there's something to commit
         if git_ok(&repo, &["diff", "--cached", "--quiet"]).is_none() {
             git(
                 &repo,
-                &["commit", "-m", "Initial commit — lox config gitops"],
+                &["commit", "-m", "Initial commit — loxli config gitops"],
             )?;
         }
     }
@@ -238,7 +238,7 @@ enum Change {
     Unavailable(String),
 }
 
-/// Commit bodies stay readable in `git log`; the rest is `lox config diff`.
+/// Commit bodies stay readable in `git log`; the rest is `loxli config diff`.
 const MAX_BODY_LINES: usize = 80;
 
 /// Build a semantic commit message from the config diff.
@@ -270,7 +270,7 @@ fn build_commit_message(ms: &str, meta: &Metadata, change: &Change) -> String {
             for (i, l) in lines.iter().enumerate() {
                 if i == MAX_BODY_LINES {
                     msg.push_str(&format!(
-                        "\n… {} more lines — see `lox config diff`",
+                        "\n… {} more lines — see `loxli config diff`",
                         lines.len() - i
                     ));
                     break;
@@ -366,7 +366,7 @@ pub fn restore(repo: &Path, cfg: &Config, commit: &str, force: bool) -> Result<(
     );
     ftp::upload_config(&cfg.connection(), &zip_data)?;
     println!("Upload complete.");
-    println!("Reboot the Miniserver to load it: lox reboot");
+    println!("Reboot the Miniserver to load it: loxli reboot");
 
     Ok(())
 }

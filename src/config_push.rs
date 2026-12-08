@@ -1,4 +1,4 @@
-//! `lox config push`: deploy a Lox Logic project to the Miniserver. Each step stops the push when it fails:
+//! `loxli config push`: deploy a Lox Logic project to the Miniserver. Each step stops the push when it fails:
 //!
 //! 1. Download the live config (kept under `backups/`); refuse to discard custom changes without a flag,
 //!    and refuse when the rules changed in the app since the last verified push.
@@ -250,7 +250,7 @@ impl Miniserver for LiveMiniserver {
                 bail!(
                     "The Miniserver did not load the upload within a minute (its newest \
                      program file is still {before}). Compare what it runs with \
-                     `lox config download --extract` and `lox logic diff`, or push again with --reboot."
+                     `loxli config download --extract` and `loxli logic diff`, or push again with --reboot."
                 );
             }
         }
@@ -272,7 +272,7 @@ impl Miniserver for LiveMiniserver {
                 bail!(
                     "The Miniserver did not answer within 5 minutes after the reboot. \
                      Check it, then compare what it runs with the compiled file \
-                     (`lox config download --extract`, `lox logic diff`)."
+                     (`loxli config download --extract`, `loxli logic diff`)."
                 );
             }
             std::thread::sleep(Duration::from_secs(5));
@@ -461,7 +461,7 @@ pub(crate) fn push_saying(
 ) -> Result<PushReport> {
     let project_file = Project::find(&opts.project).ok_or_else(|| {
         anyhow!(
-            "No lox.toml in {}. `lox config push` deploys a Lox Logic project: see `lox logic help`.",
+            "No lox.toml in {}. `loxli config push` deploys a Lox Logic project: see `loxli logic help`.",
             opts.project.display()
         )
     })?;
@@ -510,7 +510,7 @@ pub(crate) fn push_saying(
                 if !drift.logic_is_empty() {
                     bail!(
                         "The live config changed since the base, saved from Loxone Config or \
-                         the app: {}. Review it with `lox logic diff {} {}`, update the module, \
+                         the app: {}. Review it with `loxli logic diff {} {}`, update the module, \
                          and set the download as `base` in lox.toml.",
                         summary(&drift),
                         project.base.display(),
@@ -638,7 +638,7 @@ pub(crate) fn push_saying(
         (Some(_), _) => say("permissions.bin: regenerated for the compiled access rights."),
         (None, Some(why)) if permissions.stale => eprintln!(
             "WARNING: permissions.bin stays as live ({why}), but the compiled config assigns \
-             users and groups differently. After the push, check `lox access perms <control>` \
+             users and groups differently. After the push, check `loxli access perms <control>` \
              and the door itself."
         ),
         (None, Some(why)) => say(&format!(
@@ -739,7 +739,7 @@ pub(crate) fn push_saying(
     } else {
         eprintln!(
             "Warning: compiling the module into {} does not give it back byte for byte. \
-             Run `lox logic compile` and review the result with `lox logic diff`.",
+             Run `loxli logic compile` and review the result with `loxli logic diff`.",
             post_path.display()
         );
         fs::copy(&scratch_lock, &project.lock)
@@ -830,7 +830,7 @@ pub(crate) fn merge(ms: &dyn Miniserver, opts: &MergeOptions, quiet: bool) -> Re
     };
     let project_file = Project::find(&opts.project).ok_or_else(|| {
         anyhow!(
-            "No lox.toml in {}. `lox config merge` updates a Lox Logic project: see `lox logic help`.",
+            "No lox.toml in {}. `loxli config merge` updates a Lox Logic project: see `loxli logic help`.",
             opts.project.display()
         )
     })?;
@@ -885,7 +885,7 @@ pub(crate) fn merge(ms: &dyn Miniserver, opts: &MergeOptions, quiet: bool) -> Re
         bail!(
             "The Miniserver holds {} custom change(s) that no download carries:{list}\n\
              Load the project from the Miniserver in Loxone Config and save it, then run \
-             `lox config merge` again.",
+             `loxli config merge` again.",
             pending.len()
         );
     }
@@ -938,7 +938,7 @@ pub(crate) fn merge(ms: &dyn Miniserver, opts: &MergeOptions, quiet: bool) -> Re
     }
     if !report.rules_unmanaged.is_empty() {
         say(&format!(
-            "Not in source (a push keeps them as live; `lox logic adopt` takes one over): {}",
+            "Not in source (a push keeps them as live; `loxli logic adopt` takes one over): {}",
             report
                 .rules_unmanaged
                 .iter()
@@ -995,7 +995,7 @@ pub(crate) fn merge(ms: &dyn Miniserver, opts: &MergeOptions, quiet: bool) -> Re
     ));
     if report.source_ahead {
         say(
-            "The source has changes the Miniserver does not run yet; `lox config push` uploads them.",
+            "The source has changes the Miniserver does not run yet; `loxli config push` uploads them.",
         );
     }
     Ok(report)
@@ -1064,7 +1064,7 @@ pub(crate) struct SyncReport {
 pub(crate) fn sync(ms: &dyn Miniserver, project_dir: &Path) -> Result<SyncReport> {
     let project_file = Project::find(project_dir).ok_or_else(|| {
         anyhow!(
-            "No lox.toml in {}. `lox config sync` checks a Lox Logic project: see `lox logic help`.",
+            "No lox.toml in {}. `loxli config sync` checks a Lox Logic project: see `loxli logic help`.",
             project_dir.display()
         )
     })?;
@@ -1096,7 +1096,7 @@ pub(crate) fn sync(ms: &dyn Miniserver, project_dir: &Path) -> Result<SyncReport
             "live",
             false,
             format!(
-                "{name} differs from the base: {}. Review it with `lox logic diff {} {}`.",
+                "{name} differs from the base: {}. Review it with `loxli logic diff {} {}`.",
                 summary(&live_diff),
                 project.base.display(),
                 path.display()
@@ -1133,7 +1133,7 @@ pub(crate) fn sync(ms: &dyn Miniserver, project_dir: &Path) -> Result<SyncReport
                     "source",
                     false,
                     format!(
-                        "the module changes the base: {}. Push it, or run `lox logic diff`.",
+                        "the module changes the base: {}. Push it, or run `loxli logic diff`.",
                         summary(&d)
                     ),
                 );
@@ -1149,7 +1149,7 @@ pub(crate) fn sync(ms: &dyn Miniserver, project_dir: &Path) -> Result<SyncReport
                     "lock",
                     false,
                     format!(
-                        "compiling changes {}. Run `lox logic compile` and commit the lockfile.",
+                        "compiling changes {}. Run `loxli logic compile` and commit the lockfile.",
                         project.lock.display()
                     ),
                 );
@@ -1169,7 +1169,7 @@ pub(crate) fn sync(ms: &dyn Miniserver, project_dir: &Path) -> Result<SyncReport
         Some(_) => check(
             "drift",
             false,
-            "the live config changed since the last compile. Run `lox logic drift` on a download."
+            "the live config changed since the last compile. Run `loxli logic drift` on a download."
                 .into(),
         ),
         None => check(
@@ -1195,7 +1195,7 @@ pub(crate) fn sync(ms: &dyn Miniserver, project_dir: &Path) -> Result<SyncReport
                 false,
                 format!(
                     "the rules changed at {}, after the last verified push ({}). Take the \
-                     change over with `lox config merge` (see `lox autopilot changed --explain \
+                     change over with `loxli config merge` (see `loxli autopilot changed --explain \
                      --since {}`).",
                     local_time(changed),
                     local_time(rec),
@@ -1251,7 +1251,7 @@ fn check_target(ms: &dyn Miniserver, project: &Project, project_file: &Path) -> 
     {
         bail!(
             "The project targets Miniserver {want}, but the connection settings point at {live}. \
-             Pick the right one with `--ctx` / `lox ctx use`, or fix `serial` in {}.",
+             Pick the right one with `--ctx` / `loxli ctx use`, or fix `serial` in {}.",
             project_file.display()
         );
     }
@@ -1318,7 +1318,7 @@ fn check_app_changes(
             let msg = format!(
                 "The Automatic Designer's rules changed on the Miniserver at {}, after the last \
                  verified push ({}), and an upload deletes rule changes made in the app. Take them \
-                 over with `lox config merge` (see what changed with `lox autopilot changed \
+                 over with `loxli config merge` (see what changed with `loxli autopilot changed \
                  --explain --since {}`), or push with --allow-app-changes to discard them.",
                 local_time(changed),
                 local_time(rec),
@@ -1547,7 +1547,7 @@ fn check_served_catalogue(
     Some(false)
 }
 
-/// `lox logic compile` for the project, against `base` instead of the project's
+/// `loxli logic compile` for the project, against `base` instead of the project's
 /// own base.
 fn compile_project(
     project: &Project,
@@ -1597,7 +1597,7 @@ fn compile_options(
         mint_time_unix: chrono::Utc::now().timestamp(),
         page_title: project.page.clone(),
         allow_removals,
-        // Re-laying out a page is a deliberate `lox logic compile --relayout`;
+        // Re-laying out a page is a deliberate `loxli logic compile --relayout`;
         // a push deploys the placement the project already has.
         relayout: Vec::new(),
     })
@@ -1877,7 +1877,7 @@ mod tests {
             self.users.clone().ok_or_else(|| {
                 anyhow!(
                     "the Miniserver refused to show its user management. Connect as a user \
-                     with the right to manage users: `lox setup set --user <admin>`"
+                     with the right to manage users: `loxli setup set --user <admin>`"
                 )
             })
         }
@@ -2234,7 +2234,7 @@ mod tests {
         assert_eq!(failed(&report), ["live", "drift", "app-changes"]);
         let saved = report.saved.unwrap();
         assert_eq!(fs::read_to_string(&saved).unwrap(), live);
-        assert!(report.checks[0].detail.contains("lox logic diff"));
+        assert!(report.checks[0].detail.contains("loxli logic diff"));
     }
 
     #[test]
@@ -2374,7 +2374,7 @@ mod tests {
         let err = push(&ms, &options(dir.path(), true), true).unwrap_err();
         let msg = format!("{err:#}");
         assert!(msg.contains("Cannot read the Miniserver's users"), "{msg}");
-        assert!(msg.contains("lox setup set --user"), "{msg}");
+        assert!(msg.contains("loxli setup set --user"), "{msg}");
         assert!(msg.contains("--discard-custom-changes"), "{msg}");
         assert!(ms.uploaded.borrow().is_none());
 

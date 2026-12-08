@@ -648,7 +648,7 @@ pub struct LogMsg {
     pub err: bool,
     pub what: String,
     pub detail: String,
-    /// The `lox` command that failed (if any)
+    /// The `loxli` command that failed (if any)
     pub cli: Option<String>,
 }
 
@@ -815,7 +815,7 @@ pub struct Commit {
 
 impl Commit {
     /// From `git log`: subject `Config backup 2026-09-25 18:39:01 (v273)` (as
-    /// `lox config pull` writes it) and a body with the semantic diff (or,
+    /// `loxli config pull` writes it) and a body with the semantic diff (or,
     /// from older versions, a list of changed controls).
     pub fn new(hash: &str, date: &str, subject: &str, body: &str) -> Commit {
         let saved = subject
@@ -952,7 +952,7 @@ pub enum Msg {
     },
     Toast(ToastKind, String),
     Log(LogMsg),
-    /// `P`: `lox config pull` finished (Ok(true) = a new commit)
+    /// `P`: `loxli config pull` finished (Ok(true) = a new commit)
     ConfigPulled(Result<bool, String>),
 }
 

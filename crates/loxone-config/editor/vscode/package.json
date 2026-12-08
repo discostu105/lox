@@ -50,7 +50,7 @@
         "loxl.server.path": {
           "type": "string",
           "default": "loxl",
-          "description": "The program that runs the language server: `loxl`, or `lox` (with the arguments `logic lsp`).",
+          "description": "The program that runs the language server: `loxl`, or `loxli` (with the arguments `logic lsp`).",
           "scope": "machine"
         },
         "loxl.server.args": {
@@ -61,7 +61,7 @@
           "default": [
             "lsp"
           ],
-          "description": "Its arguments: `[\"lsp\"]` for loxl, `[\"logic\", \"lsp\"]` for lox.",
+          "description": "Its arguments: `[\"lsp\"]` for loxl, `[\"logic\", \"lsp\"]` for loxli.",
           "scope": "machine"
         }
       }

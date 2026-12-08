@@ -1,1 +1,1 @@
-- **`lox web`** keeps its bars in place when you switch between pages. A page you come back to shows at once
+- **`loxli web`** keeps its bars in place when you switch between pages. A page you come back to shows at once

@@ -501,7 +501,7 @@ Evidence: the house config (all 113 uuid-pinned ref externs resolved,
   The other bits are not known.
 - A phone's settings change is a custom change: `/sys/custom/<PuDe>.LoxCC`,
   and one for the caption holding just that phone, each with `WF=` the
-  program's plus `0x1000000`. `lox config push` folds it into the upload
+  program's plus `0x1000000`. `loxli config push` folds it into the upload
   (#242).
 
 Evidence: the house config, the 133 corpus configs (113 with at least one
@@ -519,14 +519,14 @@ A user made in the app is a set of custom changes in `/sys/custom`:
   new `User=` and `LEd=`. Its `WF=` is **not** marked.
 
 All are `V="179"` in a program saved as `V="178"`. Source: live, firmware
-17.3, 2026-12-06, one sample. `lox config push` folds them into the upload.
+17.3, 2026-12-06, one sample. `loxli config push` folds them into the upload.
 
 ## Moods changed in the app
 
 A light's custom change is `/sys/custom/<LightController2>.LoxCC`: the whole
 block, `WF=` the program's plus `0x60`. Besides the moods (`<LightscenesC>`)
 only `FROM`/`TO` of `<HCL>` differed. Source: live, firmware 17.3,
-2026-12-08, one sample. `lox` reads it as a change of the program.
+2026-12-08, one sample. `loxli` reads it as a change of the program.
 
 ## Automatic Designer rules: `<C Type="AutopilotRule" APC=…>`
 
@@ -1125,7 +1125,7 @@ element matched):
   `LoxDigin`, `Comm1wire` in the house). Serials
   match as hex digits, ignoring case and separators.
 
-`lox hw status` compares the two by these serials.
+`loxli hw status` compares the two by these serials.
 
 A device's own attributes: an Air device always carries `Installation`,
 `SwitchBoard`, `SwitchBoardRow`, `SwitchBoardPos` (103 of 103 in the
@@ -1921,5 +1921,5 @@ its own evidence; these are leads, marked by how far they hold.
 ## Related, out of crate scope
 
 `.LoxCC` is the compressed container used for transport (magic
-`0xaabbccee`); `lox config compress`/`extract` round-trips it byte-
+`0xaabbccee`); `loxli config compress`/`extract` round-trips it byte-
 identically. Handling lives in `lox`/`lox-cli`.

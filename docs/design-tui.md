@@ -1,6 +1,6 @@
-# Design: `lox tui`
+# Design: `loxli tui`
 
-`lox tui` is a full-screen, keyboard-first, live view of a Loxone installation. It shows the house as it changes,
+`loxli tui` is a full-screen, keyboard-first, live view of a Loxone installation. It shows the house as it changes,
 lets you act on it, and explains why things happen. The user guide is [guides/tui.md](guides/tui.md). This page is
 the design that the code in `src/tui/` follows.
 
@@ -17,7 +17,7 @@ In priority order:
    lists.
 6. **Calm.** One accent color. Color carries meaning. Motion only where something really moves.
 
-Every action has an equivalent `lox` command: `y` copies it and `:` runs it, so the TUI also teaches the CLI.
+Every action has an equivalent `loxli` command: `y` copies it and `:` runs it, so the TUI also teaches the CLI.
 
 ## Screens
 
@@ -35,7 +35,7 @@ Six screens, always in this order, always on the number keys:
 Inside a screen the hierarchy is screen → pane → item → action. A screen has one to three panes, and one has focus.
 Overlays (palette, help, action menu, confirm, value input, context switcher, wiring, chart) form a stack on top.
 
-A screen that doesn't apply shows an empty state that says what to do ("Add another Miniserver with `lox ctx add`").
+A screen that doesn't apply shows an empty state that says what to do ("Add another Miniserver with `loxli ctx add`").
 Its number stays reserved.
 
 ## Keyboard rules
@@ -70,10 +70,10 @@ Its number stays reserved.
 | `c` | History chart |
 | `*` | Pin to Home |
 | `e` | Show this item's events |
-| `y` / `Y` | Copy the `lox` command or the UUID (OSC 52, so it works over SSH) |
+| `y` / `Y` | Copy the `loxli` command or the UUID (OSC 52, so it works over SSH) |
 
 The mapping from intent to Loxone command per control type lives in `src/actions.rs`, shared with the CLI and
-`lox mcp`, so the front-ends can't disagree. A key that doesn't apply shows a short toast ("Blind South has no
+`loxli mcp`, so the front-ends can't disagree. A key that doesn't apply shows a short toast ("Blind South has no
 modes"). `v` marks items and `V` marks all visible ones. Action keys then apply to all marked items and report
 `3 of 4 applied`.
 
@@ -176,7 +176,7 @@ The TUI is behind the cargo feature `tui` (on by default). Preferences go in `~/
 | Confirm | Doors, gates, the alarm, intercom open, wallbox start, operating mode, door openers wired as push-buttons, controls on the `confirm:` list, a bulk action on more than 10 controls | `y`/`N` dialog, default no |
 | Typed | Reboot, firmware update, config upload | Type the context name |
 
-The risk comes from `Action::risk_on` in `src/actions.rs`, shared with `lox mcp`. `--read-only` disables every
+The risk comes from `Action::risk_on` in `src/actions.rs`, shared with `loxli mcp`. `--read-only` disables every
 action key and shows `READ-ONLY` in the header. PINs use masked input and never enter the palette history. The TUI
 never shows passwords or tokens.
 

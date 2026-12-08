@@ -256,7 +256,7 @@ async fn both_lifecycles_connect_and_identify_the_server() {
         let info = client.peer_info().expect("server info");
         assert_eq!(
             info.server_info.as_ref().map(|s| s.name.as_str()),
-            Some("lox"),
+            Some("loxli"),
             "{:?}",
             lifecycle
         );
@@ -861,7 +861,7 @@ async fn switch_sends_command() {
         m.assert_async().await;
         assert_eq!(out["ok"], true);
         assert_eq!(out["code"], 200);
-        assert_eq!(out["cli"], "lox on \"Licht Küche\" -r \"Küche\"");
+        assert_eq!(out["cli"], "loxli on \"Licht Küche\" -r \"Küche\"");
     }
 }
 
@@ -1068,7 +1068,7 @@ async fn risky_action_runs_after_the_user_confirms() {
         let questions = tc.questions.lock().unwrap().clone();
         assert_eq!(questions.len(), 1, "asked exactly once");
         assert!(questions[0].contains("Haustür"), "{}", questions[0]);
-        assert!(questions[0].contains("lox door"), "{}", questions[0]);
+        assert!(questions[0].contains("loxli door"), "{}", questions[0]);
     }
 }
 
@@ -2003,7 +2003,7 @@ async fn assign_nfc_tag_pairs_after_the_user_confirms() {
         assert_eq!(questions.len(), 1);
         assert!(questions[0].contains("bob card"), "{}", questions[0]);
         assert!(
-            questions[0].contains("lox user nfc add bob"),
+            questions[0].contains("loxli user nfc add bob"),
             "{}",
             questions[0]
         );
@@ -2267,7 +2267,7 @@ async fn learn_nfc_tag_starts_nothing_without_a_yes() {
 
 // ── Config-as-code tools ──────────────────────────────────────────────────────
 
-/// A stand-in for the lox binary: prints its arguments and working directory
+/// A stand-in for the loxli binary: prints its arguments and working directory
 /// as JSON, a note on stderr, and exits 1 for `lint`.
 #[cfg(unix)]
 fn fake_lox(dir: &std::path::Path) -> super::config_tools::Runner {
@@ -2317,7 +2317,7 @@ async fn logic_tools_run_the_cli_in_the_project() {
     assert_eq!(out["json"]["pwd"], p);
     assert_eq!(out["ok"], true);
     assert_eq!(out["messages"], "note\n");
-    assert_eq!(out["cli"], "lox logic check --json");
+    assert_eq!(out["cli"], "loxli logic check --json");
 
     // Findings are a result, not a tool error.
     let (out, err) = call(&client, "logic_lint", json!({ "project": p })).await;

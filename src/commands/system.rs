@@ -671,7 +671,7 @@ pub(crate) enum HwCmd {
     /// Compare the devices the Miniserver reports with the program file
     ///
     /// Reads `/data/status` (Tree, Air, extensions, network and 1-Wire
-    /// devices) and the program file like `lox config` does (config repo or
+    /// devices) and the program file like `loxli config` does (config repo or
     /// cached download; `--at`, `--file`, `--download`). Devices match by
     /// serial (MAC for network devices). Statuses: `serial-changed` (a
     /// replaced device: same name, other serial), `missing` (in the program,
@@ -703,7 +703,7 @@ pub(crate) enum HwCmd {
     /// Search for devices to pair on a Tree extension or an Air base
     ///
     /// `tree` or `air` searches every base of that technology, one after the
-    /// other, each for --seconds. A serial searches one base (`lox hw ls`
+    /// other, each for --seconds. A serial searches one base (`loxli hw ls`
     /// shows them in BASE). Found devices are printed as they appear; nothing
     /// is paired. The search always ends with a stop command, also on an
     /// error or Ctrl-C. Only one search runs at a time on the Miniserver: it
@@ -720,10 +720,10 @@ pub(crate) enum HwCmd {
     },
     /// Make a paired device flash so you can find it
     ///
-    /// Looks the device up in `lox hw ls` and identifies it on its base.
+    /// Looks the device up in `loxli hw ls` and identifies it on its base.
     /// Identify always ends after --seconds, also on an error or Ctrl-C.
     Identify {
-        /// The device's serial, as `lox hw ls` shows it (Air: the MAC)
+        /// The device's serial, as `loxli hw ls` shows it (Air: the MAC)
         serial: String,
         /// How long the device flashes (1 to 300)
         #[arg(long, default_value_t = 10)]
@@ -872,7 +872,7 @@ pub fn cmd_update(ctx: &RunContext, action: UpdateCmd) -> Result<()> {
                     println!("{}", serde_json::json!({ "current": ver }));
                 }
                 eprintln!(
-                    "Set the serial number for update checks: lox setup set --serial <serial>"
+                    "Set the serial number for update checks: loxli setup set --serial <serial>"
                 );
                 return Ok(());
             };
@@ -956,7 +956,7 @@ pub fn cmd_update(ctx: &RunContext, action: UpdateCmd) -> Result<()> {
     Ok(())
 }
 
-/// The serial for the update server: `lox setup`, else the project's
+/// The serial for the update server: `loxli setup`, else the project's
 /// lox.toml, else the Miniserver's MAC (its serial).
 fn update_serial(cfg: &Config, client: &loxone_client::LoxClient) -> Option<String> {
     if !cfg.serial.is_empty() {
@@ -1043,7 +1043,7 @@ fn watch_firmware(
             None => "Miniserver offline (rebooting)…".to_string(),
             Some((v, _)) if v == before && elapsed > STUCK_AFTER => format!(
                 "Still on {v} after {} minutes. The Miniserver may have ignored the request: \
-                 stop with Ctrl+C and run `lox update install --yes` again.",
+                 stop with Ctrl+C and run `loxli update install --yes` again.",
                 STUCK_AFTER.as_secs() / 60
             ),
             Some((v, _)) if v == before => format!("Still on {v}, downloading…"),
@@ -1061,8 +1061,8 @@ fn watch_firmware(
         }
         if elapsed > timeout {
             bail!(
-                "The Miniserver still runs {before} after {} minutes. Check `lox log` for an \
-                 update error, or run `lox update install --yes` again.",
+                "The Miniserver still runs {before} after {} minutes. Check `loxli log` for an \
+                 update error, or run `loxli update install --yes` again.",
                 timeout.as_secs() / 60
             );
         }
@@ -1273,7 +1273,7 @@ pub fn cmd_files(ctx: &RunContext, action: FilesCmd) -> Result<()> {
                     saved.display(),
                     data.len()
                 );
-                // `lox files get X > file` would otherwise only capture this line
+                // `loxli files get X > file` would otherwise only capture this line
                 if default_location && !std::io::stdout().is_terminal() {
                     eprintln!(
                         "Saved to {} (use --save-as - to write the file to stdout)",

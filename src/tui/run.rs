@@ -29,7 +29,7 @@ use super::theme::{self, Theme, ThemeName};
 use super::{demo, ui, update};
 use crate::config::Config;
 
-/// `lox tui` flags.
+/// `loxli tui` flags.
 #[derive(Debug, Default, Clone)]
 pub struct TuiArgs {
     pub screen: Option<String>,
@@ -204,7 +204,7 @@ fn osc52(text: &str) {
 pub fn run(args: TuiArgs) -> Result<()> {
     use std::io::IsTerminal;
     if !io::stdout().is_terminal() || !io::stdin().is_terminal() {
-        bail!("lox tui needs an interactive terminal (stdin and stdout must be a TTY)");
+        bail!("loxli tui needs an interactive terminal (stdin and stdout must be a TTY)");
     }
     // -v request logging goes to stderr, which would draw over the screen
     // (and print URL paths such as an alarm PIN)
@@ -268,7 +268,7 @@ pub fn run(args: TuiArgs) -> Result<()> {
         let cfg = Config::load()?;
         if cfg.host.is_empty() {
             bail!(
-                "no Miniserver configured — run `lox setup set --host … --user … --pass …` or try `lox tui --demo`"
+                "no Miniserver configured — run `loxli setup set --host … --user … --pass …` or try `loxli tui --demo`"
             );
         }
         eprint!("loading structure… ");

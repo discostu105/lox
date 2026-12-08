@@ -46,7 +46,7 @@ pub fn only(before: &LoxoneDoc, after: &LoxoneDoc, meant: &Meant) -> Result<()> 
     };
     let refuse = |what: &str| -> Result<()> {
         bail!(
-            "This would also change something else: {what}. lox leaves it as it is. Change it in the source."
+            "This would also change something else: {what}. loxli leaves it as it is. Change it in the source."
         )
     };
     let d = diff::diff(before, after);
@@ -88,7 +88,7 @@ pub fn only(before: &LoxoneDoc, after: &LoxoneDoc, meant: &Meant) -> Result<()> 
         }
         if let Some((from, to, _)) = wanted.iter().find(|w| !found.contains(w)) {
             bail!(
-                "lox cannot connect {} and {} like that.",
+                "loxli cannot connect {} and {} like that.",
                 title(from),
                 title(to)
             );

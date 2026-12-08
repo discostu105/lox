@@ -1,4 +1,4 @@
-//! The config-as-code tools: `lox logic` and `lox config sync/push`, run as a
+//! The config-as-code tools: `loxli logic` and `loxli config sync/push`, run as a
 //! child process of this binary. Both print their results to stdout, which
 //! carries the protocol here, so they cannot run in-process. The tools get
 //! exactly what the CLI prints, and the CLI line to run it by hand.
@@ -47,7 +47,7 @@ pub struct CompileRun {
     /// The compiled config, for `logic_diff` or `logic_decompile`
     #[serde(skip_serializing_if = "Option::is_none")]
     pub out: Option<String>,
-    /// `lox logic diff --json` from the project's base to the compiled config
+    /// `loxli logic diff --json` from the project's base to the compiled config
     #[serde(skip_serializing_if = "Option::is_none")]
     pub changes: Option<CliRun>,
 }
@@ -61,7 +61,7 @@ pub struct Runner {
 impl Runner {
     pub fn current() -> Self {
         Runner {
-            exe: std::env::current_exe().unwrap_or_else(|_| PathBuf::from("lox")),
+            exe: std::env::current_exe().unwrap_or_else(|_| PathBuf::from("loxli")),
         }
     }
 
@@ -70,7 +70,7 @@ impl Runner {
         Runner { exe }
     }
 
-    /// Run `lox <args>` in `dir`. A pinned `--ctx` goes along.
+    /// Run `loxli <args>` in `dir`. A pinned `--ctx` goes along.
     pub async fn run(&self, dir: &Path, args: &[String]) -> Result<CliRun> {
         let mut full = Vec::new();
         if let Some(ctx) = crate::config::ctx_override() {
@@ -86,14 +86,14 @@ impl Runner {
             .output();
         let out = tokio::time::timeout(TIMEOUT, child)
             .await
-            .map_err(|_| anyhow!("`lox {}` took longer than 5 minutes", full.join(" ")))?
+            .map_err(|_| anyhow!("`loxli {}` took longer than 5 minutes", full.join(" ")))?
             .with_context(|| format!("cannot run {}", self.exe.display()))?;
         let (stdout, cut_out) = cut(&out.stdout);
         let (stderr, cut_err) = cut(&out.stderr);
         let json = (!cut_out)
             .then(|| serde_json::from_str::<Value>(&stdout).ok())
             .flatten();
-        let cli = std::iter::once("lox".to_string())
+        let cli = std::iter::once("loxli".to_string())
             .chain(full.iter().map(|a| crate::actions::shell_quote(a)))
             .collect::<Vec<_>>()
             .join(" ");
@@ -109,7 +109,7 @@ impl Runner {
         })
     }
 
-    /// `lox logic <args>`.
+    /// `loxli logic <args>`.
     pub async fn logic(&self, dir: &Path, args: &[&str]) -> Result<CliRun> {
         let args: Vec<String> = std::iter::once("logic")
             .chain(args.iter().copied())

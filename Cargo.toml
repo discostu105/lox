@@ -4,24 +4,23 @@ members = [".", "crates/loxone-config", "crates/loxone-client"]
 default-members = [".", "crates/loxone-config", "crates/loxone-client"]
 
 [package]
-name = "lox"
+name = "loxli"
 version = "0.94.0"
 edition = "2024"
 rust-version = "1.91"
 description = "Loxone Miniserver CLI — control lights, blinds, and more from your terminal"
-repository = "https://github.com/discostu105/lox"
-homepage = "https://github.com/discostu105/lox"
+repository = "https://github.com/discostu105/loxli"
+homepage = "https://github.com/discostu105/loxli"
 keywords = ["loxone", "smarthome", "home-automation", "cli", "miniserver"]
 categories = ["command-line-utilities", "network-programming"]
 license = "Apache-2.0"
 readme = "README.md"
-# The crates.io name `lox` belongs to another project; lox ships as release
-# binaries and through Homebrew.
+# loxli ships as release binaries and through Homebrew.
 publish = false
-default-run = "lox"
+default-run = "loxli"
 
 [[bin]]
-name = "lox"
+name = "loxli"
 path = "src/main.rs"
 
 [dependencies]
@@ -44,10 +43,10 @@ futures-util = "0.3"
 base64 = "0.23"
 chrono = { version = "0.4", features = ["clock"] }
 uuid = { version = "1", features = ["v4"] }
-# hidden prompt for `lox user code set`
+# hidden prompt for `loxli user code set`
 rpassword = "7"
 
-# MCP server (`lox mcp`)
+# MCP server (`loxli mcp`)
 rmcp = { version = "3.5", default-features = false, features = ["server", "macros", "transport-io", "elicitation"] }
 schemars = "1"
 
@@ -57,7 +56,7 @@ opentelemetry_sdk = { version = "0.33", default-features = false, features = ["m
 opentelemetry-http = { version = "0.33", default-features = false, features = ["reqwest"] }
 opentelemetry-otlp = { version = "0.33", default-features = false, features = ["metrics", "logs", "trace", "http-proto", "reqwest-blocking-client"] }
 # The OTLP exporters' HTTP client (opentelemetry-http 0.33 is built on reqwest 0.13).
-# TLS from rustls with the ring provider the rest of lox uses; without a TLS
+# TLS from rustls with the ring provider the rest of loxli uses; without a TLS
 # feature here, exports to an https endpoint would fail at run time.
 reqwest_otlp = { package = "reqwest", version = "0.13", default-features = false, features = ["rustls-no-provider"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
@@ -73,20 +72,20 @@ loxone-client = { path = "crates/loxone-client", version = "0.1.6" }
 unicode-width = { version = "0.2", optional = true }
 unicode-segmentation = { version = "1", optional = true }
 libc = { version = "0.2", optional = true }
-# `lox web serve`
+# `loxli web serve`
 axum = { version = "0.8", default-features = false, features = ["http1", "json", "query", "tokio"], optional = true }
 
 [dev-dependencies]
 tokio-tungstenite = { version = "0.30", default-features = false, features = ["connect", "handshake", "rustls-tls-native-roots"] }
 byteorder = "1"
-# MCP client side for protocol tests of `lox mcp`
+# MCP client side for protocol tests of `loxli mcp`
 rmcp = { version = "3.5", default-features = false, features = ["client", "server", "macros", "transport-io", "elicitation"] }
 assert_cmd = "2"
 predicates = "3"
 tempfile = "3"
 httpmock = "0.9"
 tokio-test = "0.4"
-# paused clock for the timeouts of `lox access learn`
+# paused clock for the timeouts of `loxli access learn`
 tokio = { version = "1", features = ["test-util"] }
 insta = "1"
 # building backup ZIPs in tests (loxone_config::archive reads and stages them)
@@ -100,7 +99,7 @@ strip = "symbols"
 
 [features]
 default = ["tui", "web"]
-# Interactive terminal UI (`lox tui`). Disable with --no-default-features for a minimal build.
+# Interactive terminal UI (`loxli tui`). Disable with --no-default-features for a minimal build.
 tui = ["dep:ratatui", "dep:crossterm", "dep:nucleo-matcher", "dep:unicode-width", "dep:unicode-segmentation", "dep:libc"]
-# Web UI (`lox web serve`). The frontend is in web/, its build in src/web/dist/.
+# Web UI (`loxli web serve`). The frontend is in web/, its build in src/web/dist/.
 web = ["dep:axum"]

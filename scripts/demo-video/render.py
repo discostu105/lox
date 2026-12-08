@@ -224,7 +224,7 @@ def main():
         cx = wx + 12 + i * 26
         d.ellipse([cx - 7, wy + bar // 2 - 7, cx + 7, wy + bar // 2 + 7], fill=c)
     ui = ImageFont.truetype(fc("Fira Sans:style=Medium") or fc("DejaVu Sans"), 22)
-    title = "lox tui --demo"
+    title = "loxli tui --demo"
     d.text((W // 2 - d.textlength(title, font=ui) / 2, wy + 13), title, font=ui, fill=(139, 148, 158))
     cap_font = ImageFont.truetype(fc("Fira Sans:style=SemiBold") or fc("DejaVu Sans:style=Bold"), 40)
     key_font_path = fonts.regular[0][0].path

@@ -1,4 +1,4 @@
-//! `lox setup` and `lox ctx` never replace a config they could not read, and
+//! `loxli setup` and `loxli ctx` never replace a config they could not read, and
 //! the config file stays private. Unix only: the tests place the global
 //! config through `HOME`.
 #![cfg(unix)]
@@ -29,7 +29,7 @@ impl Home {
     }
 
     fn lox(&self) -> Command {
-        let mut cmd = Command::cargo_bin("lox").unwrap();
+        let mut cmd = Command::cargo_bin("loxli").unwrap();
         cmd.env_remove("LOX_CONFIG")
             .env("HOME", self.0.path())
             .current_dir(self.0.path());
@@ -61,7 +61,7 @@ fn ctx_add_does_not_replace_a_single_miniserver_config() {
         "--pass",
         "p",
     ]));
-    assert!(err.contains("lox ctx migrate"), "{err}");
+    assert!(err.contains("loxli ctx migrate"), "{err}");
     assert_eq!(home.read(), FLAT);
 
     // After the migration both are there.
@@ -115,7 +115,7 @@ fn setup_set_does_not_replace_contexts_when_none_is_active() {
     let contexts = "contexts:\n  home:\n    host: https://h\n    user: u\n    pass: p\n  cabin:\n    host: https://c\n    user: u\n    pass: p\n";
     let home = Home::with_config(contexts);
     let err = stderr(home.lox().args(["setup", "set", "--host", "other.example"]));
-    assert!(err.contains("lox ctx use"), "{err}");
+    assert!(err.contains("loxli ctx use"), "{err}");
     assert_eq!(home.read(), contexts);
 
     // The same with a context that does not exist.
@@ -301,7 +301,7 @@ fn the_global_config_is_found_through_a_symlinked_home() {
     let home = links.path().join("home");
     std::os::unix::fs::symlink(real.path(), &home).unwrap();
 
-    let out = Command::cargo_bin("lox")
+    let out = Command::cargo_bin("loxli")
         .unwrap()
         .env_remove("LOX_CONFIG")
         .env("HOME", &home)
@@ -311,7 +311,7 @@ fn the_global_config_is_found_through_a_symlinked_home() {
         .unwrap();
     let err = String::from_utf8_lossy(&out.stderr);
     assert!(!out.status.success());
-    assert!(err.contains("lox ctx use"), "{err}");
+    assert!(err.contains("loxli ctx use"), "{err}");
     assert_eq!(
         fs::read_to_string(real.path().join(".lox").join("config.yaml")).unwrap(),
         contexts

@@ -74,7 +74,7 @@ jobs:
       matrix:
         os: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-latest"]' || '["ubuntu-latest", "macos-latest", "windows-latest"]') }}
     env:
-      # Windows gives the main thread 1 MB of stack; an unoptimized lox
+      # Windows gives the main thread 1 MB of stack; an unoptimized loxli
       # overflows it while clap builds the command tree. 8 MB, as on Linux,
       # for the debug binaries the tests run. Replaces target.*.rustflags in
       # .cargo/config.toml, hence crt-static again.
@@ -157,9 +157,9 @@ jobs:
           tool: nextest
 
       - name: test (no default features)
-        run: cargo nextest run -p lox --no-default-features --no-fail-fast
+        run: cargo nextest run -p loxli --no-default-features --no-fail-fast
 
-  # The web UI's build is committed, so building lox needs no Node.
+  # The web UI's build is committed, so building loxli needs no Node.
   web:
     name: Web UI
     runs-on: ubuntu-latest
@@ -223,7 +223,7 @@ jobs:
         with:
           tool: cargo-llvm-cov,nextest
 
-      # The CLI tests (tests/cli_smoke.rs) run the lox binary as a
+      # The CLI tests (tests/cli_smoke.rs) run the loxli binary as a
       # subprocess, the loxone-config tests run loxl; cargo-llvm-cov
       # instruments those binaries too, so code tested only that way counts
       # (without it codecov/patch fails such PRs).

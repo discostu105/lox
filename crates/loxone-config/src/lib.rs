@@ -34,11 +34,11 @@
 //!
 //! The modules listed here are the API. A few more are public but hidden
 //! (`cli`, `lsp`, `library`, `blockdoc`, `port_doc`, `port_meta`, `gui_defaults`,
-//! `observed_defaults`): they serve the `loxl` binary, `lox` and the tests, and may change in any
+//! `observed_defaults`): they serve the `loxl` binary, `loxli` and the tests, and may change in any
 //! release.
 //!
 //! Transport (FTP, HTTP, WebSocket, push) is deliberately **out of scope**:
-//! it lives in the `lox` CLI (same repository), which consumes this crate.
+//! it lives in the `loxli` CLI (same repository), which consumes this crate.
 
 // `cli` names the crate as `loxone_config::…`, the way a dependent does.
 extern crate self as loxone_config;
