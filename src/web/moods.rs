@@ -620,20 +620,20 @@ pub fn changes(c: &Compiled, names: &HashMap<String, String>) -> Result<Changes>
     let mut groups = super::switches::changes(c, &before, &after, names, &mut said);
     groups.extend(super::settings::changes(c, names, &mut said));
     groups.extend(super::rules::changes(c, &after, names, &mut said));
-    let other = diff
+    let (mut other, mut other_at): (Vec<String>, Vec<_>) = diff
         .iter()
         .filter(|l| l.block.is_some() && !of_a_light(l) && !said.covers(l))
-        .map(|l| l.text.trim().to_string())
-        .collect::<Vec<_>>();
-    let other = if other.is_empty() && lights.is_empty() && groups.is_empty() {
-        vec!["Changes the app does not show".to_string()]
-    } else {
-        other
-    };
+        .map(|l| (l.text.trim().to_string(), l.block.clone()))
+        .unzip();
+    if other.is_empty() && lights.is_empty() && groups.is_empty() {
+        other.push("Changes the app does not show".into());
+        other_at.push(None);
+    }
     Ok(Changes {
         lights,
         groups,
         other,
+        other_at,
     })
 }
 

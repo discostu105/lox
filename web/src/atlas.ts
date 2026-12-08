@@ -1,8 +1,9 @@
 // Where everything is, in all three views: as a control or room, on a page of
 // Loxone Config, and in the source.
 
-import { linesAt, sourcePath, type Lines } from './files'
-import type { House } from './model'
+import { createContext, useContext } from 'react'
+import { base, grep, linesAt, sourcePath, type Lines } from './files'
+import { fold, search, type House, type Kind, type SourceFile } from './model'
 
 /** As /api/map sends it. */
 export interface WorldMap {
@@ -23,6 +24,8 @@ export interface Thing {
   file?: string
   /** Its definition first */
   lines?: Lines[]
+  /** What the unsaved changes do to it */
+  status?: 'new' | 'changed'
 }
 
 export type View = 'control' | 'logic' | 'source'
@@ -48,6 +51,14 @@ export interface Count {
   blocks: number
   /** The first line there */
   line?: number
+}
+
+/** Something found by its name or its source. */
+export interface Found {
+  title: string
+  sub: string
+  path: string
+  kind: Kind | 'room' | 'logic' | 'code'
 }
 
 export class Atlas {
@@ -142,6 +153,55 @@ export class Atlas {
     }
   }
 
+  /** Whether something has unsaved changes. */
+  changed = (uuid: string) => !!this.byId.get(uuid)?.status
+
+  /** Whether something in a room has. */
+  changedIn = (room: string) => this.of(room).some((t) => t.status)
+
+  /** Everything that fits what was typed: in the app, in Loxone Config, in the
+   * source. Things open the way the user looks at things now. */
+  find(house: House, files: SourceFile[], query: string, view: View = 'control'): Found[] {
+    const words = fold(query).split(/\s+/).filter(Boolean)
+    if (!words.length) return []
+    const fits = (...text: (string | undefined)[]) => words.every((w) => fold(text.join(' ')).includes(w))
+    const seen: Thing[] = []
+    const names = search(house, query, 4).map((f): Found => {
+      const [, kind, id] = f.path.split('/')
+      const t = this.byId.get(id)
+      if (t) seen.push(t)
+      const ways = this.ways({ kind: kind === 'room' ? 'room' : 'thing', id })
+      return { ...f, path: ways[view] ?? f.path }
+    })
+    const pages = this.map.pages
+      .filter((p) => fits(p.title))
+      .slice(0, 1)
+      .map((p): Found => ({ title: p.title, sub: 'Page of Loxone Config', path: `/logic/${p.uuid}`, kind: 'logic' }))
+    const blocks = this.map.things
+      .filter((t) => !this.controls.has(t.uuid) && fits(t.title, t.room, this.page(t)))
+      // the words may all be in the name of its page
+      .filter((t) => words.some((w) => fold(t.title).includes(w)))
+      .slice(0, 2)
+      .flatMap((t): Found[] => {
+        const ways = this.ways({ kind: 'thing', id: t.uuid })
+        const path = view === 'source' ? (ways.source ?? ways.logic) : (ways.logic ?? ways.source)
+        if (!path) return []
+        seen.push(t)
+        return [{ title: t.title, sub: [this.page(t), t.room].filter(Boolean).join(', ') || base(t.file ?? ''), path, kind: 'other' }]
+      })
+    const known = (file: string, line: number) => seen.some((t) => t.file === file && t.lines?.some(([a, b]) => line >= a && line <= b))
+    const lines =
+      query.trim().length < 3
+        ? []
+        : grep(files, query.trim(), 60)
+            .found.flatMap(({ file, hits }) => hits.filter((h) => !known(file, h.line)).map((h) => ({ file, ...h })))
+            .slice(0, 2)
+            .map((h): Found => ({ title: h.parts.join('').trim(), sub: `${base(h.file)}, line ${h.line}`, path: sourcePath(h.file, [h.line, h.line]), kind: 'code' }))
+    return [...names, ...pages, ...blocks, ...lines]
+  }
+
+  private page = (t: Thing) => this.map.pages.find((p) => p.uuid === t.page)?.title
+
   /** The pages with blocks of a room, most of them first. */
   pagesOf(room: string): Count[] {
     const all = this.of(room).filter((t) => t.page)
@@ -165,6 +225,10 @@ export class Atlas {
     return this.map.things.filter((t) => (this.controls.get(t.uuid)?.room ?? this.rooms.get(t.room ?? '')) === room)
   }
 }
+
+/** The atlas of the house, for everything on a page. */
+export const AtlasContext = createContext<Atlas | undefined>(undefined)
+export const useAtlas = () => useContext(AtlasContext)
 
 function count(things: Thing[], by: (t: Thing) => string): Count[] {
   const n = new Map<string, number>()

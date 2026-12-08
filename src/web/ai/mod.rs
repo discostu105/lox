@@ -202,6 +202,13 @@ async fn forget(State(app): S, Path(id): Path<String>) -> Api {
     Ok(Json(json!({"ok": true})))
 }
 
+/// What the user looks at.
+pub struct Seen {
+    pub page: Option<String>,
+    /// A block
+    pub about: Option<String>,
+}
+
 #[derive(Deserialize)]
 struct Say {
     /// `None` starts a conversation
@@ -209,6 +216,8 @@ struct Say {
     text: String,
     /// The page the user is on
     page: Option<String>,
+    /// The block they look at there
+    about: Option<String>,
 }
 
 async fn say(State(app): S, Json(body): Json<Say>) -> Api {
@@ -249,7 +258,11 @@ async fn say(State(app): S, Json(body): Json<Say>) -> Api {
     drop(run);
     ai.save(&id);
     // it goes on when the page closes
-    tokio::spawn(work(app.clone(), id.clone(), body.page, stopped));
+    let seen = Seen {
+        page: body.page,
+        about: body.about,
+    };
+    tokio::spawn(work(app.clone(), id.clone(), seen, stopped));
     app.hub.send("ai", &json!({"chat": id}));
     Ok(Json(json!({"chat": id})))
 }
@@ -332,15 +345,10 @@ impl Drop for Release {
     }
 }
 
-async fn work(
-    app: Arc<App>,
-    chat: String,
-    page: Option<String>,
-    mut stopped: oneshot::Receiver<()>,
-) {
+async fn work(app: Arc<App>, chat: String, seen: Seen, mut stopped: oneshot::Receiver<()>) {
     let _release = Release(app.clone());
     let Some(ai) = &app.ai else { return };
-    let mut thinking = tokio::spawn(think(app.clone(), chat.clone(), page));
+    let mut thinking = tokio::spawn(think(app.clone(), chat.clone(), seen));
     let end = tokio::select! {
         r = &mut thinking => match r {
             Ok(r) => r,
@@ -384,12 +392,19 @@ fn failed(why: impl Into<String>) -> (Status, String) {
     (Status::Failed, why.into())
 }
 
-async fn think(app: Arc<App>, chat: String, page: Option<String>) -> End {
+async fn think(app: Arc<App>, chat: String, seen: Seen) -> End {
     let Some(ai) = &app.ai else { return Ok(None) };
     let rt = tokio::runtime::Handle::current();
     let a = app.clone();
     let mut turn = off(move || Turn::new(a, rt)).await?;
-    let mut messages = vec![system(&ai.client, &turn, page.as_deref())];
+    let caches = ai.client.caches();
+    let (t, sys) = off(move || {
+        let sys = system(caches, &turn, &seen);
+        Ok((turn, sys))
+    })
+    .await?;
+    turn = t;
+    let mut messages = vec![sys];
     messages.extend(history(ai, &chat));
     let tools = tools::schema();
     let (mut tokens, mut fixes) = (0, 0);
@@ -582,19 +597,19 @@ async fn ask(
 
 const PROMPT: &str = include_str!("prompt.md");
 
-fn system(client: &Client, turn: &Turn, page: Option<&str>) -> Value {
+fn system(caches: bool, turn: &Turn, seen: &Seen) -> Value {
     let fixed = format!("{PROMPT}\n{}", tools::language());
     let mut now = format!(
         "# Now\n\nIt is {}.\n{}",
         chrono::Local::now().format("%A %Y-%m-%d %H:%M"),
         turn.overview(),
     );
-    if let Some(p) = page.and_then(|p| turn.page(p)) {
+    if let Some(p) = turn.seen(seen) {
         now.push_str(&turn.safe(&format!(
             "The user is looking at {p}. That is what \"this\" or \"here\" means.\n"
         )));
     }
-    if client.caches() {
+    if caches {
         json!({"role": "system", "content": [
             {"type": "text", "text": fixed, "cache_control": {"type": "ephemeral"}},
             {"type": "text", "text": now},

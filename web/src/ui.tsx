@@ -1,3 +1,4 @@
+import { useAtlas } from './atlas'
 import type { MouseEvent, ReactNode } from 'react'
 import { color, isOn, kindOf, state, closed, type Control, type House, type Kind } from './model'
 import { go } from './router'
@@ -43,6 +44,13 @@ export const Icon = ({ name }: { name: IconName }) => (
   <svg className="i" viewBox="0 0 24 24" aria-hidden="true">
     <path d={PATHS[name]} />
   </svg>
+)
+
+/** Something here is not saved yet. */
+export const Mark = () => (
+  <i className="mk" title="Not saved">
+    <span className="vh">not saved</span>
+  </i>
 )
 
 /** Not a click that opens the link elsewhere. */
@@ -114,6 +122,7 @@ export function Window({ at }: { at: number }) {
 
 export function ControlRow({ c, house, sub }: { c: Control; house: House; sub?: string }) {
   const kind = kindOf(c)
+  const atlas = useAtlas()
   return (
     <Row
       to={`/control/${c.uuid}`}
@@ -121,9 +130,10 @@ export function ControlRow({ c, house, sub }: { c: Control; house: House; sub?: 
       title={c.name}
       sub={sub}
       end={
-        <span className={`lv ${(kind === 'light' || kind === 'switch') && isOn(c, house.values) ? 'on' : ''}`}>
-          {state(c, house.values)}
-        </span>
+        <>
+          <span className={`lv ${(kind === 'light' || kind === 'switch') && isOn(c, house.values) ? 'on' : ''}`}>{state(c, house.values)}</span>
+          {atlas?.changed(c.uuid) && <Mark />}
+        </>
       }
     />
   )
@@ -134,6 +144,7 @@ export const BlindTile = ({ c, house }: { c: Control; house: House }) => (
     <Window at={closed(c, house.values) ?? 0} />
     <b>{c.name}</b>
     <span className="m">{state(c, house.values)}</span>
+    {useAtlas()?.changed(c.uuid) && <Mark />}
   </Link>
 )
 

@@ -1,9 +1,11 @@
 import { useEffect, useState } from 'react'
 import { ApiError, send, useLoad } from './api'
-import { base, sourcePath } from './files'
+import { marks } from './diff'
+import { base, sourcePath, type Lines } from './files'
 import { Confirm, List, MoodList, open as unsettled, OutsideChanges, Source, type MoodChange, type Outside } from './outside'
 import { when } from './time'
 import { Icon, Link, Section, Wait } from './ui'
+import { Places } from './views'
 
 export interface Draft {
   files: Record<string, { before: string; after: string }>
@@ -13,8 +15,11 @@ export interface Draft {
       title: string
       moods: MoodChange[]
     }[]
-    groups: { title: string; to?: string; lines: string[] }[]
+    /** `at`: its block */
+    groups: { title: string; to?: string; at?: string; lines: string[] }[]
     other: string[]
+    /** The block of each */
+    other_at?: (string | null)[]
   } | null
   error: string | null
   /** Where the error is */
@@ -51,21 +56,27 @@ function Pending({ draft }: { draft: Draft }) {
       <div className="card">
         {draft.changes?.lights.map((l) => (
           <div className="ch" key={l.uuid}>
-            <Link to={`/control/${l.uuid}`} className="b">
-              {l.title}
-            </Link>
+            <div className="cht">
+              <Link to={`/control/${l.uuid}`} className="b">
+                {l.title}
+              </Link>
+              <Places of={l.uuid} />
+            </div>
             <MoodList of={l.moods} />
           </div>
         ))}
         {draft.changes?.groups.map((g, i) => (
           <div className="ch" key={i}>
-            {g.to ? (
-              <Link to={g.to} className="b">
-                {g.title}
-              </Link>
-            ) : (
-              <b className="b">{g.title}</b>
-            )}
+            <div className="cht">
+              {g.to ? (
+                <Link to={g.to} className="b">
+                  {g.title}
+                </Link>
+              ) : (
+                <b className="b">{g.title}</b>
+              )}
+              <Places of={g.at} />
+            </div>
             <List of={g.lines} />
           </div>
         ))}
@@ -74,7 +85,10 @@ function Pending({ draft }: { draft: Draft }) {
             <b className="b">Also</b>
             <ul>
               {draft.changes.other.map((o, i) => (
-                <li key={i}>{o}</li>
+                <li key={i} className="cht">
+                  <span>{o}</span>
+                  <Places of={draft.changes?.other_at?.[i]} />
+                </li>
               ))}
             </ul>
           </div>
@@ -83,7 +97,9 @@ function Pending({ draft }: { draft: Draft }) {
           <summary>Show the source</summary>
           {Object.entries(draft.files).map(([name, f]) => (
             <div key={name}>
-              <p className="m s">{name}</p>
+              <Link to={sourcePath(name, firstChange(f))} className="lk s">
+                {name}
+              </Link>
               <Source before={f.before} after={f.after} />
             </div>
           ))}
@@ -91,6 +107,12 @@ function Pending({ draft }: { draft: Draft }) {
       </div>
     </>
   )
+}
+
+/** The first line of a file that is different. */
+function firstChange(f: { before: string; after: string }): Lines | undefined {
+  const n = marks(f.before, f.after)[0]?.[0]
+  return n ? [n, n] : undefined
 }
 
 /** The server's answer to something delicate */

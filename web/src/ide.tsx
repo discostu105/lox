@@ -9,7 +9,7 @@ import { useFiles, useProblems } from './problems'
 import { go, useHash, usePathname } from './router'
 import { Code, isC, type Snapshot } from './source'
 import { stored } from './stored'
-import { Icon, Link, plainClick, Wait } from './ui'
+import { Icon, Link, plainClick, Wait, Mark } from './ui'
 
 /** The source files: a tree on the left, the open file on the right. */
 export function SourcePage({ again }: { again: unknown }) {
@@ -342,12 +342,6 @@ function OpenFile(p: {
     </>
   )
 }
-
-const Mark = () => (
-  <i className="mk" title="Not saved">
-    <span className="vh">not saved</span>
-  </i>
-)
 
 /** The open files of the last visit. */
 function remembered(): string[] {

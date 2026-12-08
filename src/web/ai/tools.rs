@@ -486,8 +486,32 @@ impl Turn {
         }
     }
 
+    /// What the user looks at, for the model.
+    pub fn seen(&self, seen: &super::Seen) -> Option<String> {
+        let page = seen.page.as_deref();
+        let block = seen.about.as_deref().and_then(|id| self.block(id));
+        match (block, page.filter(|p| p.starts_with("/source/"))) {
+            (Some(b), Some(p)) => Some(format!("{b}, in {}", self.page(p)?)),
+            (Some(b), None) => Some(b),
+            (None, _) => self.page(page?),
+        }
+    }
+
+    /// A control, or a block that is not in the app.
+    fn block(&self, id: &str) -> Option<String> {
+        if let Some(c) = self.page(&format!("/control/{id}")) {
+            return Some(c);
+        }
+        let place = place(self, id).ok()??;
+        let (from, to) = *place.ranges.first()?;
+        Some(format!(
+            "the block at lines {from} to {to} of {:?}",
+            place.file
+        ))
+    }
+
     /// What a page of the app shows, for the model.
-    pub fn page(&self, path: &str) -> Option<String> {
+    fn page(&self, path: &str) -> Option<String> {
         let mut parts = path.trim_matches('/').splitn(2, '/');
         match (parts.next()?, parts.next()) {
             ("control", Some(id)) => {

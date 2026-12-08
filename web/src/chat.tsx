@@ -173,6 +173,15 @@ function Answer({ m, children }: { m: Message; children: ReactNode }) {
   )
 }
 
+/** What the user looks at. */
+export interface About {
+  title: string
+  /** The page that shows it */
+  page: string
+  block?: string
+}
+
+const ABOUT = ['What does this do?', 'What can switch this?', 'Change this: ']
 const EXAMPLES = ['Make the evening light warmer', 'What does this switch do?', 'Why did the light go on?']
 
 export interface Chat {
@@ -205,7 +214,7 @@ export function useChat(): Chat {
   }, [])
   const show = useCallback(() => {
     setOpen((o) => {
-      if (!o && narrow()) history.pushState({ chat: true }, '')
+      if (!o && narrow()) history.pushState({ ...history.state, chat: true }, '')
       return true
     })
     stored('chat', 'open')
@@ -232,7 +241,11 @@ export function ChatPanel(p: {
   /** Counts up when everything may have changed */
   fresh: number
   saving?: Saving
+  about?: About
 }) {
+  const [left, setLeft] = useState<string>()
+  // the cross takes it out, until the user looks at something else
+  const about = p.about && `${p.about.page} ${p.about.block}` !== left ? p.about : undefined
   const [id, setId] = useState(stored('chat-id') || null)
   const [conv, setConv] = useState<Conversation>()
   const [list, setList] = useState(false)
@@ -294,7 +307,7 @@ export function ChatPanel(p: {
     setSending(true)
     setError('')
     follow.current = true
-    send('POST', 'ai/chats', { chat: to, text: t, page: location.pathname })
+    send('POST', 'ai/chats', { chat: to, text: t, page: p.about ? about?.page : location.pathname, about: about?.block })
       .then((r) => {
         const got = (r as { chat: string }).chat
         stored('chat-id', got)
@@ -408,8 +421,18 @@ export function ChatPanel(p: {
           {!id && !sending && (
             <div className="hi">
               <p>What should be different in the house? You can also ask about it.</p>
-              {EXAMPLES.map((e) => (
-                <button key={e} className="chip" onClick={() => say(e)}>
+              {(about ? ABOUT : EXAMPLES).map((e) => (
+                <button
+                  key={e}
+                  className="chip"
+                  onClick={() => {
+                    // it goes on
+                    if (e.endsWith(' ')) {
+                      setText(e)
+                      field.current?.focus()
+                    } else say(e)
+                  }}
+                >
                   {e}
                 </button>
               ))}
@@ -442,6 +465,14 @@ export function ChatPanel(p: {
             say(text)
           }}
         >
+          {about && (
+            <p className="abt">
+              <span>About {about.title}</span>
+              <button type="button" className="ib" aria-label={`Not about ${about.title}`} onClick={() => setLeft(`${about.page} ${about.block}`)}>
+                <Icon name="close" />
+              </button>
+            </p>
+          )}
           <textarea
             ref={field}
             rows={1}

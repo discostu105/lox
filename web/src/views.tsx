@@ -1,5 +1,5 @@
 import { useEffect } from 'react'
-import type { Atlas, View, Ways } from './atlas'
+import { useAtlas, type Atlas, type View, type Ways } from './atlas'
 import { sourcePath } from './files'
 import { Pages } from './logic'
 import { go } from './router'
@@ -30,6 +30,26 @@ export function Views({ ways, view }: { ways?: Ways; view: View }) {
         ),
       )}
     </nav>
+  )
+}
+
+/** The ways to a block in Loxone Config and in the source. */
+export function Places({ of }: { of?: string | null }) {
+  const ways = useAtlas()?.ways({ kind: 'thing', id: of ?? '' })
+  if (!ways?.logic && !ways?.source) return null
+  return (
+    <span className="pls">
+      {ways.logic && (
+        <Link to={ways.logic} className="lk">
+          Logic
+        </Link>
+      )}
+      {ways.source && (
+        <Link to={ways.source} className="lk">
+          Source
+        </Link>
+      )}
+    </span>
   )
 }
 

@@ -53,7 +53,7 @@ enum Kind {
 
 #[derive(Debug, Serialize, Clone, Copy, PartialEq)]
 #[serde(rename_all = "lowercase")]
-enum Status {
+pub enum Status {
     New,
     Changed,
     Gone,
@@ -121,7 +121,7 @@ fn color(e: Option<&Element>) -> String {
 }
 
 /// The elements by UUID.
-fn elements(doc: &LoxoneDoc) -> HashMap<String, &Element> {
+pub fn elements(doc: &LoxoneDoc) -> HashMap<String, &Element> {
     doc.objects()
         .into_iter()
         .filter_map(|o| Some((o.uuid, doc.element_at(&o.path)?)))
@@ -148,7 +148,7 @@ fn same(a: &Element, b: &Element) -> bool {
     own(a) == own(b) && inner(a) == inner(b)
 }
 
-fn status(
+pub fn status(
     now: &HashMap<String, &Element>,
     was: Option<&HashMap<String, &Element>>,
     uuid: &str,
