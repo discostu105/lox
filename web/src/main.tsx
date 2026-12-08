@@ -2,6 +2,7 @@ import { StrictMode, useEffect, useMemo, useRef, useState, type CSSProperties, t
 import { createRoot } from 'react-dom/client'
 import { load, useLive, useLoad } from './api'
 import { ChatPanel, isWish, useChat, type About, type Overview } from './chat'
+import { ComparePage } from './compare'
 import { ChangesPage, count, DraftBar, type Draft } from './changes'
 import { AutomationsPage } from './rules'
 import { SwitchesPage } from './switches'
@@ -18,7 +19,7 @@ import { Scroll, useKeyboard } from './scroll'
 import { stored } from './stored'
 import './style.css'
 import { Icon, Link, Wait, type IconName } from './ui'
-import { RoomPlaces, Views } from './views'
+import { ChangesViews, RoomPlaces, Views } from './views'
 import { canRecord } from './voice'
 
 function Login({ done }: { done: () => void }) {
@@ -319,9 +320,10 @@ function App() {
     setTheme(next)
   }
   // it scrolls by itself
-  const full = page === 'source' || (page === 'logic' && !!id)
+  const comparing = page === 'changes' && id === 'source'
+  const full = comparing || page === 'source' || (page === 'logic' && !!id)
   const props = house && { house, fresh: live.activity, draft: live.draft, busy: live.saving?.running ?? false }
-  const up = page === 'control' && control?.room ? `/room/${control.room}` : page === 'activity' && id ? `/room/${id}` : page === 'logic' ? '/logic' : page === 'source' ? '/source' : '/'
+  const up = page === 'control' && control?.room ? `/room/${control.room}` : page === 'activity' && id ? `/room/${id}` : page === 'logic' ? '/logic' : page === 'source' ? '/source' : comparing ? '/changes' : '/'
   const body = !props ? (
     <Wait error={live.error} />
   ) : page === '' ? (
@@ -344,6 +346,8 @@ function App() {
     <SwitchesPage {...props} />
   ) : page === 'devices' ? (
     <Devices />
+  ) : comparing ? (
+    <ComparePage draft={draft} />
   ) : page === 'changes' ? (
     <ChangesPage draft={draft} saving={live.saving} fresh={live.draft} outside={outside} />
   ) : page === 'source' ? (
@@ -375,6 +379,8 @@ function App() {
                 <Views ways={ways} view={at.view} />
                 {full && <span className="m vt">{ways?.title}</span>}
               </>
+            ) : page === 'changes' && (comparing || count(draft) > 0) ? (
+              <ChangesViews source={comparing} />
             ) : (
               <>
                 <span className="sp" />
@@ -410,7 +416,7 @@ function App() {
         </main>
         {house && (
           <div className="dock">
-            {page !== 'changes' && <DraftBar draft={draft} saving={live.saving} outside={outside} />}
+            {(page !== 'changes' || comparing) && <DraftBar draft={draft} saving={live.saving} outside={outside} review={comparing ? 'Save or discard' : undefined} />}
             {atlas && <Search house={house} atlas={atlas} view={at?.view} again={live.draft} ask={ai ? chat.ask : undefined} chat={ai ? (chat.open ? chat.hide : chat.show) : undefined} speak={speech ? chat.speak : undefined} />}
           </div>
         )}
