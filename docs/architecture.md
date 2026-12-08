@@ -71,7 +71,8 @@ Automatic rules (autopilot) are made in the Loxone app. There is no API to run o
 - The container's two states arrive only in the WebSocket's initial state dump. HTTP answers 404.
 - `changed` is the unix time of the last rule change, not of the last run.
 - `history` is text: recent runs separated by `|`, each `YYYY-MM-DD HH:MM:SS <rule uuid> <rule name>` in local time.
-- A rule saved in the app lands in the Miniserver's custom changes, not in a new program file. An upload discards
+- A rule or mood saved in the app lands in the Miniserver's custom changes, not in a new program file. `Download`
+  in `config_push.rs` puts it into the download, so that the rest of lox sees it as saved by Loxone Config. An upload discards
   it, so compare `lox autopilot changed` with the time of the download the upload is based on.
 
 ## Mixed sync/async runtime

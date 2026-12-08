@@ -1,7 +1,7 @@
 //! What changed outside of this web UI, in git, in Loxone Config or in the
 //! app, and what becomes of it.
 
-use std::cell::{OnceCell, RefCell};
+use std::cell::OnceCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -16,8 +16,8 @@ use super::moods;
 use super::save;
 use super::upstream::{self, Choices, Clash, Side};
 use super::workspace::{Compiled, Draft, Workspace};
-use crate::config_push::{self, APP_CHANGES_FILE, MergeOptions, Miniserver};
-use crate::custom_changes;
+use crate::config_push::{self, APP_CHANGES_FILE, MergeOptions, Miniserver, Seen};
+use crate::custom_changes::{self, CustomFiles};
 use crate::logic::{self, Logic};
 
 /// The result of a look, for the pages.
@@ -166,11 +166,10 @@ impl Outside {
     }
 
     /// The Miniserver, without downloading the same again.
-    pub fn reuse<'a>(&self, ms: &'a dyn Miniserver) -> Reuse<'a> {
-        let first = self.live.as_ref().map(|l| (l.name.clone(), l.zip.clone()));
-        Reuse {
-            ms,
-            first: RefCell::new(first),
+    pub fn reuse<'a>(&self, ms: &'a dyn Miniserver) -> Seen<'a> {
+        match &self.live {
+            Some(l) => Seen::again(ms, l.name.clone(), l.zip.clone(), l.folded.clone()),
+            None => Seen::nothing(ms),
         }
     }
 }
@@ -182,7 +181,10 @@ struct Live {
     serial: Option<String>,
     name: String,
     zip: Vec<u8>,
-    custom: Vec<(String, Vec<u8>)>,
+    /// Changes of the app that the program does not have
+    custom: CustomFiles,
+    /// Changes of the app that `zip` has
+    folded: CustomFiles,
     rules_changed: Option<i64>,
 }
 
@@ -223,54 +225,6 @@ impl Miniserver for Live {
     }
 }
 
-/// A Miniserver whose first download is at hand.
-pub struct Reuse<'a> {
-    ms: &'a dyn Miniserver,
-    first: RefCell<Option<(String, Vec<u8>)>>,
-}
-
-impl Miniserver for Reuse<'_> {
-    fn serial(&self) -> Option<String> {
-        self.ms.serial()
-    }
-    fn live_users(&self) -> Result<Vec<crate::usermgmt::User>> {
-        self.ms.live_users()
-    }
-    fn download_newest(&self) -> Result<(String, Vec<u8>)> {
-        match self.first.take() {
-            Some(got) => Ok(got),
-            None => self.ms.download_newest(),
-        }
-    }
-    fn custom_changes(&self) -> Result<Vec<(String, Vec<u8>)>> {
-        self.ms.custom_changes()
-    }
-    fn upload(&self, zip: &[u8]) -> Result<()> {
-        self.ms.upload(zip)
-    }
-    fn restart_program(&self) -> Result<()> {
-        self.ms.restart_program()
-    }
-    fn wait_until_loaded(&self, before: &str) -> Result<()> {
-        self.ms.wait_until_loaded(before)
-    }
-    fn reboot(&self) -> Result<()> {
-        self.ms.reboot()
-    }
-    fn wait_until_up(&self) -> Result<()> {
-        self.ms.wait_until_up()
-    }
-    fn app_catalogue(&self) -> Result<Vec<u8>> {
-        self.ms.app_catalogue()
-    }
-    fn rules_changed(&self) -> Result<Option<i64>> {
-        self.ms.rules_changed()
-    }
-    fn program_starts(&self) -> Result<Vec<i64>> {
-        self.ms.program_starts()
-    }
-}
-
 // ── Looking ───────────────────────────────────────────────────────────────────
 
 /// Look for changes from outside. Brings in those from git, so the draft may
@@ -292,7 +246,9 @@ pub fn look(
         got: OnceCell::new(),
     };
     let fitted = match upstream::bring_in(project_file, draft, choices, &|| {
-        Ok(archive::extract_and_decompress(&program.get()?.2)?)
+        let got = program.get()?;
+        let xml = |zip: &[u8]| archive::extract_and_decompress(zip);
+        Ok(vec![xml(&got.seen.zip)?, xml(&got.raw)?])
     }) {
         Ok(b) => {
             out.brought = b.commits;
@@ -317,31 +273,42 @@ pub fn look(
 /// The Miniserver's program, downloaded once.
 struct Program<'a> {
     ms: &'a dyn Miniserver,
-    got: OnceCell<(Option<i64>, String, Vec<u8>)>,
+    got: OnceCell<Got>,
+}
+
+struct Got {
+    /// When its rules changed
+    time: Option<i64>,
+    /// Without what the app changed
+    raw: Vec<u8>,
+    seen: config_push::Download,
 }
 
 impl Program<'_> {
-    /// When its rules changed, its name, the ZIP.
-    fn get(&self) -> Result<&(Option<i64>, String, Vec<u8>)> {
+    fn get(&self) -> Result<&Got> {
         if let Some(got) = self.got.get() {
             return Ok(got);
         }
         // the time first: a later change moves past it, and the save sees that
         let time = self.ms.rules_changed()?;
-        let (name, zip) = self.ms.download_newest()?;
-        Ok(self.got.get_or_init(|| (time, name, zip)))
+        let custom = self.ms.custom_changes()?;
+        let (name, raw) = self.ms.download_newest()?;
+        let seen = config_push::Download::new(name, &raw, custom)?;
+        Ok(self.got.get_or_init(|| Got { time, raw, seen }))
     }
 }
 
 fn look_at_miniserver(program: &Program, project_file: &Path, out: &mut Outside) -> Result<()> {
     let ms = program.ms;
     let project = Project::load(project_file)?;
-    let (time, name, zip) = program.get()?.clone();
+    let got = program.get()?;
+    let time = got.time;
     let live = Live {
         serial: ms.serial(),
-        name,
-        zip,
-        custom: ms.custom_changes()?,
+        name: got.seen.name.clone(),
+        zip: got.seen.zip.clone(),
+        custom: got.seen.rest.clone(),
+        folded: got.seen.folded.clone(),
         rules_changed: time,
     };
     let xml = archive::extract_and_decompress(&live.zip)?;

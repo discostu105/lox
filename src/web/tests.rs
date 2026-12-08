@@ -1272,6 +1272,111 @@ async fn changes_in_the_app_stop_a_save() {
     assert_eq!(h.source(), SOURCE);
 }
 
+fn custom(xml: &str) -> (String, Vec<u8>) {
+    let at = xml.find(" U=\"").unwrap() + 4;
+    let uuid = &xml[at..at + xml[at..].find('"').unwrap()];
+    let data = archive::compress_loxcc(xml.as_bytes()).unwrap();
+    (format!("{uuid}.LoxCC"), data)
+}
+
+/// The light of the program as the app saves it, with the mood "Lesen" dimmer.
+fn dimmer(xml: &str) -> (String, Vec<u8>) {
+    let at = xml.find(&format!("U=\"{LIGHT}\"")).unwrap();
+    let start = xml[..at].rfind("<C ").unwrap();
+    let end = start + xml[start..].find("</C>").unwrap() + 4;
+    let (from, to) = lesen(xml);
+    let light = xml[start..end].replacen(&from, &to, 1);
+    assert_ne!(light, xml[start..end]);
+    assert!(!light.contains(" WF="));
+    custom(&light.replacen("<C ", "<C WF=\"96\" ", 1))
+}
+
+#[tokio::test]
+async fn a_mood_changed_in_the_app_becomes_source() {
+    for side in ["take", "keep"] {
+        let h = start().await;
+        let before = h.program();
+        let app = dimmer(&before);
+        h.ms.custom.lock().unwrap().push(app.clone());
+        let v = h.check().await;
+        assert_eq!(v["app"], json!([]), "{v}");
+        assert_eq!(v["conflicts"][0]["uuid"], LIGHT, "{v}");
+        assert_eq!(v["conflicts"][0]["moods"][0]["name"], "Lesen", "{v}");
+        assert_eq!(v["conflicts"][0]["can_take"], true, "{v}");
+
+        let (status, v) = h.settle(json!({LIGHT: side}), true).await;
+        assert_eq!((status, &v["conflicts"]), (200, &json!([])), "{v}");
+        assert_eq!(h.source() == SOURCE, side == "keep");
+        assert_eq!(h.program(), before, "the Miniserver is as it was");
+        // the app's file is still there, and nothing new
+        let v = h.check().await;
+        assert_eq!(
+            (&v["changes"], &v["conflicts"]),
+            (&json!([]), &json!([])),
+            "{v}"
+        );
+
+        // something else in the app meanwhile
+        h.draft("Buch").await;
+        let other = custom("<C Type=\"DayTimer\" U=\"0f000000-0000-0009-ffff000000000000\"/>");
+        h.ms.later.lock().unwrap().push(other);
+        let (status, e) = h
+            .send("POST", "save", Some(json!({"confirmed": true})))
+            .await;
+        assert_eq!(status, 200, "{e}");
+        assert!(h.saved().await["error"].is_string());
+        assert_eq!(h.program(), before);
+        *h.ms.custom.lock().unwrap() = vec![app];
+        h.ms.later.lock().unwrap().clear();
+
+        let (status, e) = h
+            .send("POST", "save", Some(json!({"confirmed": true})))
+            .await;
+        assert_eq!(status, 200, "{e}");
+        assert_eq!(h.saved().await["error"], Value::Null);
+        let xml = h.program();
+        let at = xml.find("Name=\"Buch\"").unwrap();
+        let tag = &xml[at..at + xml[at..].find('>').unwrap()];
+        assert_eq!(tag.contains(" Q1=\"0\""), side == "take", "{tag}");
+        let v = h.check().await;
+        assert_eq!(
+            (&v["changes"], &v["conflicts"]),
+            (&json!([]), &json!([])),
+            "{v}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_rule_made_in_the_app_is_kept() {
+    let h = build("127.0.0.1:0", Duration::ZERO, true).await;
+    let uuid = "20977539-0091-1f77-ffff504f94112233";
+    let rule = rule_xml(0x77, "Neu in der App").replace(
+        "Px=\"5952\" Py=\"768\" Px2=\"8640\" Py2=\"1656\"",
+        "WF=\"16793600\"",
+    );
+    h.ms.custom.lock().unwrap().push(custom(
+        &rule.replace("</IoData>", "</IoData><TPC UL=\"\" GL=\"\"/>"),
+    ));
+    let v = h.check().await;
+    assert_eq!(v["app"], json!([]), "{v}");
+    assert_eq!(
+        v["changes"],
+        json!(["Automatic rule Neu in der App: new"]),
+        "{v}"
+    );
+    let (status, v) = h.settle(json!({}), true).await;
+    assert_eq!(status, 200, "{v}");
+    assert_eq!(h.check().await["changes"], json!([]));
+    h.draft("Buch").await;
+    let s = h.save().await;
+    assert_eq!(s["error"], Value::Null, "{s}");
+    let xml = h.program();
+    assert!(xml.contains(uuid) && xml.contains("Buch"));
+    assert!(!xml.contains("<TPC"));
+    assert_eq!(h.check().await["changes"], json!([]));
+}
+
 /// Somebody makes a user in the app.
 fn new_user(ms: &Fake) {
     let uuid = crate::push_users::tests::BOB;

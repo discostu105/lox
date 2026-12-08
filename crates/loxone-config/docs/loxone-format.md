@@ -521,6 +521,13 @@ A user made in the app is a set of custom changes in `/sys/custom`:
 All are `V="179"` in a program saved as `V="178"`. Source: live, firmware
 17.3, 2026-12-06, one sample. `lox config push` folds them into the upload.
 
+## Moods changed in the app
+
+A light's custom change is `/sys/custom/<LightController2>.LoxCC`: the whole
+block, `WF=` the program's plus `0x60`. Besides the moods (`<LightscenesC>`)
+only `FROM`/`TO` of `<HCL>` differed. Source: live, firmware 17.3,
+2026-12-08, one sample. `lox` reads it as a change of the program.
+
 ## Automatic Designer rules: `<C Type="AutopilotRule" APC=…>`
 
 The app's *Automatic Designer* (German "Automatik Designer"; the feature
@@ -650,6 +657,11 @@ configs (V172–V175).
   child) — the raw CRLF inside the JSON comes from this writer. Runs
   are logged to `/log/<AutoPilot-container-uuid>.txt` and the
   container's `history` state (`YYYY-MM-DD HH:MM:SS <uuid> <name>`).
+- **A rule made in the app** is two custom changes: the rule's own file, and
+  one for the `AutoPilot` container with the rule in it. Both have `WF=` plus
+  `0x1000000`. The rule has no place on a page, and a `<TPC UL="" GL=""/>`
+  that no rule in the house's program has. Source: live, firmware 17.3,
+  2026-12-08, one sample.
 - **A rule deleted in the app** stays a custom change under the same
   name: the whole rule element, `STA` and payload as before, without the
   `<TPC>` child, and `WF="33570816"` (the program's `16384` plus
