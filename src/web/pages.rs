@@ -112,7 +112,7 @@ fn color(e: Option<&Element>) -> String {
         .and_then(|e| e.attr("Cl"))
         .into_iter()
         .flat_map(|c| c.split(','))
-        .filter_map(|n| n.trim().parse().ok())
+        .filter_map(|n| n.trim().parse::<u8>().ok())
         .collect();
     match rgb[..] {
         [r, g, b] => format!("#{r:02x}{g:02x}{b:02x}"),
