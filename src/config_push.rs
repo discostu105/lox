@@ -754,6 +754,7 @@ pub(crate) fn push_saying(
         &project_file,
         set_base(&src, &project_path(&post_path, &project.root))?,
     )?;
+    say("Verified. Reading when the rules last changed...");
     record_app_changes(ms, &project.root, say)?;
     say(&format!(
         "Pushed and verified. {} now points at {}; commit the lock, lox.toml and {APP_CHANGES_FILE}.",

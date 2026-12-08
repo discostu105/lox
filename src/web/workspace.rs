@@ -227,14 +227,17 @@ impl Workspace {
         let mut key = std::hash::DefaultHasher::new();
         (format!("{p:?}{module:?}{lock:?}"), &bytes).hash(&mut key);
         let key = key.finish();
-        let known = |all: &Vec<(u64, Arc<Compiled>)>| {
-            all.iter().find(|(k, _)| *k == key).map(|(_, c)| c.clone())
+        // the one used last comes first, so that the program as it is stays
+        let known = |all: &mut Vec<(u64, Arc<Compiled>)>| {
+            let at = all.iter().position(|(k, _)| *k == key)?;
+            all[..=at].rotate_right(1);
+            Some(all[0].1.clone())
         };
-        if let Some(c) = known(&COMPILED.lock().unwrap()) {
+        if let Some(c) = known(&mut COMPILED.lock().unwrap()) {
             return Ok(c);
         }
         let _one = COMPILING.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(c) = known(&COMPILED.lock().unwrap()) {
+        if let Some(c) = known(&mut COMPILED.lock().unwrap()) {
             return Ok(c);
         }
         let base = LoxoneDoc::parse(&bytes)?;

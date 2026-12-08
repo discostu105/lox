@@ -1152,12 +1152,8 @@ fn resolve_port(
         .get(slug)
         .ok_or_else(|| Error::Compile(format!("`{slug}` is not a declared block or extern")))?;
     // Externs are open-world: the port must merely exist in the base config.
-    let idx = doc.index();
-    let path = idx
-        .by_uuid
-        .get(owner_uuid)
+    let el = find_c(&doc.xml.root, owner_uuid)
         .ok_or_else(|| Error::Compile(format!("extern `{slug}` vanished from the document")))?;
-    let el = doc.element_at(path).expect("indexed path");
     let known = ports(el);
     // Source names the port; the config stores the connector key. A port
     // the table does not know is named by its key.
@@ -1968,19 +1964,17 @@ fn followers_of(
 /// (emitted with the derived title already) and explicitly claimed ones.
 fn ref_followers(doc: &LoxoneDoc, uuid: &str, stop: &dyn Fn(&str) -> bool) -> Vec<String> {
     const COLLECTED: u32 = 0x1000;
-    doc.objects()
-        .into_iter()
-        .filter(|o| is_ref_type(&o.block_type) && o.title.is_some() && !stop(&o.uuid))
-        .filter(|o| {
-            let el = doc.element_at(&o.path).expect("path from objects()");
-            let wf = el
-                .attr("WF")
-                .and_then(|v| v.parse::<u32>().ok())
-                .unwrap_or(0);
-            el.attr("Ref") == Some(uuid) && !(o.block_type == "InputRef" && wf & COLLECTED != 0)
-        })
-        .map(|o| o.uuid)
-        .collect()
+    doc.objects_where(&|el| {
+        let ty = el.attr("Type").unwrap_or_default();
+        let wf = || el.attr("WF").and_then(|v| v.parse::<u32>().ok());
+        is_ref_type(ty)
+            && el.attr("Ref") == Some(uuid)
+            && !(ty == "InputRef" && wf().unwrap_or(0) & COLLECTED != 0)
+    })
+    .into_iter()
+    .filter(|o| o.title.is_some() && !stop(&o.uuid))
+    .map(|o| o.uuid)
+    .collect()
 }
 
 /// The UUID of the one `Place`/`Category` titled `title` — zero or several
@@ -2020,11 +2014,7 @@ fn taxonomy_target(doc: &LoxoneDoc, cx: &Rebuild, attr: Attr, value: &Value) -> 
 }
 
 fn taxonomy_uuid(doc: &LoxoneDoc, ty: &str, what: &str, title: &str) -> Result<String> {
-    let all: Vec<_> = doc
-        .objects()
-        .into_iter()
-        .filter(|o| o.block_type == ty)
-        .collect();
+    let all = doc.objects_where(&|el| el.attr("Type") == Some(ty));
     let hits: Vec<_> = all
         .iter()
         .filter(|o| o.title.as_deref() == Some(title))
