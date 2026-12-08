@@ -10,6 +10,17 @@ when it is released.
 
 ## [Unreleased]
 
+## [0.93.0] — 2026-12-08
+
+### Added
+- **`lox config merge --accept-version`** takes over a config saved by a new Loxone Config release
+
+### Fixed
+- **`lox web`** goes on after somebody saves the program with a new version of Loxone Config. It shows the new version
+  and asks whether to accept it. Before, no change could be saved anymore
+- **`lox config push`** and **`lox web`** draw a wire to an actuator through its reference on the page when that has no
+  wires yet. Before, the next save in Loxone Config could disconnect the actuator
+
 ## [0.92.0] — 2026-12-07 — your house in the browser
 
 `lox web serve` shows rooms, live values and why something switched, on the phone too. Change the moods of your lights there.
