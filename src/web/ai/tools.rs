@@ -243,6 +243,10 @@ pub fn schema() -> Value {
         .collect()
 }
 
+pub fn known(name: &str) -> bool {
+    TOOLS.iter().any(|t| t.name == name)
+}
+
 /// Run a tool the model called. Whatever it got wrong is an answer, too.
 pub fn run(turn: &mut Turn, name: &str, args: &str) -> Result<Answer> {
     let tool = TOOLS.iter().find(|t| t.name == name).with_context(|| {

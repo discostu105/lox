@@ -386,6 +386,124 @@ async fn speech_becomes_text() {
     assert!(names.contains("Licht Wohnzimmer"), "{names}");
 }
 
+/// Keeps the spans.
+#[derive(Debug, Clone, Default)]
+struct Spans(Arc<Mutex<Vec<opentelemetry_sdk::trace::SpanData>>>);
+
+impl opentelemetry_sdk::trace::SpanExporter for Spans {
+    async fn export(
+        &self,
+        batch: Vec<opentelemetry_sdk::trace::SpanData>,
+    ) -> opentelemetry_sdk::error::OTelSdkResult {
+        self.0.lock().unwrap().extend(batch);
+        Ok(())
+    }
+}
+
+impl Spans {
+    async fn house(&self, content: bool, source: &str, script: Vec<Say>) -> Ai {
+        let (m, settings) = model(Duration::ZERO, Box::new(steps(script))).await;
+        let dir = tempfile::tempdir().unwrap();
+        let file = project(dir.path(), source);
+        let chats = dir.path().join("chats");
+        let ai = Assistant::new(settings, chats.clone(), LIMITS).unwrap();
+        let provider = opentelemetry_sdk::trace::SdkTracerProvider::builder()
+            .with_simple_exporter(self.clone());
+        let trace = super::super::trace::Tracing::with(provider, content);
+        let h = house_traced(
+            "127.0.0.1:0",
+            Duration::ZERO,
+            dir,
+            file,
+            None,
+            Some(ai),
+            trace,
+        )
+        .await;
+        Ai { h, m, chats }
+    }
+
+    fn all(&self, name: &str) -> Vec<opentelemetry_sdk::trace::SpanData> {
+        let all = self.0.lock().unwrap();
+        all.iter().filter(|s| s.name == name).cloned().collect()
+    }
+}
+
+fn attribute(s: &opentelemetry_sdk::trace::SpanData, key: &str) -> String {
+    let a = s.attributes.iter().find(|a| a.key.as_str() == key);
+    a.map(|a| a.value.to_string()).unwrap_or_default()
+}
+
+fn wish() -> Vec<Say> {
+    vec![
+        Say::Call("house", json!({"find": "licht"})),
+        Say::Call("nonsense", json!({"x": 1})),
+        dim("Viel Licht", 2700),
+        text("Wärmer."),
+    ]
+}
+
+#[tokio::test]
+async fn a_run_is_traced() {
+    use opentelemetry::trace::Status;
+    let spans = Spans::default();
+    let a = spans.house(true, SOURCE, wish()).await;
+    let (chat, _) = a.run("Mach es wärmer").await;
+    let turn = &spans.all("agent.turn")[0];
+    assert_eq!(turn.status, Status::Ok);
+    for (key, is) in [
+        ("openinference.span.kind", "AGENT"),
+        ("session.id", chat.as_str()),
+        ("input.value", "Mach es wärmer"),
+        ("output.value", "Wärmer."),
+        ("llm_calls", "4"),
+        ("tool_calls", "3"),
+        ("files_changed", "1"),
+    ] {
+        assert_eq!(attribute(turn, key), is, "{key}");
+    }
+    let asks = spans.all("llm.chat");
+    assert_eq!(asks.len(), 4);
+    for s in asks.iter().chain(&spans.all("tool.call")) {
+        assert_eq!(s.parent_span_id, turn.span_context.span_id());
+    }
+    assert_eq!(attribute(&asks[0], "llm.token_count.prompt"), "90");
+    assert_eq!(attribute(&asks[0], "llm.model_name"), "model");
+    let said = attribute(&asks[3], "llm.output_messages.0.message.content");
+    assert_eq!(said, "Wärmer.");
+    let role = attribute(&asks[0], "llm.input_messages.1.message.role");
+    assert_eq!(role, "user");
+    let tools = spans.all("tool.call");
+    assert_eq!(attribute(&tools[0], "tool.name"), "house");
+    assert_eq!(attribute(&tools[1], "tool.name"), "");
+    assert!(matches!(tools[1].status, Status::Error { .. }));
+    assert!(!format!("{:?}", spans.0.lock().unwrap()).contains(KEY));
+}
+
+#[tokio::test]
+async fn traces_without_content_say_nothing() {
+    let spans = Spans::default();
+    let a = spans.house(false, SOURCE, wish()).await;
+    a.run("Mach es wärmer").await;
+    assert_eq!(spans.all("llm.chat").len(), 4);
+    let all = format!("{:?}", spans.0.lock().unwrap());
+    for word in ["wärmer", "Wärmer", "Licht", "nonsense", "2700", LIGHT] {
+        assert!(!all.contains(word), "{word}");
+    }
+    assert!(all.contains("tool failed"));
+}
+
+#[tokio::test]
+async fn a_failed_run_is_traced() {
+    let spans = Spans::default();
+    let a = spans.house(false, SOURCE, vec![Say::Status(401)]).await;
+    a.run("Hallo").await;
+    let turn = &spans.all("agent.turn")[0];
+    assert_eq!(attribute(turn, "error.kind"), "assistant failed");
+    let ask = &spans.all("llm.chat")[0];
+    assert_eq!(attribute(ask, "error.kind"), "AI service");
+}
+
 #[tokio::test]
 async fn an_undo_keeps_what_came_after() {
     let a = with(
@@ -634,28 +752,35 @@ async fn secrets_stay_at_home() {
     let source = format!(
         "{SOURCE}\nlet hue_key = \"q8Zk2LmN4pR7tV9xB3dF\"\n# the alarm code is 4711\naccess family\n\tuser \"gertrud\": \"Always\"\nend\n"
     );
-    let a = with(
-        &source,
-        Limits { asks: 20, ..LIMITS },
-        steps(vec![
-            Say::Call("read", json!({"file": "licht.loxl"})),
-            Say::Call("search", json!({"text": "gertrud"})),
-            Say::Call("search", json!({"text": "q8Zk"})),
-            Say::Call(
-                "edit",
-                json!({"file": "licht.loxl", "old": "let hue_key", "new": "let x"}),
-            ),
-            Say::Call(
-                "edit",
-                json!({"file": "licht.loxl", "old": "rgb(0, 0, 15)", "new": "rgb(0, 0, 16)"}),
-            ),
-            Say::Call("check", json!({})),
-            text("Done."),
-        ]),
-    )
-    .await;
+    let spans = Spans::default();
+    let a = spans
+        .house(
+            true,
+            &source,
+            vec![
+                Say::Call("read", json!({"file": "licht.loxl"})),
+                Say::Call("search", json!({"text": "gertrud"})),
+                Say::Call("search", json!({"text": "q8Zk"})),
+                Say::Call(
+                    "edit",
+                    json!({"file": "licht.loxl", "old": "let hue_key", "new": "let x"}),
+                ),
+                Say::Call(
+                    "edit",
+                    json!({"file": "licht.loxl", "old": "rgb(0, 0, 15)", "new": "rgb(0, 0, 16)"}),
+                ),
+                Say::Call("check", json!({})),
+                text("Done."),
+            ],
+        )
+        .await;
     let (_, end) = a.run("what is q8Zk2LmN4pR7tV9xB3dF?").await;
     let sent = a.sent();
+    let traced = format!("{:?}", spans.0.lock().unwrap());
+    assert!(traced.contains("⟦hidden⟧"));
+    for secret in ["q8Zk2LmN4pR7tV9xB3dF", "4711"] {
+        assert!(!traced.contains(secret), "{secret} in a trace");
+    }
     for secret in [
         "q8Zk2LmN4pR7tV9xB3dF",
         "4711",

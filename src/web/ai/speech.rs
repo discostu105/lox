@@ -38,6 +38,7 @@ pub async fn write(State(app): S, sound: Bytes) -> Api {
         Ok(turn.safe(&names(&turn.app_names())))
     })
     .await?;
+    let bytes = sound.len();
     let sound = base64::engine::general_purpose::STANDARD.encode(&sound);
     let messages = [
         json!({"role": "system", "content": format!("{PROMPT}{names}")}),
@@ -45,13 +46,20 @@ pub async fn write(State(app): S, sound: Bytes) -> Api {
             {"type": "input_audio", "input_audio": {"data": sound, "format": "wav"}},
         ]}),
     ];
+    // neither the recording nor the names
+    let span = app.trace.start("stt.transcribe", "LLM");
+    span.count("sound_bytes", bytes as u64);
     let late = |text: String| Failure(StatusCode::BAD_GATEWAY, anyhow!(text));
-    let reply = tokio::time::timeout(PATIENCE, client.ask(&messages, &Value::Null, |_| {}))
+    let reply = tokio::time::timeout(PATIENCE, client.ask(&messages, &Value::Null, &span, |_| {}))
         .await
-        .map_err(|_| late("The AI service did not answer in time.".into()))?
+        .map_err(|_| {
+            span.failed("timeout", "The AI service did not answer in time.");
+            late("The AI service did not answer in time.".into())
+        })?
         .map_err(|t| late(t.text))?;
     let text = reply.text.trim();
     let text = if text == SILENT { "" } else { text };
+    span.output(text);
     Ok(Json(json!({"text": text})))
 }
 

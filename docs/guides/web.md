@@ -133,6 +133,21 @@ does not say so, is not recognized. Do not keep such a thing in the source.
 The assistant has no tool to switch something, upload, or reach another computer. A name or comment in the house that
 tries to give it orders can at worst lead to a change that you see before you save.
 
+### Traces
+
+lox can send traces of the assistant to [Arize Phoenix](https://arize.com/docs/phoenix), or to another OTLP service:
+each question, what the model and the tools did, tokens, times and errors. It also traces saves, and speech.
+
+```bash
+export OTEL_EXPORTER_OTLP_ENDPOINT=http://phoenix.example:6006
+export OTEL_EXPORTER_OTLP_HEADERS=authorization=Bearer%20…
+export OTEL_RESOURCE_ATTRIBUTES=openinference.project.name=lox-web
+export LOX_WEB_TRACE_CONTENT=true     # also what you and the assistant say
+```
+
+Without `LOX_WEB_TRACE_CONTENT`, traces hold no conversations and no names from the house. With it, lox hides in them
+what it hides from the language model. Recordings are never sent there.
+
 ## Changes from outside
 
 Somebody can also change the house in Loxone Config, in the app, or on another computer. lox looks for that when you

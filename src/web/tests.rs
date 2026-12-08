@@ -313,6 +313,18 @@ async fn house_at(
     structure: Option<Value>,
     ai: Option<super::ai::Assistant>,
 ) -> House {
+    house_traced(listen, slow, dir, file, structure, ai, Default::default()).await
+}
+
+async fn house_traced(
+    listen: &str,
+    slow: Duration,
+    dir: tempfile::TempDir,
+    file: PathBuf,
+    structure: Option<Value>,
+    ai: Option<super::ai::Assistant>,
+    trace: super::trace::Tracing,
+) -> House {
     let base = Project::load(&file).unwrap().base;
     let root = file.parent().unwrap().to_path_buf();
     let ms = Arc::new(Fake {
@@ -353,6 +365,7 @@ async fn house_at(
         outside: Mutex::default(),
         kept: Mutex::default(),
         ai,
+        trace,
     });
     let l = tokio::net::TcpListener::bind(listen).await.unwrap();
     let url = format!("http://{}/api/", l.local_addr().unwrap());
