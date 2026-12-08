@@ -19,7 +19,7 @@ use crate::ws::LoxWsClient;
 const TOKEN_EXPIRY_MARGIN_SECS: u64 = 300;
 const WS_TIMEOUT_SECS: u64 = 5;
 /// A Miniserver with many tokens takes its time to find one: 13 s on firmware
-/// 17.3 with 3.8 MB of them. It seemed to restart now and then when lox hung up
+/// 17.3 with 3.8 MB of them. It seemed to restart now and then when loxli hung up
 /// meanwhile.
 const LOGIN_TIMEOUT_SECS: u64 = 60;
 const HTTP_TIMEOUT_SECS: u64 = 10;

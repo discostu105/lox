@@ -259,7 +259,7 @@ impl Live {
                             err: true,
                             what: format!("scene {}", name),
                             detail: e,
-                            cli: Some(format!("lox run {}", crate::actions::shell_quote(&name))),
+                            cli: Some(format!("loxli run {}", crate::actions::shell_quote(&name))),
                         }));
                         let _ = tx.send(Msg::Toast(
                             ToastKind::Err,
@@ -282,7 +282,7 @@ impl Live {
                                 what: format!("scene {} · {}", name, label),
                                 detail: short_err(&e),
                                 cli: Some(format!(
-                                    "lox run {}",
+                                    "loxli run {}",
                                     crate::actions::shell_quote(&name)
                                 )),
                             }));
@@ -339,7 +339,7 @@ impl Live {
                         Some(repo) => {
                             crate::gitops::pull(&repo, &cfg, true).map_err(|e| short_err(&e))
                         }
-                        None => Err("no config repository — run `lox config init <dir>`".into()),
+                        None => Err("no config repository — run `loxli config init <dir>`".into()),
                     };
                     let _ = tx.send(Msg::ConfigPulled(r));
                 });
@@ -371,9 +371,9 @@ impl Live {
                                 what: what.into(),
                                 detail: short_err(&err),
                                 cli: Some(if reboot {
-                                    "lox reboot".into()
+                                    "loxli reboot".into()
                                 } else {
-                                    "lox update install".into()
+                                    "loxli update install".into()
                                 }),
                             }));
                             let _ =
@@ -460,7 +460,7 @@ impl Live {
                         err: true,
                         what: format!("load structure ({})", ctx),
                         detail: short_err(&e),
-                        cli: Some("lox cache refresh".into()),
+                        cli: Some("loxli cache refresh".into()),
                     }));
                 }
                 Err(_) => drop_blocking(client),

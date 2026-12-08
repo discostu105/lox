@@ -2,7 +2,7 @@
 
 This crate reads and writes Loxone Miniserver configs (`.Loxone` XML, backup ZIPs) and compiles Lox
 Logic (`.loxl`) against a base config, with a lockfile that pins every UUID. The CLI is `loxl`, also
-run as `lox logic`.
+run as `loxli logic`.
 
 - To use the toolchain, read [docs/agents.md](docs/agents.md): the loop, hard rules, error remedies.
 - To change the crate, read [docs/implementation.md](docs/implementation.md): module map, tests, how
@@ -34,12 +34,12 @@ tools/fetch-corpus.py && LOXL_CORPUS=corpus/web cargo test --release -p loxone-c
   workflow is in [docs/implementation.md](docs/implementation.md), the admission rules in
   [docs/connector-db.md](docs/connector-db.md).
 - **No decision IDs** (`D42`) in help, errors, `///` docs or the changelog. Name the rule instead.
-- **Network-free.** Transport and credentials belong to lox (`src/` at the repo root). Backup ZIPs and
+- **Network-free.** Transport and credentials belong to loxli (`src/` at the repo root). Backup ZIPs and
   the LoxCC codec are file formats and live here (`src/archive.rs`, feature `archive`).
 - When compiler output changes, regenerate `examples/out/` with `cargo run --example compile`, and the
   project artifacts with `loxl compile --time 1767225600` in `examples/project/`
   ([examples/README.md](examples/README.md)).
-- Apache-2.0, published on crates.io as `loxone-config`; lox uses it by path.
+- Apache-2.0, published on crates.io as `loxone-config`; loxli uses it by path.
 
 ## Docs
 

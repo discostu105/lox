@@ -97,7 +97,7 @@ export function useVoice(said: (text: string) => void, failed: (why: string) => 
         setLoud(Math.min(1, l * 6))
         const is = listener.hear(performance.now(), l)
         if (is === 'done') me.finish()
-        else if (is === 'nothing') end('lox heard nothing.')
+        else if (is === 'nothing') end('loxli heard nothing.')
       }, 100)
       rec.start()
     }
@@ -121,6 +121,6 @@ async function write(ctx: AudioContext, recording: Blob): Promise<string> {
   from.start()
   const pcm = (await small.startRendering()).getChannelData(0)
   const { text } = await load<{ text: string }>('ai/speech', { method: 'POST', headers: { 'content-type': 'audio/wav' }, body: wav(pcm) })
-  if (!text) throw new Error('lox did not understand that.')
+  if (!text) throw new Error('loxli did not understand that.')
   return text
 }

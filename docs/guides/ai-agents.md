@@ -8,7 +8,7 @@ nav_order: 3
 # AI Agent Integration
 {: .no_toc }
 
-`lox` was designed from the ground up for AI agent integration.
+`loxli` was designed from the ground up for AI agent integration.
 {: .fs-5 .fw-300 }
 
 ## Table of contents
@@ -31,7 +31,7 @@ Every command follows these conventions for reliable agent interaction:
 - **Dry-run**: `--dry-run` validates without executing
 - **Tracing**: `--trace-id` correlates agent actions across logs
 - **Non-interactive**: `--non-interactive` fails instead of prompting (implied by `-o json`)
-- **Schema discovery**: `lox schema` lets agents discover commands programmatically
+- **Schema discovery**: `loxli schema` lets agents discover commands programmatically
 
 ## Tool definition
 
@@ -39,7 +39,7 @@ Give your LLM a shell tool:
 
 ```json
 {
-  "name": "lox",
+  "name": "loxli",
   "description": "Control Loxone smart home. Use -o json for structured output.",
   "parameters": {
     "command": {
@@ -50,25 +50,25 @@ Give your LLM a shell tool:
 }
 ```
 
-The agent calls `lox <command>` as a shell tool and reads stdout.
+The agent calls `loxli <command>` as a shell tool and reads stdout.
 
 ## Agent workflow
 
 ```bash
 # 1. Discover available commands
-lox schema -o json
+loxli schema -o json
 
 # 2. Discover controls in the home
-lox ls -o json
+loxli ls -o json
 
 # 3. Preview before executing
-lox --dry-run on "Licht" -o json
+loxli --dry-run on "Licht" -o json
 
 # 4. Execute with tracing
-lox --trace-id "run-42" on "Licht"
+loxli --trace-id "run-42" on "Licht"
 
 # 5. Check device health
-lox health --problems -o json
+loxli health --problems -o json
 ```
 
 ## Schema discovery
@@ -76,9 +76,9 @@ lox health --problems -o json
 Agents can introspect what commands exist and what parameters they accept:
 
 ```bash
-lox schema                    # list all commands
-lox schema blind              # schema for a specific command
-lox schema -o json            # JSON for programmatic use
+loxli schema                    # list all commands
+loxli schema blind              # schema for a specific command
+loxli schema -o json            # JSON for programmatic use
 ```
 
 ## Error handling
@@ -100,7 +100,7 @@ Error codes:
 | `control_not_found` | No control matches the name |
 | `ambiguous_control` | Multiple controls match — use `--room` to disambiguate |
 | `config_not_found` | Missing config file |
-| `user_changes_pending` | `lox config push --force` refused: users changed live, loading the upload would delete that |
+| `user_changes_pending` | `loxli config push --force` refused: users changed live, loading the upload would delete that |
 | `confirmation_required` | Command needs `--yes` (reboot, firmware update; user and access changes without a terminal) |
 | `declined_by_user` | The confirmation was answered with no |
 | `user_not_found` | No user matches the name |
@@ -119,26 +119,26 @@ Error codes:
 To answer *why is this light on?*, an agent can read the config logic instead of guessing:
 
 ```bash
-lox config wiring "Licht Gang" --trace up -o json    # inputs, sensors, parameters upstream
-lox config find bewegung -o json                     # blocks by name, type, device, room
-lox config diff -o json                              # the last config change
+loxli config wiring "Licht Gang" --trace up -o json    # inputs, sensors, parameters upstream
+loxli config find bewegung -o json                     # blocks by name, type, device, room
+loxli config diff -o json                              # the last config change
 ```
 
 ## Writing logic
 
-Agents can also author Miniserver logic as [Lox Logic](config-as-code) text: `lox logic check --json` returns
-line-numbered errors, `lox config diff base.Loxone out.Loxone` shows the result by name, and only
-`lox config push --force` (a step for the human) touches the Miniserver. Rules for agents:
-[crates/loxone-config/docs/agents.md](https://github.com/discostu105/lox/blob/main/crates/loxone-config/docs/agents.md).
+Agents can also author Miniserver logic as [Lox Logic](config-as-code) text: `loxli logic check --json` returns
+line-numbered errors, `loxli config diff base.Loxone out.Loxone` shows the result by name, and only
+`loxli config push --force` (a step for the human) touches the Miniserver. Rules for agents:
+[crates/loxone-config/docs/agents.md](https://github.com/discostu105/loxli/blob/main/crates/loxone-config/docs/agents.md).
 
 ## Conditional logic
 
-Use `lox if` for state-based decisions:
+Use `loxli if` for state-based decisions:
 
 ```bash
 # Returns exit code 0 (true) or 1 (false)
-lox if "Temperatur" gt 25 && lox blind "Beschattung" pos 70
-lox if "Schalter" eq 1 && lox on "Licht"
+loxli if "Temperatur" gt 25 && loxli blind "Beschattung" pos 70
+loxli if "Schalter" eq 1 && loxli on "Licht"
 ```
 
 ## Real-time streaming
@@ -146,16 +146,16 @@ lox if "Schalter" eq 1 && lox on "Licht"
 For continuous monitoring, use WebSocket streaming:
 
 ```bash
-lox stream -o json --reconnect           # NDJSON stream of all changes, across reboots
-lox stream --room "Kitchen" -o json      # filtered by room
-lox stream --type LightControllerV2      # filtered by type
+loxli stream -o json --reconnect           # NDJSON stream of all changes, across reboots
+loxli stream --room "Kitchen" -o json      # filtered by room
+loxli stream --type LightControllerV2      # filtered by type
 ```
 
 ## MCP server
 
 Clients that speak the [Model Context Protocol](https://modelcontextprotocol.io) but cannot run
 shell commands (Claude Desktop, ChatGPT connectors, Cursor, VS Code agents, n8n) can use
-`lox mcp serve`. The client launches it and talks to it over stdio. No extra runtime is needed.
+`loxli mcp serve`. The client launches it and talks to it over stdio. No extra runtime is needed.
 
 The server is built on the official Rust MCP SDK and speaks the newest revision, **MCP 2026-07-28**
 (stateless `server/discover` lifecycle), as well as every earlier revision back to 2024-11-05, so
@@ -164,7 +164,7 @@ current and older clients both work.
 ### Connect a client
 
 ```bash
-lox mcp config            # prints the JSON snippet and the Claude Code command
+loxli mcp config            # prints the JSON snippet and the Claude Code command
 ```
 
 Claude Desktop, Cursor and other JSON-configured clients take the `mcpServers` snippet:
@@ -172,7 +172,7 @@ Claude Desktop, Cursor and other JSON-configured clients take the `mcpServers` s
 ```json
 {
   "mcpServers": {
-    "loxone": { "command": "/usr/local/bin/lox", "args": ["mcp", "serve"] }
+    "loxone": { "command": "/usr/local/bin/loxli", "args": ["mcp", "serve"] }
   }
 }
 ```
@@ -180,10 +180,10 @@ Claude Desktop, Cursor and other JSON-configured clients take the `mcpServers` s
 Claude Code:
 
 ```bash
-claude mcp add loxone -- /usr/local/bin/lox mcp serve
+claude mcp add loxone -- /usr/local/bin/loxli mcp serve
 ```
 
-The server uses your normal `lox` configuration. Add `--ctx home` before `mcp` to pin it to one
+The server uses your normal `loxli` configuration. Add `--ctx home` before `mcp` to pin it to one
 Miniserver context.
 
 ### Tools
@@ -196,7 +196,7 @@ Miniserver context.
 | `list_sensors` | read | Temperature, door/window, motion, smoke or energy readings |
 | `get_energy_flow` | read | PV production, consumption, grid import/export, battery; optionally the top meters by power |
 | `list_light_moods` | read | Mood IDs of a lighting controller |
-| `list_scenes` | read | Your `lox` scenes |
+| `list_scenes` | read | Your `loxli` scenes |
 | `system_status` | read | Firmware, PLC state, memory |
 | `get_wiring` | read | The Loxone Config logic around a control: what drives it, what it drives, parameters; `trace` up to the sensors or down to the actuators |
 | `list_users` | read | Users with state and admin flag (needs a connection user that may manage users) |
@@ -213,19 +213,19 @@ Miniserver context.
 | `blind` | action | `up`, `down`, `stop`, `shade`, `position`, `slats` |
 | `light` | action | `mood`, `dim`, `color` |
 | `thermostat` | action | `temp`, `mode`, `override` |
-| `run_scene` | action | Run a `lox` scene, with progress per step; stops when cancelled |
+| `run_scene` | action | Run a `loxli` scene, with progress per step; stops when cancelled |
 | `gate` | risky | `open`, `close` (confirmed), `stop` |
 | `alarm` | risky | `arm`, `arm-home`, `disarm` (confirmed), `quit` |
 | `door` | risky | `lock`, `unlock`, `open` (all confirmed) |
 | `send_command` | risky | Raw Loxone command, only with `--allow-raw` |
-| `learn_nfc_tag` | risky | Read an NFC tag's ID at a Code Touch (confirmed). Tell the user to have the tag or unlocked phone ready. A secured Code Touch needs `LOX_VISU_PASSWORD` or `visu_password_file` in the config of the `lox mcp` process |
+| `learn_nfc_tag` | risky | Read an NFC tag's ID at a Code Touch (confirmed). Tell the user to have the tag or unlocked phone ready. A secured Code Touch needs `LOX_VISU_PASSWORD` or `visu_password_file` in the config of the `loxli mcp` process |
 | `assign_nfc_tag` | risky | Pair an NFC tag with a user (confirmed) |
 | `remove_nfc_tag` | risky | Remove a user's NFC tag (confirmed) |
 | `set_access_code` | risky | Set a user's access code (confirmed). The code is never echoed |
 
 Controls are addressed exactly like on the command line: a name substring, `Name [Room]`, an alias
 or a UUID, with an optional `room` argument. Every tool publishes input and output schemas. Every
-action tool accepts `dry_run: true` and returns the equivalent `lox` command line in `cli`.
+action tool accepts `dry_run: true` and returns the equivalent `loxli` command line in `cli`.
 
 ### Safety
 
@@ -235,7 +235,7 @@ confirmation such as:
 
 ```
 Door lock — Haustür (Wohnzimmer): open?
-Equivalent command: lox door "Haustür" open -r Wohnzimmer
+Equivalent command: loxli door "Haustür" open -r Wohnzimmer
 ```
 
 Nothing is sent unless you confirm. A declined confirmation is reported to the model as
@@ -268,8 +268,8 @@ A profile takes tools and controls away from the server entirely. Use one when t
 something, even with your confirmation, such as a family voice assistant that must not open doors.
 
 ```bash
-lox mcp serve --profile no-access-control
-lox mcp tools --profile no-access-control   # the tools a client will see
+loxli mcp serve --profile no-access-control
+loxli mcp tools --profile no-access-control   # the tools a client will see
 ```
 
 The profile can also come from `LOX_MCP_PROFILE` or from `mcp_profile:` in the config, in that order after
@@ -287,7 +287,7 @@ The profile can also come from `LOX_MCP_PROFILE` or from `mcp_profile:` in the c
 **Your own profiles** go in the config (`~/.lox/config.yaml`, or a context entry), next to `confirm:`:
 
 ```yaml
-mcp_profile: airwin              # default for `lox mcp serve` in this context
+mcp_profile: airwin              # default for `loxli mcp serve` in this context
 mcp_profiles:
   airwin:
     extends: no-access-control   # start from another profile and add to it
@@ -308,7 +308,7 @@ mcp_profiles:
 | `tools.allow` | Only these tools. Empty means all. |
 | `tools.deny` | Not these tools. |
 | `controls.deny_access` | `true`: the controls `no-access-control` removes. |
-| `controls.deny_types` | Control types, exact and case-insensitive (`lox ls -o json` shows them). |
+| `controls.deny_types` | Control types, exact and case-insensitive (`loxli ls -o json` shows them). |
 | `controls.deny_rooms` | Rooms, as a case-insensitive substring. The rooms disappear from `list_rooms` too. |
 | `controls.deny` | Controls by UUID, alias, or name substring with an optional `[Room]`. |
 | `controls.allow` | Controls to keep although a deny rule matches them. |

@@ -1,4 +1,4 @@
-//! `lox stream --reconnect` against a fake Miniserver that reboots: the first
+//! `loxli stream --reconnect` against a fake Miniserver that reboots: the first
 //! WebSocket session announces "out of service", the next one comes back with
 //! a state that changed in between.
 
@@ -143,7 +143,7 @@ async fn ws_session(mut ws: tokio_tungstenite::WebSocketStream<TcpStream>, sessi
     }
 }
 
-/// Runs `lox -o json stream ARGS` against a fresh fake Miniserver until it
+/// Runs `loxli -o json stream ARGS` against a fresh fake Miniserver until it
 /// printed `want` lines (or exited, or 30 s passed). Returns the stdout lines
 /// as `state=value` / `event reason`, stderr, and whether it exited by itself
 /// with success.
@@ -161,7 +161,7 @@ fn stream(args: &[&str], want: usize) -> (Vec<String>, String, Option<bool>) {
     )
     .unwrap();
 
-    let mut child = Command::new(assert_cmd::cargo::cargo_bin("lox"))
+    let mut child = Command::new(assert_cmd::cargo::cargo_bin("loxli"))
         .args(["-o", "json", "stream"])
         .args(args)
         .env("LOX_CONFIG", &cfg)

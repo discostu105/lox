@@ -1,1 +1,1 @@
-- **`lox web`** understands speech: tap the microphone to speak to the assistant. `--ai-speech-model` names the model
+- **`loxli web`** understands speech: tap the microphone to speak to the assistant. `--ai-speech-model` names the model

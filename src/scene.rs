@@ -71,7 +71,7 @@ impl Scene {
         ) && !name.contains(['/', '\\']);
         if !is_plain_name {
             anyhow::bail!(
-                "Scene '{}' is not a scene name. `lox scene ls` lists the scenes.",
+                "Scene '{}' is not a scene name. `loxli scene ls` lists the scenes.",
                 name
             );
         }

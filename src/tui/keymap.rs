@@ -176,7 +176,7 @@ pub static BINDINGS: &[Binding] = &[
     b!(Item, ["*"], Cmd::Pin, "pin to Home"),
     b!(Item, ["e"], Cmd::ShowEvents, "events of this item"),
     b!(Item, ["c"], Cmd::Chart, "history chart (timeframes)"),
-    b!(Item, ["y"], Cmd::Yank, "copy lox command"),
+    b!(Item, ["y"], Cmd::Yank, "copy loxli command"),
     b!(Item, ["Y"], Cmd::YankUuid, "copy UUID"),
     b!(Item, ["v"], Cmd::Mark, "mark"),
     b!(Item, ["V"], Cmd::MarkAll, "mark all visible"),

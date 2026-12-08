@@ -1,11 +1,11 @@
 <#
 .SYNOPSIS
-    Install lox (Loxone Miniserver CLI) on Windows.
+    Install loxli (Loxone Miniserver CLI) on Windows.
 .DESCRIPTION
-    Downloads the latest lox release from GitHub and installs it to
-    %LOCALAPPDATA%\lox. Adds the directory to the user PATH if needed.
+    Downloads the latest loxli release from GitHub and installs it to
+    %LOCALAPPDATA%\loxli. Adds the directory to the user PATH if needed.
 .EXAMPLE
-    irm https://raw.githubusercontent.com/discostu105/lox/main/install.ps1 | iex
+    irm https://raw.githubusercontent.com/discostu105/loxli/main/install.ps1 | iex
 #>
 
 $ErrorActionPreference = 'Stop'
@@ -18,8 +18,8 @@ $arch = if ([System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture 
 }
 
 $repoOwner = 'discostu105'
-$repoName = 'lox'
-$artifactName = "lox-windows-$arch"
+$repoName = 'loxli'
+$artifactName = "loxli-windows-$arch"
 
 # Get latest release tag
 Write-Host "Fetching latest release..." -ForegroundColor Cyan
@@ -43,14 +43,14 @@ if (-not $sumAsset) {
 }
 
 # Install directory
-$installDir = Join-Path $env:LOCALAPPDATA 'lox'
+$installDir = Join-Path $env:LOCALAPPDATA 'loxli'
 if (-not (Test-Path $installDir)) {
     New-Item -ItemType Directory -Path $installDir -Force | Out-Null
 }
 
-$exePath = Join-Path $installDir 'lox.exe'
+$exePath = Join-Path $installDir 'loxli.exe'
 
-# Download next to the target, so a failed download leaves an installed lox.exe alone
+# Download next to the target, so a failed download leaves an installed loxli.exe alone
 $tmpPath = "$exePath.download"
 Write-Host "Downloading $artifactName.exe..." -ForegroundColor Cyan
 Invoke-WebRequest -Uri $downloadUrl -OutFile $tmpPath -UseBasicParsing
@@ -70,6 +70,13 @@ if ($actual -ne $expected) {
 Move-Item -Path $tmpPath -Destination $exePath -Force
 Write-Host "Checksum OK. Installed to $exePath" -ForegroundColor Green
 
+# loxli was called lox: update an installed lox.exe too, so the old command runs the new version
+$oldExe = Join-Path $env:LOCALAPPDATA 'lox\lox.exe'
+if (Test-Path $oldExe) {
+    Copy-Item -Path $exePath -Destination $oldExe -Force
+    Write-Host "Updated $oldExe (the old name) as well." -ForegroundColor Green
+}
+
 # Add to PATH if not already present
 $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
 if ($userPath -notlike "*$installDir*") {
@@ -83,7 +90,7 @@ if ($userPath -notlike "*$installDir*") {
 
 # Verify
 Write-Host ""
-Write-Host "Installation complete! Run 'lox --help' to get started." -ForegroundColor Green
+Write-Host "Installation complete! Run 'loxli --help' to get started." -ForegroundColor Green
 Write-Host ""
 Write-Host "Quick setup:" -ForegroundColor Cyan
-Write-Host "  lox setup set --host https://YOUR_MINISERVER_IP --user USER --pass PASS" -ForegroundColor White
+Write-Host "  loxli setup set --host https://YOUR_MINISERVER_IP --user USER --pass PASS" -ForegroundColor White

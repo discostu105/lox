@@ -1,4 +1,4 @@
-//! `lox user nfc add/rm` and `lox user code set` against a mock Miniserver:
+//! `loxli user nfc add/rm` and `loxli user code set` against a mock Miniserver:
 //! confirmation, dry run, and an access code that never shows up in output
 //! or the -vv log.
 
@@ -58,7 +58,7 @@ fn code_answer<'a>(server: &'a MockServer, code: &str) -> httpmock::Mock<'a> {
 }
 
 fn lox(dir: &tempfile::TempDir) -> Command {
-    let mut cmd = Command::cargo_bin("lox").unwrap();
+    let mut cmd = Command::cargo_bin("loxli").unwrap();
     cmd.env("LOX_CONFIG", dir.path().join("config.yaml"))
         .env("HOME", dir.path())
         .current_dir(dir.path());

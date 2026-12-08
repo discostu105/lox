@@ -361,7 +361,7 @@ fn detail(app: &App, area: Rect, buf: &mut Buffer) {
             Some(c) => {
                 let top = h.top(c);
                 let mut s = format!(
-                    "lox stream -c {}",
+                    "loxli stream -c {}",
                     crate::actions::shell_quote(&h.ctrls[top].name)
                 );
                 if let Some(r) = h.room_name(top) {
@@ -369,7 +369,7 @@ fn detail(app: &App, area: Rect, buf: &mut Buffer) {
                 }
                 s
             }
-            None => format!("lox stream  # uuid {}", e.uuid),
+            None => format!("loxli stream  # uuid {}", e.uuid),
         };
         put(
             buf,

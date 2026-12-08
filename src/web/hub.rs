@@ -428,7 +428,7 @@ impl Hub {
             if let Err(e) = self.refresh_house().await
                 && attempt <= 1
             {
-                eprintln!("lox web: {e:#}");
+                eprintln!("loxli web: {e:#}");
             }
             let hub = self.clone();
             let live = self.clone();
@@ -463,8 +463,8 @@ impl Hub {
             };
             if attempt == 1 {
                 match res {
-                    Err(e) => eprintln!("lox web: connection lost: {e}"),
-                    Ok(()) => eprintln!("lox web: the Miniserver closed the connection"),
+                    Err(e) => eprintln!("loxli web: connection lost: {e}"),
+                    Ok(()) => eprintln!("loxli web: the Miniserver closed the connection"),
                 }
             }
             tokio::time::sleep(Duration::from_secs((1u64 << (attempt - 1).min(5)).min(30))).await;
@@ -489,7 +489,7 @@ impl Hub {
                 }
                 _ = save.tick() => {
                     if let Err(e) = self.save() && !std::mem::replace(&mut failed, true) {
-                        eprintln!("lox web: cannot save the activity: {e}");
+                        eprintln!("loxli web: cannot save the activity: {e}");
                     }
                 }
                 Some(first) = touched.recv() => {

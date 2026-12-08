@@ -1,4 +1,4 @@
-//! `lox tui --demo`: a built-in fake Miniserver.
+//! `loxli tui --demo`: a built-in fake Miniserver.
 //!
 //! A synthetic, English-language house (10 rooms, ~50 controls, an energy manager
 //! with PV + battery + wallbox) and a small simulator that reacts to commands and
@@ -1974,7 +1974,7 @@ pub fn loxone_xml_at(st: &Value, v: u8) -> String {
             ),
         ));
     }
-    // a staircase pulse nobody finished wiring: dead logic for `lox config lint`
+    // a staircase pulse nobody finished wiring: dead logic for `loxli config lint`
     let pulse = block_in(
         "Hallway",
         "Monoflop",

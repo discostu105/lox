@@ -44,5 +44,5 @@ Settings `loxl.server.path` and `loxl.server.args` are read from the user settin
 | Setting | Default | |
 |---|---|---|
 | `loxl.server.enable` | `true` | start the language server |
-| `loxl.server.path` | `loxl` | the program: `loxl`, or `lox` |
-| `loxl.server.args` | `["lsp"]` | `["logic", "lsp"]` for `lox` |
+| `loxl.server.path` | `loxl` | the program: `loxl`, or `loxli` |
+| `loxl.server.args` | `["lsp"]` | `["logic", "lsp"]` for `loxli` |

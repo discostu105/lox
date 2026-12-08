@@ -120,7 +120,7 @@ fn path(dir: &Path, id: &str) -> PathBuf {
     dir.join(format!("{id}.json"))
 }
 
-/// All conversations. Old ones are deleted, and what ran when lox ended has
+/// All conversations. Old ones are deleted, and what ran when loxli ended has
 /// stopped.
 pub fn load(dir: &Path) -> BTreeMap<String, Chat> {
     let mut out = BTreeMap::new();
@@ -137,7 +137,7 @@ pub fn load(dir: &Path) -> BTreeMap<String, Chat> {
         for m in &mut chat.messages {
             if m.status == Status::Running {
                 m.status = Status::Stopped;
-                m.note = Some("lox was restarted. Nothing was changed.".into());
+                m.note = Some("loxli was restarted. Nothing was changed.".into());
             }
         }
         out.insert(chat.id.clone(), chat);

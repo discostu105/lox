@@ -54,7 +54,7 @@ pub struct Outside {
 pub struct NewVersion {
     pub from: String,
     pub to: String,
-    /// lox knows the blocks of this version
+    /// loxli knows the blocks of this version
     pub tested: bool,
     /// As the program has it
     #[serde(skip)]
@@ -319,7 +319,8 @@ fn look_at_miniserver(program: &Program, project_file: &Path, out: &mut Outside)
         && config_push::rules_moved(ms, &project, &xml, t)?
     {
         out.changes.push(
-            "The Miniserver says that its automatic rules changed. lox finds no difference.".into(),
+            "The Miniserver says that its automatic rules changed. loxli finds no difference."
+                .into(),
         );
     }
     out.live = Some(Arc::new(live));
@@ -755,7 +756,7 @@ fn compare(project: &Project, project_file: &Path, xml: &[u8], out: &mut Outside
     if out.changes.is_empty() && undone.is_empty() && out.blocked.is_empty() && m.version.is_none()
     {
         out.changes
-            .push("Something that lox does not show in detail".into());
+            .push("Something that loxli does not show in detail".into());
     }
     out.careful = out
         .changes
@@ -766,7 +767,7 @@ fn compare(project: &Project, project_file: &Path, xml: &[u8], out: &mut Outside
     Ok(())
 }
 
-/// A line of `lox config diff` for everyone.
+/// A line of `loxli config diff` for everyone.
 pub fn plain(line: &str) -> String {
     let line = line.trim();
     for (sign, word) in [
@@ -859,7 +860,7 @@ pub fn delicate(a: &LoxoneDoc, b: &LoxoneDoc) -> Result<Vec<String>> {
     }
     let rules = super::rules::differing(a, b);
     if out.is_empty() && rules.is_empty() && lines.iter().all(|l| l.block.is_none()) {
-        out.push("Something that lox cannot name".to_string());
+        out.push("Something that loxli cannot name".to_string());
     }
     let about = |l: &Logic, uuid: &str| {
         l.blocks.get(uuid).is_some_and(|b| {
@@ -951,7 +952,7 @@ pub struct Settled {
     pub warning: Option<String>,
 }
 
-/// Bring the project up to date with the Miniserver, as `lox config merge`
+/// Bring the project up to date with the Miniserver, as `loxli config merge`
 /// does. The Miniserver stays as it is.
 pub fn settle(
     found: &Outside,
@@ -975,7 +976,7 @@ pub fn settle(
     for c in &found.conflicts {
         match choices.get(&c.uuid) {
             Some(Side::Take) if c.can_take => drop(take.insert(c.uuid.clone())),
-            Some(Side::Take) => bail!("lox cannot take over the change of {}.", c.title),
+            Some(Side::Take) => bail!("loxli cannot take over the change of {}.", c.title),
             Some(Side::Keep) => kept.push(c.title.clone()),
             None => bail!("Choose what happens with {}.", c.title),
         }

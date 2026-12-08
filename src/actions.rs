@@ -1,6 +1,6 @@
 //! Shared action layer: user intent → Loxone command strings.
 //!
-//! Both the CLI control commands and `lox tui` go through this module, so the
+//! Both the CLI control commands and `loxli tui` go through this module, so the
 //! two can never disagree about what "blind down" or "set mood" sends.
 
 use anyhow::{Context, Result, bail};
@@ -277,7 +277,7 @@ impl Action {
         }
     }
 
-    /// The equivalent `lox` CLI invocation. PINs are never included.
+    /// The equivalent `loxli` CLI invocation. PINs are never included.
     pub fn to_cli(&self, name: &str, room: Option<&str>) -> String {
         let n = shell_quote(name);
         let r = room
@@ -331,7 +331,7 @@ impl Action {
             Action::Value(v) => format!("input set {n} {}", shell_quote(v)),
             Action::Raw(c) => format!("send {n} {}", shell_quote(c)),
         };
-        format!("lox {body}{r}")
+        format!("loxli {body}{r}")
     }
 
     /// Control types this action applies to (`None` = any type).
@@ -429,7 +429,7 @@ fn check_pct(p: f64, what: &str) -> Result<f64> {
     Ok(p)
 }
 
-// ── Risk on a specific control (shared by the TUI and `lox mcp`) ─────────────
+// ── Risk on a specific control (shared by the TUI and `loxli mcp`) ─────────────
 
 /// What the risk rules need to know about the control an action targets.
 #[derive(Debug, Clone, Copy, Default)]
@@ -516,7 +516,7 @@ pub fn on_confirm_list(
 
 // ── CLI argument parsers (shared with the TUI palette) ────────────────────────
 
-/// `lox blind <name> <action> [pos]`
+/// `loxli blind <name> <action> [pos]`
 pub fn parse_blind(action: &str, pos: Option<f64>) -> Result<Action> {
     let cmd = match action.to_lowercase().as_str() {
         // full travel to the end position, not a jog step
@@ -534,7 +534,7 @@ pub fn parse_blind(action: &str, pos: Option<f64>) -> Result<Action> {
         other => match other.parse::<f64>() {
             Ok(p) => BlindCmd::Position(check_pct(p, "Position")?),
             Err(_) => bail!(
-                "Unknown action '{}'. Use: up (full-up), down (full-down), stop, shade [<0-100>], pos <0-100>; `lox blind --help` lists what each one sends.",
+                "Unknown action '{}'. Use: up (full-up), down (full-down), stop, shade [<0-100>], pos <0-100>; `loxli blind --help` lists what each one sends.",
                 other
             ),
         },
@@ -542,7 +542,7 @@ pub fn parse_blind(action: &str, pos: Option<f64>) -> Result<Action> {
     Ok(Action::Blind(cmd))
 }
 
-/// `lox light mood <name> <plus|minus|off|id>`
+/// `loxli light mood <name> <plus|minus|off|id>`
 pub fn parse_mood(action: &str) -> Result<Action> {
     let cmd = match action.to_lowercase().as_str() {
         "plus" | "next" | "+" => MoodCmd::Plus,
@@ -559,7 +559,7 @@ pub fn parse_mood(action: &str) -> Result<Action> {
     Ok(Action::Mood(cmd))
 }
 
-/// `lox light dim <name> <0-100>`
+/// `loxli light dim <name> <0-100>`
 pub fn parse_dim(level: f64) -> Result<Action> {
     if !(0.0..=100.0).contains(&level) {
         bail!("Dimmer level must be 0-100");
@@ -567,7 +567,7 @@ pub fn parse_dim(level: f64) -> Result<Action> {
     Ok(Action::Dim(level))
 }
 
-/// `lox light color <name> <#RRGGBB|hsv(h,s,v)|temp(b,k)>`
+/// `loxli light color <name> <#RRGGBB|hsv(h,s,v)|temp(b,k)>`
 pub fn parse_color(value: &str) -> Result<Action> {
     if let Some(hex) = value.strip_prefix('#') {
         if hex.len() != 6 || !hex.chars().all(|c| c.is_ascii_hexdigit()) {
@@ -598,7 +598,7 @@ pub fn parse_color(value: &str) -> Result<Action> {
     Ok(Action::Color(compact))
 }
 
-/// `lox gate <name> <open|close|stop>`
+/// `loxli gate <name> <open|close|stop>`
 pub fn parse_gate(action: &str) -> Result<Action> {
     Ok(Action::Gate(match action.to_lowercase().as_str() {
         "open" => GateCmd::Open,
@@ -608,12 +608,12 @@ pub fn parse_gate(action: &str) -> Result<Action> {
     }))
 }
 
-/// `lox thermostat <name> <temp|mode|override> <value> [minutes]`
+/// `loxli thermostat <name> <temp|mode|override> <value> [minutes]`
 pub fn parse_thermostat(action: &str, value: Option<&str>, minutes: Option<u64>) -> Result<Action> {
     let cmd = match action.to_lowercase().as_str() {
         "temp" | "temperature" => {
             let t: f64 = value
-                .ok_or_else(|| anyhow::anyhow!("Usage: lox thermostat <name> temp <°C>"))?
+                .ok_or_else(|| anyhow::anyhow!("Usage: loxli thermostat <name> temp <°C>"))?
                 .parse()
                 .context("Temperature must be a number")?;
             ThermoCmd::ComfortTemp(t)
@@ -621,7 +621,7 @@ pub fn parse_thermostat(action: &str, value: Option<&str>, minutes: Option<u64>)
         "mode" => {
             let m = value.ok_or_else(|| {
                 anyhow::anyhow!(
-                    "Usage: lox thermostat <name> mode <{}>",
+                    "Usage: loxli thermostat <name> mode <{}>",
                     THERMO_MODES.map(|(n, _)| n).join("|")
                 )
             })?;
@@ -634,7 +634,7 @@ pub fn parse_thermostat(action: &str, value: Option<&str>, minutes: Option<u64>)
                     None if matches!(n, "comfort" | "eco" | "economy" | "building-protection") => {
                         bail!(
                             "'{}' is a temperature mode, not an operating mode \
-                             (operating modes: {}); set the target with `lox thermostat <name> temp`",
+                             (operating modes: {}); set the target with `loxli thermostat <name> temp`",
                             n,
                             THERMO_MODES.map(|(n, _)| n).join(", ")
                         )
@@ -651,7 +651,7 @@ pub fn parse_thermostat(action: &str, value: Option<&str>, minutes: Option<u64>)
         "override" => {
             let t: f64 = value
                 .ok_or_else(|| {
-                    anyhow::anyhow!("Usage: lox thermostat <name> override <°C> [minutes]")
+                    anyhow::anyhow!("Usage: loxli thermostat <name> override <°C> [minutes]")
                 })?
                 .parse()
                 .context("Override temperature must be a number")?;
@@ -668,7 +668,7 @@ pub fn parse_thermostat(action: &str, value: Option<&str>, minutes: Option<u64>)
     Ok(Action::Thermostat(cmd))
 }
 
-/// `lox alarm <name> <arm|arm-home|disarm|quit> [--no-motion] [--code PIN]`
+/// `loxli alarm <name> <arm|arm-home|disarm|quit> [--no-motion] [--code PIN]`
 pub fn parse_alarm(action: &str, no_motion: bool, pin: Option<String>) -> Result<Action> {
     let cmd = match action.to_lowercase().as_str() {
         "arm" | "on" => AlarmCmd::Arm { motion: !no_motion },
@@ -683,7 +683,7 @@ pub fn parse_alarm(action: &str, no_motion: bool, pin: Option<String>) -> Result
     Ok(Action::Alarm { cmd, pin })
 }
 
-/// `lox door <name> <lock|unlock|open>`
+/// `loxli door <name> <lock|unlock|open>`
 pub fn parse_door(action: &str) -> Result<Action> {
     Ok(Action::Door(match action.to_lowercase().as_str() {
         "lock" => DoorCmd::Lock,
@@ -696,7 +696,7 @@ pub fn parse_door(action: &str) -> Result<Action> {
     }))
 }
 
-/// `lox intercom <name> <answer|hangup|open>`
+/// `loxli intercom <name> <answer|hangup|open>`
 pub fn parse_intercom(action: &str) -> Result<Action> {
     Ok(Action::Intercom(match action.to_lowercase().as_str() {
         "answer" => IntercomCmd::Answer,
@@ -709,7 +709,7 @@ pub fn parse_intercom(action: &str) -> Result<Action> {
     }))
 }
 
-/// `lox charger <name> <start|stop|pause> [--limit kWh]`
+/// `loxli charger <name> <start|stop|pause> [--limit kWh]`
 pub fn parse_charger(action: &str, limit: Option<f64>) -> Result<Action> {
     Ok(Action::Charger(match action.to_lowercase().as_str() {
         "start" => ChargerCmd::Start(limit),
@@ -935,12 +935,12 @@ mod tests {
             parse_blind("pos", Some(30.0))
                 .unwrap()
                 .to_cli("Blind South", Some("Living room")),
-            "lox blind \"Blind South\" pos 30 -r \"Living room\""
+            "loxli blind \"Blind South\" pos 30 -r \"Living room\""
         );
-        assert_eq!(Action::On.to_cli("Terrace", None), "lox on Terrace");
+        assert_eq!(Action::On.to_cli("Terrace", None), "loxli on Terrace");
         assert_eq!(
             parse_mood("777").unwrap().to_cli("Ceiling", None),
-            "lox light mood Ceiling 777"
+            "loxli light mood Ceiling 777"
         );
         assert_eq!(shell_quote("a\"b"), "\"a\\\"b\"");
     }

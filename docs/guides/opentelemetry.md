@@ -21,7 +21,7 @@ Push metrics, logs, and traces to any OTLP-compatible backend.
 
 ## Overview
 
-`lox otel` exports your smart home data via the OpenTelemetry Protocol (OTLP) to backends like Dynatrace, Datadog, Grafana Cloud, Prometheus, or any OTLP-compatible collector.
+`loxli otel` exports your smart home data via the OpenTelemetry Protocol (OTLP) to backends like Dynatrace, Datadog, Grafana Cloud, Prometheus, or any OTLP-compatible collector.
 
 ### What gets exported
 
@@ -80,20 +80,20 @@ Run as a daemon that pushes data at regular intervals:
 
 ```bash
 # Push metrics + logs + traces every 30 seconds
-lox otel serve --endpoint http://localhost:4318 --interval 30s
+loxli otel serve --endpoint http://localhost:4318 --interval 30s
 
 # With auth header (Dynatrace, Datadog, etc.)
-lox otel serve --endpoint https://otlp.example.com:4318 \
+loxli otel serve --endpoint https://otlp.example.com:4318 \
   --header "Authorization=Bearer xxx" --interval 1m
 
 # Filter by room or control type
-lox otel serve --endpoint ... --room "Kitchen" --type LightControllerV2
+loxli otel serve --endpoint ... --room "Kitchen" --type LightControllerV2
 
 # Metrics only (disable logs and traces)
-lox otel serve --endpoint ... --no-logs --no-traces
+loxli otel serve --endpoint ... --no-logs --no-traces
 
 # Metrics + logs only
-lox otel serve --endpoint ... --no-traces
+loxli otel serve --endpoint ... --no-traces
 ```
 
 | Flag | Description |
@@ -113,25 +113,25 @@ For cron jobs or periodic collection:
 
 ```bash
 # Push once and exit
-lox otel push --endpoint http://localhost:4318
+loxli otel push --endpoint http://localhost:4318
 
 # Metrics only
-lox otel push --endpoint http://localhost:4318 --no-logs
+loxli otel push --endpoint http://localhost:4318 --no-logs
 ```
 
 Resource attributes: `service.name=loxone-miniserver`, `service.version` and `host.name` (the configured host); with
-`serial` set in the config (`lox setup set --serial …`), also `device.id`.
+`serial` set in the config (`loxli setup set --serial …`), also `device.id`.
 
 ## Kubernetes
 
-[`k8s/deployment.yaml`](https://github.com/discostu105/lox/blob/main/k8s/deployment.yaml) runs `lox otel serve` as a
+[`k8s/deployment.yaml`](https://github.com/discostu105/loxli/blob/main/k8s/deployment.yaml) runs `loxli otel serve` as a
 Deployment, with the connection settings from a secret
-([`k8s/secret.yaml`](https://github.com/discostu105/lox/blob/main/k8s/secret.yaml)). The
-`ghcr.io/discostu105/lox` image contains only the binary.
+([`k8s/secret.yaml`](https://github.com/discostu105/loxli/blob/main/k8s/secret.yaml)). The
+`ghcr.io/discostu105/loxli` image contains only the binary.
 
 ## Cron example
 
 ```bash
 # Push metrics every 5 minutes
-*/5 * * * * /usr/local/bin/lox otel push --endpoint http://localhost:4318
+*/5 * * * * /usr/local/bin/loxli otel push --endpoint http://localhost:4318
 ```

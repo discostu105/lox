@@ -1,5 +1,5 @@
-//! `lox energy`: meter readings, the energy flow (`lox energy flow`) and the
-//! meters ranked by current power (`lox energy --top`).
+//! `loxli energy`: meter readings, the energy flow (`loxli energy flow`) and the
+//! meters ranked by current power (`loxli energy --top`).
 
 use anyhow::Result;
 use clap::Subcommand;

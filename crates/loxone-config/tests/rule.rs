@@ -1010,7 +1010,7 @@ fn the_container_watches_the_weather_day_and_daylight() {
     assert_eq!(input(&sun), input(&out));
 }
 
-// `lox config merge`: rules edited in the app become source again.
+// `loxli config merge`: rules edited in the app become source again.
 
 const MERGE_EXTERNS: &str = "extern pumpe = PushButton(title: \"Pumpe\")\n\
                              extern abdeckung = PButtonT(title: \"Abdeckung\")\n\

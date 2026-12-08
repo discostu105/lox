@@ -53,19 +53,19 @@ pub struct Config {
     /// Enable SSL certificate verification (default: false for Miniserver self-signed certs)
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub verify_ssl: Option<bool>,
-    /// Path to a git repository for config version tracking (`lox config init`)
+    /// Path to a git repository for config version tracking (`loxli config init`)
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub config_repo: Option<String>,
-    /// Controls whose on/off/pulse/raw commands `lox mcp` always asks the user to
+    /// Controls whose on/off/pulse/raw commands `loxli mcp` always asks the user to
     /// confirm, on top of doors, gates and the alarm: UUIDs, aliases, or names
     /// (case-insensitive substring, optionally `"Name [Room]"`), e.g. a pool cover.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub confirm: Vec<String>,
-    /// The `lox mcp serve` profile to use when neither `--profile` nor
+    /// The `loxli mcp serve` profile to use when neither `--profile` nor
     /// `LOX_MCP_PROFILE` names one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mcp_profile: Option<String>,
-    /// Named `lox mcp` profiles: tools and controls an MCP server started with
+    /// Named `loxli mcp` profiles: tools and controls an MCP server started with
     /// `--profile <name>` may not use.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub mcp_profiles: BTreeMap<String, McpProfile>,
@@ -92,7 +92,7 @@ pub struct Config {
     pub is_local: bool,
 }
 
-/// A `lox mcp` profile as written in the config (`mcp_profiles:`). What a
+/// A `loxli mcp` profile as written in the config (`mcp_profiles:`). What a
 /// profile means is decided in `src/mcp/profile.rs`.
 #[derive(Debug, Serialize, Deserialize, Clone, Default, PartialEq)]
 #[serde(deny_unknown_fields)]
@@ -338,7 +338,7 @@ impl Config {
         // 3. Global config (flat or multi-context)
         let path = Self::path();
         let content = fs::read_to_string(&path).with_context(
-            || "Config not found. Run: lox setup set --host ... --user ... --pass ...",
+            || "Config not found. Run: loxli setup set --host ... --user ... --pass ...",
         )?;
 
         // Detect format: if the YAML has a "contexts" key, it's multi-context
@@ -368,12 +368,12 @@ impl Config {
         let ctx_name = ctx_flag
             .map(String::from)
             .or(global.active_context)
-            .context("No active context set. Run: lox ctx use <name>")?;
+            .context("No active context set. Run: loxli ctx use <name>")?;
 
         let entry = global
             .contexts
             .get(&ctx_name)
-            .with_context(|| format!("Context '{}' not found. Run: lox ctx list", ctx_name))?;
+            .with_context(|| format!("Context '{}' not found. Run: loxli ctx list", ctx_name))?;
 
         let data_dir = Self::context_data_dir(&ctx_name);
         let mut cfg = entry.clone().into_config(&ctx_name, data_dir);
@@ -391,7 +391,7 @@ impl Config {
         }
     }
 
-    /// The config to change with `lox setup set`: the loaded one, or an
+    /// The config to change with `loxli setup set`: the loaded one, or an
     /// empty one when there is no config file yet. A file that exists but
     /// does not load is an error, so saving never replaces it.
     pub fn load_or_new() -> Result<Self> {
@@ -480,7 +480,7 @@ impl GlobalConfig {
             .with_context(|| format!("{} is not valid YAML", path.display()))?;
         if value.get("contexts").is_none() {
             bail!(
-                "{} holds one Miniserver without a context name. Run `lox ctx migrate` first.",
+                "{} holds one Miniserver without a context name. Run `loxli ctx migrate` first.",
                 path.display()
             );
         }
@@ -515,7 +515,7 @@ impl GlobalConfig {
     pub fn load_flat_config() -> Result<Config> {
         let path = Config::path();
         let content = fs::read_to_string(&path).with_context(
-            || "Config not found. Run: lox setup set --host ... --user ... --pass ...",
+            || "Config not found. Run: loxli setup set --host ... --user ... --pass ...",
         )?;
         let value: serde_yaml::Value = serde_yaml::from_str(&content)?;
         if value.get("contexts").is_some() {

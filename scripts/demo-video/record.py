@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Record `lox tui --demo` following script.toml into an asciicast v2 file.
+"""Record `loxli tui --demo` following script.toml into an asciicast v2 file.
 
 The TUI runs in a pseudo-terminal of a fixed size. Keys are sent on a fixed
 schedule, and all output is logged with timestamps. Captions and key presses go
@@ -65,7 +65,7 @@ def main() -> None:
     cfg = tomllib.loads(script.read_text())
     term = cfg["terminal"]
     cols, rows = term["cols"], term["rows"]
-    binary = ROOT / term.get("binary", "target/release/lox")
+    binary = ROOT / term.get("binary", "target/release/loxli")
     args = [str(binary), *term.get("args", ["tui", "--demo"])]
     key_gap = cfg.get("timing", {}).get("key_gap", 0.35)
     type_gap = cfg.get("timing", {}).get("type_gap", 0.09)
@@ -146,7 +146,7 @@ def main() -> None:
         "height": rows,
         "timestamp": int(time.time()),
         "env": {"TERM": "xterm-256color"},
-        "title": cfg.get("title", "lox tui"),
+        "title": cfg.get("title", "loxli tui"),
     }
     with out.open("w") as f:
         f.write(json.dumps(header) + "\n")

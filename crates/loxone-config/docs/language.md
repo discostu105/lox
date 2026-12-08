@@ -809,7 +809,7 @@ the lockfile keeps it. Pair it with a Tree search in Loxone Config.
 - **Its I/O** is declared by `iname:` (`I1`, `AI1`, `AQ1`, …) with
   `device:` naming it. The title is the kind's English default when the
   declaration gives none.
-- **Not paired yet:** `loxl compile` and `lox config push` print a note
+- **Not paired yet:** `loxl compile` and `loxli config push` print a note
   for each such device. How the Miniserver runs a device it has not
   searched for is untested.
 - **Deleting** it takes `removed <slug>`; without it, a declaration

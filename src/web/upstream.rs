@@ -257,7 +257,7 @@ pub fn merge(edit: &Edit, theirs: &str, choice: Option<Side>) -> Result<Option<S
             let _ = std::fs::remove_dir_all(&self.0);
         }
     }
-    let dir = Dir(std::env::temp_dir().join(format!("lox-{}", uuid::Uuid::new_v4().simple())));
+    let dir = Dir(std::env::temp_dir().join(format!("loxli-{}", uuid::Uuid::new_v4().simple())));
     loxone_client::private_file::create_dir_all(&dir.0)?;
     for (name, text) in [
         ("mine", edit.after.as_str()),

@@ -78,7 +78,7 @@ fn controls_json(controls: &[Control]) -> Vec<Value> {
         .collect()
 }
 
-/// The `lox ls` table; with `values` (one per control) a VALUE column.
+/// The `loxli ls` table; with `values` (one per control) a VALUE column.
 fn controls_table(controls: &[Control], values: Option<&[String]>, header: bool) -> String {
     let mut out = String::new();
     match values {
@@ -137,7 +137,7 @@ pub fn cmd_get(ctx: &RunContext, name_or_uuid: String, room: Option<String>) -> 
     Ok(())
 }
 
-/// `lox get -o json`: the control, its value and the blind states it has.
+/// `loxli get -o json`: the control, its value and the blind states it has.
 fn get_json(ctrl: &Control, xml: &str) -> Value {
     let mut result = serde_json::json!({
         "name": ctrl.name, "uuid": ctrl.uuid,
@@ -171,7 +171,7 @@ fn blind_info(ctrl: &Control, xml: &str) -> Option<crate::blind::BlindInfo> {
     crate::blind::BlindState::from_all_xml(xml).map(|s| s.info())
 }
 
-/// `lox get`: the control, its value and code, blind states and the named
+/// `loxli get`: the control, its value and code, blind states and the named
 /// outputs (`n1`/`v1`, …) of its `/all` answer.
 fn get_text(ctrl: &Control, xml: &str) -> String {
     let mut out = String::new();
@@ -230,7 +230,7 @@ pub fn cmd_info(ctx: &RunContext, name_or_uuid: String, room: Option<String>) ->
     Ok(())
 }
 
-/// `lox info`: the control with its value, sub-controls, states, moods and
+/// `loxli info`: the control with its value, sub-controls, states, moods and
 /// statistic outputs, from its structure entry and its `/all` answer.
 fn info_text(ctrl: &Control, ctrl_json: &Value, xml: &str) -> String {
     let mut out = String::new();
@@ -315,7 +315,7 @@ pub fn cmd_watch(_ctx: &RunContext, name_or_uuid: String, interval: u64) -> Resu
     }
 }
 
-/// `lox stream --reconnect`: wait between attempts, doubling up to the max.
+/// `loxli stream --reconnect`: wait between attempts, doubling up to the max.
 const RECONNECT_MIN_SECS: u64 = 1;
 const RECONNECT_MAX_SECS: u64 = 30;
 /// First wait after the Miniserver announced it is going offline: it may
@@ -1301,9 +1301,9 @@ fn history_table(h: &History) -> String {
 pub(crate) enum AutopilotCmd {
     /// List the rules in the program file: active, and whether their JSON is valid
     ///
-    /// Reads the config like `lox config` does (config repo or cached download;
+    /// Reads the config like `loxli config` does (config repo or cached download;
     /// `--at`, `--file`, `--download`). Rules edited in the app since the last
-    /// upload may differ: see `lox autopilot changed`.
+    /// upload may differ: see `loxli autopilot changed`.
     #[command(alias = "list")]
     Ls {
         #[command(flatten)]
@@ -1374,7 +1374,7 @@ pub fn cmd_autopilot(ctx: &RunContext, action: AutopilotCmd) -> Result<()> {
     Ok(())
 }
 
-/// `lox autopilot changed -o json`; `why` adds what `--explain` found.
+/// `loxli autopilot changed -o json`; `why` adds what `--explain` found.
 fn changed_json(
     secs: i64,
     at: Option<chrono::DateTime<chrono::Local>>,
@@ -1419,7 +1419,7 @@ fn changed_text(
     out
 }
 
-/// `lox autopilot state -o json`, with the number of the rule's runs in the
+/// `loxli autopilot state -o json`, with the number of the rule's runs in the
 /// history.
 fn last_run_json(last: Option<&AutopilotRun>, name_or_uuid: &str, runs: usize) -> Value {
     serde_json::json!({
@@ -1430,7 +1430,7 @@ fn last_run_json(last: Option<&AutopilotRun>, name_or_uuid: &str, runs: usize) -
     })
 }
 
-/// `lox autopilot state`: a rule's last run, or that the history lacks it.
+/// `loxli autopilot state`: a rule's last run, or that the history lacks it.
 fn last_run_text(last: Option<&AutopilotRun>, name_or_uuid: &str) -> String {
     match last {
         Some(r) => format!("Rule:     {}\nLast run: {}\n", r.name, r.time),
@@ -1441,7 +1441,7 @@ fn last_run_text(last: Option<&AutopilotRun>, name_or_uuid: &str) -> String {
     }
 }
 
-/// The `lox autopilot ls` table, with a count line and the broken rules.
+/// The `loxli autopilot ls` table, with a count line and the broken rules.
 fn rules_table(rules: &[crate::logic::AutopilotRuleInfo], label: &str, header: bool) -> String {
     if rules.is_empty() {
         return format!("No automatic rules in {label}.\n");
@@ -1486,7 +1486,7 @@ fn rules_table(rules: &[crate::logic::AutopilotRuleInfo], label: &str, header: b
     out
 }
 
-/// What `lox autopilot changed --explain` found: the newest program file
+/// What `loxli autopilot changed --explain` found: the newest program file
 /// against a baseline, and the pending custom changes.
 struct ChangeReport {
     /// The newest program file in /prog

@@ -1,0 +1,4 @@
+- **lox is now loxli.** The command, the release files, the Homebrew formula and the repository have the new name
+  - Homebrew also installs `lox` as a link, and releases still include the `lox-…` files
+  - `~/.lox`, `lox.toml`, the `LOX_*` variables and Lox Logic keep their names
+  - The Docker image is now `ghcr.io/discostu105/loxli`, with the binary at `/loxli`. `ghcr.io/discostu105/lox` gets no more updates

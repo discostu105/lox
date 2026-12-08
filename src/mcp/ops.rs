@@ -23,7 +23,7 @@ use crate::util::json_val_str;
 use loxone_client::client::{Control, LoxClient};
 
 /// The Miniserver client together with the config it was built from: the
-/// tools need both, lox's settings (confirm list, scenes, config repo) and
+/// tools need both, loxli's settings (confirm list, scenes, config repo) and
 /// the client. Derefs to the client.
 ///
 /// Under a profile that denies controls, the client's structure no longer
@@ -371,7 +371,7 @@ pub struct ActionResult {
     pub action: String,
     /// Loxone commands sent (or that would be sent); PINs are masked
     pub commands: Vec<String>,
-    /// The equivalent `lox` command line
+    /// The equivalent `loxli` command line
     pub cli: String,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub dry_run: bool,

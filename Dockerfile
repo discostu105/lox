@@ -6,7 +6,7 @@ RUN apt-get update && \
 RUN rustup target add x86_64-unknown-linux-musl aarch64-unknown-linux-musl
 
 WORKDIR /src
-# The workspace: the lox package and the two library crates it builds from
+# The workspace: the loxli package and the two library crates it builds from
 COPY Cargo.toml Cargo.lock ./
 COPY src/ src/
 COPY crates/ crates/
@@ -22,9 +22,9 @@ RUN case "${TARGETARCH}" in \
       *)     echo "unsupported arch: ${TARGETARCH}" && exit 1 ;; \
     esac && \
     cargo build --release --target "${TARGET}" && \
-    cp "target/${TARGET}/release/lox" /lox
+    cp "target/${TARGET}/release/loxli" /loxli
 
 FROM scratch
-COPY --from=builder /lox /lox
+COPY --from=builder /loxli /loxli
 ENV HOME=/root
-ENTRYPOINT ["/lox"]
+ENTRYPOINT ["/loxli"]

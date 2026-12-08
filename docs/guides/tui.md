@@ -8,10 +8,10 @@ nav_order: 1
 # Terminal UI
 {: .no_toc }
 
-`lox tui` is a full-screen, keyboard-first live view of your installation — btop for your house.
+`loxli tui` is a full-screen, keyboard-first live view of your installation — btop for your house.
 {: .fs-5 .fw-300 }
 
-![lox tui --demo]({{ site.baseurl }}/media/lox-tui-demo.gif)
+![loxli tui --demo]({{ site.baseurl }}/media/lox-tui-demo.gif)
 
 ## Table of contents
 {: .no_toc .text-delta }
@@ -24,12 +24,12 @@ nav_order: 1
 ## Start
 
 ```bash
-lox tui                        # the current context, on the screen you left last
-lox tui --demo                 # a simulated house, no Miniserver needed: try this first
-lox tui --screen energy        # start on: home | rooms | events | energy | system | sites
-lox tui -r Küche               # Rooms, with a room selected
-lox tui --read-only            # wall display or screen sharing: nothing is ever sent
-lox --ctx office tui           # another Miniserver (switch live with C or on Sites)
+loxli tui                        # the current context, on the screen you left last
+loxli tui --demo                 # a simulated house, no Miniserver needed: try this first
+loxli tui --screen energy        # start on: home | rooms | events | energy | system | sites
+loxli tui -r Küche               # Rooms, with a room selected
+loxli tui --read-only            # wall display or screen sharing: nothing is ever sent
+loxli --ctx office tui           # another Miniserver (switch live with C or on Sites)
 ```
 
 | Flag | Effect |
@@ -58,16 +58,16 @@ light on?*), `c` its **history chart** (6 h to a year, with period compare).
 | Key | Action |
 |:----|:-------|
 | `?` | The keys for where you are (every pane's border also shows the ones in reach) |
-| `:` or `Ctrl-K` | Palette: fuzzy go-to for rooms, controls, scenes, and any `lox` command |
+| `:` or `Ctrl-K` | Palette: fuzzy go-to for rooms, controls, scenes, and any `loxli` command |
 | `␣` | Primary action (toggle, open/close) |
 | `+` `-` `=` | Step up, step down, set an exact value |
 | `m` / `a` | Pick a mood or mode / all actions |
-| `y` | Copy the equivalent `lox` command, for scripts |
+| `y` | Copy the equivalent `loxli` command, for scripts |
 | `*` | Pin to Home |
 | `Esc` | Back one step: never quits |
 | `q` | Close the popup; on a screen, quit |
 
-All keys: [COMMANDS.md › Terminal UI](https://github.com/discostu105/lox/blob/main/COMMANDS.md#keys).
+All keys: [COMMANDS.md › Terminal UI](https://github.com/discostu105/loxli/blob/main/COMMANDS.md#keys).
 
 ## Config history
 

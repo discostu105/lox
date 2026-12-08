@@ -95,7 +95,7 @@ pub fn cmd_setup(ctx: &RunContext, action: SetupCmd) -> Result<()> {
     Ok(())
 }
 
-/// After `lox setup set` changed the host or the user: drop the structure
+/// After `loxli setup set` changed the host or the user: drop the structure
 /// cache and the token, which belong to the Miniserver and user before.
 fn forget_other_miniserver(cfg: &Config, host_before: &str, user_before: &str) {
     if cfg.data_dir.as_os_str().is_empty() {
@@ -109,7 +109,7 @@ fn forget_other_miniserver(cfg: &Config, host_before: &str, user_before: &str) {
     }
 }
 
-/// `lox setup show`: the connection settings, the password redacted.
+/// `loxli setup show`: the connection settings, the password redacted.
 fn setup_text(cfg: &Config) -> String {
     let mut out = String::new();
     let _ = writeln!(out, "host:   {}", cfg.host);
@@ -181,7 +181,7 @@ pub fn cmd_alias(ctx: &RunContext, action: AliasCmd) -> Result<()> {
 
 fn aliases_table(aliases: &HashMap<String, String>, header: bool) -> String {
     if aliases.is_empty() {
-        return "No aliases. Add with: lox alias add <name> <uuid>\n".to_string();
+        return "No aliases. Add with: loxli alias add <name> <uuid>\n".to_string();
     }
     let mut out = String::new();
     if header {
@@ -246,10 +246,10 @@ pub fn cmd_scene(_ctx: &RunContext, action: SceneCmd) -> Result<()> {
     Ok(())
 }
 
-/// `lox scene ls`: the scenes as (name, description).
+/// `loxli scene ls`: the scenes as (name, description).
 fn scenes_text(scenes: &[(String, String)]) -> String {
     if scenes.is_empty() {
-        return "No scenes. Create: lox scene new <name>\n".to_string();
+        return "No scenes. Create: loxli scene new <name>\n".to_string();
     }
     let mut out = String::new();
     for (name, desc) in scenes {
@@ -315,7 +315,7 @@ pub fn cmd_cache(ctx: &RunContext, action: CacheCmd) -> Result<()> {
     Ok(())
 }
 
-/// `lox cache info` for a cache file of `size` bytes and `age`; valid for 24 h.
+/// `loxli cache info` for a cache file of `size` bytes and `age`; valid for 24 h.
 fn cache_info_text(cache: &Path, size: u64, age: Duration) -> String {
     let mut out = String::new();
     let _ = writeln!(out, "Cache: {:?}", cache);
@@ -390,7 +390,7 @@ pub fn cmd_token(ctx: &RunContext, action: TokenCmd) -> Result<()> {
         }
         TokenCmd::Info => match token::TokenStore::load_for(&cfg.connection()) {
             Some(ts) => print!("{}", token_info_text(&ts, unix_now())),
-            None => println!("No token saved. Using Basic Auth. Run: lox token fetch"),
+            None => println!("No token saved. Using Basic Auth. Run: loxli token fetch"),
         },
         TokenCmd::Clear => {
             let path = cfg.token_path();
@@ -403,7 +403,7 @@ pub fn cmd_token(ctx: &RunContext, action: TokenCmd) -> Result<()> {
         }
         TokenCmd::Check => {
             let ts = token::TokenStore::load_for(&cfg.connection())
-                .ok_or_else(|| anyhow::anyhow!("No token saved. Run: lox token fetch"))?;
+                .ok_or_else(|| anyhow::anyhow!("No token saved. Run: loxli token fetch"))?;
             let lox = cfg.client()?;
             // Hash the token with the key for the check endpoint
             let hash = token::hash_token(&ts.token, &ts.key);
@@ -423,7 +423,7 @@ pub fn cmd_token(ctx: &RunContext, action: TokenCmd) -> Result<()> {
         }
         TokenCmd::Refresh => {
             let ts = token::TokenStore::load_for(&cfg.connection())
-                .ok_or_else(|| anyhow::anyhow!("No token saved. Run: lox token fetch"))?;
+                .ok_or_else(|| anyhow::anyhow!("No token saved. Run: loxli token fetch"))?;
             let lox = cfg.client()?;
             let hash = token::hash_token(&ts.token, &ts.key);
             let resp = lox.get_json(&format!("/jdev/sys/refreshtoken/{}/{}", hash, cfg.user))?;
@@ -453,7 +453,7 @@ pub fn cmd_token(ctx: &RunContext, action: TokenCmd) -> Result<()> {
         }
         TokenCmd::Revoke => {
             let ts = token::TokenStore::load_for(&cfg.connection())
-                .ok_or_else(|| anyhow::anyhow!("No token saved. Run: lox token fetch"))?;
+                .ok_or_else(|| anyhow::anyhow!("No token saved. Run: loxli token fetch"))?;
             let lox = cfg.client()?;
             let hash = token::hash_token(&ts.token, &ts.key);
             let resp = lox.get_json(&format!("/jdev/sys/killtoken/{}/{}", hash, cfg.user))?;
@@ -475,7 +475,7 @@ fn unix_now() -> u64 {
         .as_secs()
 }
 
-/// `lox token info` at unix time `now`: the token shortened, and how long it
+/// `loxli token info` at unix time `now`: the token shortened, and how long it
 /// stays valid.
 fn token_info_text(ts: &token::TokenStore, now: u64) -> String {
     let mut out = String::new();
@@ -494,7 +494,7 @@ fn token_info_text(ts: &token::TokenStore, now: u64) -> String {
     if ts.is_valid() {
         let _ = writeln!(out, "Status: ✓ valid ({} days remaining)", days_left);
     } else {
-        let _ = writeln!(out, "Status: ⚠ expired — run: lox token fetch");
+        let _ = writeln!(out, "Status: ⚠ expired — run: loxli token fetch");
     }
     out
 }
@@ -551,7 +551,7 @@ pub(crate) enum ConfigCmd {
         /// config must still be exactly it
         #[arg(long, value_name = "FILE")]
         patched_from: Option<String>,
-        /// Delete managed blocks missing from the module (see `lox logic help`)
+        /// Delete managed blocks missing from the module (see `loxli logic help`)
         #[arg(long)]
         allow_removals: bool,
         /// Accept a base saved by a new Loxone Config release (its exact version)
@@ -611,7 +611,7 @@ pub(crate) enum ConfigCmd {
     /// Upload a config to the Miniserver via FTP (dangerous — requires --force)
     ///
     /// The ZIP goes to /prog/sps_new.zip, which the Miniserver loads on its
-    /// next start (`lox reboot`). It then deletes its custom changes: what the
+    /// next start (`loxli reboot`). It then deletes its custom changes: what the
     /// app, the web UI or the API changed and Loxone Config has not saved (light
     /// moods, timers, rules). The upload lists them first.
     Upload {
@@ -622,14 +622,14 @@ pub(crate) enum ConfigCmd {
         force: bool,
     },
     /// List the users of a config file: NFC tags, access codes, groups and
-    /// access rights (live users: `lox user ls`)
+    /// access rights (live users: `loxli user ls`)
     Users {
-        /// Path to a .Loxone XML file (from `lox config extract`) or a backup ZIP
+        /// Path to a .Loxone XML file (from `loxli config extract`) or a backup ZIP
         file: String,
     },
     /// List hardware devices from a .Loxone config file
     Devices {
-        /// Path to a .Loxone XML file (from `lox config extract`)
+        /// Path to a .Loxone XML file (from `loxli config extract`)
         file: String,
     },
     /// What changed in the logic: blocks, parameters and wires, page by page
@@ -722,7 +722,7 @@ pub(crate) enum ConfigCmd {
     /// Restore a previous config version from git and upload to Miniserver
     ///
     /// Uploaded as /prog/sps_new.zip, which the Miniserver loads on its next
-    /// start (`lox reboot`).
+    /// start (`loxli reboot`).
     Restore {
         /// Git commit hash to restore from
         commit: String,
@@ -825,7 +825,7 @@ pub fn cmd_config(ctx: &RunContext, action: ConfigCmd) -> Result<()> {
         ConfigCmd::Devices { file } => {
             if file.ends_with(".zip") {
                 bail!(
-                    "Expected a .Loxone XML file. Run `lox config extract {}` first.",
+                    "Expected a .Loxone XML file. Run `loxli config extract {}` first.",
                     file
                 );
             }
@@ -867,7 +867,7 @@ pub fn cmd_config(ctx: &RunContext, action: ConfigCmd) -> Result<()> {
             let ms = (!cfg.serial.is_empty()).then_some(cfg.serial.as_str());
             let output = gitops::log(config_repo(&cfg)?, ms, count)?;
             if output.is_empty() {
-                println!("No config history yet. Run `lox config pull` first.");
+                println!("No config history yet. Run `loxli config pull` first.");
             } else {
                 println!("{}", output);
             }
@@ -880,15 +880,15 @@ pub fn cmd_config(ctx: &RunContext, action: ConfigCmd) -> Result<()> {
     Ok(())
 }
 
-/// The config repo of `lox config init`.
+/// The config repo of `loxli config init`.
 fn config_repo(cfg: &Config) -> Result<&Path> {
     cfg.config_repo
         .as_deref()
         .map(Path::new)
-        .context("No config repo configured. Run `lox config init <path>` first.")
+        .context("No config repo configured. Run `loxli config init <path>` first.")
 }
 
-/// `lox config ls`: the program files in /prog, newest first.
+/// `loxli config ls`: the program files in /prog, newest first.
 fn config_ls(ctx: &RunContext) -> Result<()> {
     let cfg = Config::load()?;
     let backups = ftp::list_backups(&cfg.connection())?;
@@ -933,7 +933,7 @@ fn backups_table(backups: &[ftp::BackupInfo]) -> String {
     out
 }
 
-/// `lox config download`: the newest program file, with `extract` also as
+/// `loxli config download`: the newest program file, with `extract` also as
 /// `.Loxone` XML.
 fn config_download(save_as: Option<String>, extract: bool) -> Result<()> {
     let cfg = Config::load()?;
@@ -975,7 +975,7 @@ fn decompressed_line(zip_len: usize, xml_len: usize, xml_path: &str) -> String {
     )
 }
 
-/// `lox config extract`: a config ZIP's `sps0.LoxCC` as `.Loxone` XML.
+/// `loxli config extract`: a config ZIP's `sps0.LoxCC` as `.Loxone` XML.
 fn config_extract(file: &str, save_as: Option<String>) -> Result<()> {
     let zip_data = fs::read(file).with_context(|| format!("Cannot read {}", file))?;
     eprintln!("Extracting sps0.LoxCC...");
@@ -990,7 +990,7 @@ fn config_extract(file: &str, save_as: Option<String>) -> Result<()> {
     Ok(())
 }
 
-/// What `lox config compress` wrote.
+/// What `loxli config compress` wrote.
 struct CompressReport {
     input: String,
     template: Option<String>,
@@ -1037,7 +1037,7 @@ fn config_compress(
     let xml = fs::read(file).with_context(|| format!("Cannot read {}", file))?;
     if xml.starts_with(b"PK\x03\x04") || xml.starts_with(&archive::LOXCC_MAGIC.to_le_bytes()) {
         bail!(
-            "{} is already compressed. Expected a .Loxone XML file (`lox config extract` makes one).",
+            "{} is already compressed. Expected a .Loxone XML file (`loxli config extract` makes one).",
             file
         );
     }
@@ -1067,7 +1067,7 @@ fn config_compress(
     })
 }
 
-/// `lox config upload`: a config ZIP as /prog/sps_new.zip (only with `force`).
+/// `loxli config upload`: a config ZIP as /prog/sps_new.zip (only with `force`).
 fn config_upload(file: &str, force: bool) -> Result<()> {
     let data = fs::read(file).with_context(|| format!("Cannot read {}", file))?;
     // The Miniserver starts from whatever sps_new.zip holds.
@@ -1075,7 +1075,7 @@ fn config_upload(file: &str, force: bool) -> Result<()> {
         Ok(xml) => xml,
         Err(e) => bail!(
             "{} is not a config ZIP ({:#}). A .Loxone file becomes one with \
-             `lox config compress FILE --template DOWNLOAD.zip`.",
+             `loxli config compress FILE --template DOWNLOAD.zip`.",
             file,
             e
         ),
@@ -1106,11 +1106,11 @@ fn config_upload(file: &str, force: bool) -> Result<()> {
     );
     ftp::upload_config(&cfg.connection(), &data)?;
     println!("Upload complete.");
-    println!("Reboot the Miniserver to load it: lox reboot");
+    println!("Reboot the Miniserver to load it: loxli reboot");
     Ok(())
 }
 
-/// The `lox config users` table, with a count line.
+/// The `loxli config users` table, with a count line.
 fn users_table(users: &[loxone_xml::LoxUser], header: bool) -> String {
     let mut out = String::new();
     let nfc_count = users.iter().filter(|u| u.nfc).count();
@@ -1143,7 +1143,7 @@ fn users_table(users: &[loxone_xml::LoxUser], header: bool) -> String {
     out
 }
 
-/// `lox config devices`: Tree, LoxAIR and network devices, a section each.
+/// `loxli config devices`: Tree, LoxAIR and network devices, a section each.
 fn devices_text(devices: &[loxone_xml::LoxDevice]) -> String {
     let on = |bus: loxone_xml::DeviceBus| -> Vec<&loxone_xml::LoxDevice> {
         devices.iter().filter(|d| d.bus == bus).collect()
@@ -1195,7 +1195,7 @@ fn devices_text(devices: &[loxone_xml::LoxDevice]) -> String {
     out
 }
 
-/// `lox config init`: a git repo for the config history, its path saved in
+/// `loxli config init`: a git repo for the config history, its path saved in
 /// the config.
 fn config_init(path: &str) -> Result<()> {
     let cfg = Config::load()?;
@@ -1219,7 +1219,7 @@ fn config_init(path: &str) -> Result<()> {
     let saved = cfg.save()?;
     println!("Config repo initialized at {}", repo.display());
     println!("Saved repo path to {}", saved.display());
-    println!("\nNext: run `lox config pull` to download and commit the current config.");
+    println!("\nNext: run `loxli config pull` to download and commit the current config.");
     Ok(())
 }
 

@@ -1,5 +1,5 @@
 //! Users, access rights, devices and a summary of a program file
-//! (`.Loxone` XML), shaped the way `lox` lists and checks them. The parsing
+//! (`.Loxone` XML), shaped the way `loxli` lists and checks them. The parsing
 //! is loxone-config's ([`loxone_config::LoxoneDoc`], [`loxone_config::access`]); this module only maps
 //! its model onto these views.
 
@@ -10,7 +10,7 @@ use std::collections::HashMap;
 
 // ── Users ──
 
-/// A user of the program file, as `lox config users` lists it.
+/// A user of the program file, as `loxli config users` lists it.
 #[derive(Debug, Serialize)]
 pub struct LoxUser {
     pub name: String,

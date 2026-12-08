@@ -327,7 +327,7 @@ impl Turn {
 
     fn workspace(&self, draft: &Draft) -> Result<Workspace> {
         let project = self.project.as_ref().context(
-            "There is no project, so nothing can change. The owner has to start `lox web serve` with --project.",
+            "There is no project, so nothing can change. The owner has to start `loxli web serve` with --project.",
         )?;
         Workspace::open(project, draft)
     }
@@ -375,7 +375,7 @@ impl Turn {
     ) -> Result<T> {
         if self.busy.is_none() {
             let guard = self.app.busy.clone().try_lock_owned().map_err(|_| {
-                anyhow!("lox is saving or looking for changes. Nothing can change now. Tell the user to ask again in a minute.")
+                anyhow!("loxli is saving or looking for changes. Nothing can change now. Tell the user to ask again in a minute.")
             })?;
             let draft = self.app.draft.lock().unwrap().clone();
             if !draft.files.is_empty() && self.workspace(&draft)?.compile().is_err() {
@@ -1245,7 +1245,7 @@ fn change_moods(t: &mut Turn, v: Value) -> Result<Answer> {
 fn open(v: &Value) -> Result<()> {
     if v.to_string().contains('⟦') {
         bail!(
-            "lox hides this part, and you cannot write it. Leave it out, so that it stays as it is."
+            "loxli hides this part, and you cannot write it. Leave it out, so that it stays as it is."
         );
     }
     Ok(())

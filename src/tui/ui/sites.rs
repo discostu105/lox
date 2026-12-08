@@ -33,7 +33,7 @@ pub fn render(app: &App, area: Rect, buf: &mut Buffer) {
             inner,
             &[
                 "only one Miniserver configured",
-                "add more with: lox ctx add <name> --host … --user …",
+                "add more with: loxli ctx add <name> --host … --user …",
             ],
         );
         return;

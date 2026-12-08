@@ -1,6 +1,6 @@
-//! `lox user …` and `lox access …`: the Miniserver's users, who may open
+//! `loxli user …` and `loxli access …`: the Miniserver's users, who may open
 //! which NFC Code Touch, and the changes — NFC tags (learn, pair, remove) and
-//! access codes. The user lox connects with needs the right to manage users.
+//! access codes. The user loxli connects with needs the right to manage users.
 
 use anyhow::{Result, bail};
 use clap::Subcommand;
@@ -46,7 +46,7 @@ pub(crate) enum UserCmd {
 
 #[derive(Subcommand)]
 pub(crate) enum UserNfcCmd {
-    /// Pair an NFC tag with a user (read the ID with `lox access learn`)
+    /// Pair an NFC tag with a user (read the ID with `loxli access learn`)
     Add {
         /// User name (exact, or a unique part of it) or UUID
         user: String,
@@ -316,7 +316,7 @@ fn print_change(ctx: &RunContext, change: &UserChange) -> Result<()> {
     Ok(())
 }
 
-/// `lox access learn -o json`: the tag, and the pairing if --user asked for one.
+/// `loxli access learn -o json`: the tag, and the pairing if --user asked for one.
 #[derive(Serialize)]
 struct LearnOutput {
     #[serde(flatten)]
@@ -446,7 +446,7 @@ fn pair_learned(
         }
         Some(owner) => bail!(
             "the tag {} is paired with {} already — remove it there first \
-             (`lox user nfc rm {} \"{}\"`)",
+             (`loxli user nfc rm {} \"{}\"`)",
             tag.id,
             tag.user.as_deref().unwrap_or(owner),
             tag.user.as_deref().unwrap_or(owner),
@@ -497,7 +497,7 @@ pub(crate) enum AccessCmd {
     /// shows a cyan running light. Prints the ID and whether the tag is known.
     /// With --user and --name, pairs the tag with that user after a confirmation.
     ///
-    /// A secured Code Touch needs the visualization password of lox's user:
+    /// A secured Code Touch needs the visualization password of loxli's user:
     /// --visu-password-file, LOX_VISU_PASSWORD, `visu_password_file:` in the
     /// config, or a prompt.
     #[command(verbatim_doc_comment)]
@@ -522,7 +522,7 @@ pub(crate) enum AccessCmd {
     },
 }
 
-/// Where `lox access check` reads the access rights from.
+/// Where `loxli access check` reads the access rights from.
 #[derive(clap::Args, Debug, Clone, Default)]
 pub(crate) struct AccessConfigSource {
     /// A config file (ZIP or .Loxone) instead of a fresh download

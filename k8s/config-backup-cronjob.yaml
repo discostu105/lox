@@ -19,17 +19,17 @@ spec:
                   set -e
                   apk add --no-cache git curl >/dev/null
 
-                  # Download lox binary (adjust arch: aarch64 or x86_64)
+                  # Download loxli binary (adjust arch: aarch64 or x86_64)
                   ARCH=$(uname -m)
                   case $ARCH in
                     aarch64) LOX_ARCH="aarch64" ;;
                     *)       LOX_ARCH="x86_64" ;;
                   esac
-                  curl -sL -o /usr/local/bin/lox \
-                    "https://github.com/discostu105/lox/releases/latest/download/lox-linux-${LOX_ARCH}"
-                  chmod +x /usr/local/bin/lox
+                  curl -sL -o /usr/local/bin/loxli \
+                    "https://github.com/discostu105/loxli/releases/latest/download/loxli-linux-${LOX_ARCH}"
+                  chmod +x /usr/local/bin/loxli
 
-                  # Copy lox config to writable location (lox config init writes to it)
+                  # Copy lox config to writable location (loxli config init writes to it)
                   mkdir -p /root/.lox
                   cp /tmp/lox-config/config.yaml /root/.lox/config.yaml
 
@@ -40,7 +40,7 @@ spec:
                   git config --global --add safe.directory "$REPO_DIR"
 
                   # Init registers repo path in ~/.lox/config.yaml (idempotent)
-                  lox config init "$REPO_DIR"
+                  loxli config init "$REPO_DIR"
 
                   cd "$REPO_DIR"
 
@@ -50,7 +50,7 @@ spec:
                   fi
 
                   # Download config, semantic diff, and commit (no-op if unchanged)
-                  lox config pull --quiet
+                  loxli config pull --quiet
 
                   # Push to remote
                   git push -u origin HEAD

@@ -85,7 +85,7 @@ impl Tracing {
     pub fn start(&self, name: &'static str, kind: &'static str) -> Span {
         Span {
             cx: Context::new(),
-            tracer: self.provider.as_ref().map(|p| p.tracer("lox")),
+            tracer: self.provider.as_ref().map(|p| p.tracer("loxli")),
             content: self.content,
         }
         .child(name, kind)
@@ -271,8 +271,8 @@ impl<E: SpanExporter> SpanExporter for Loud<E> {
         let failed = r.is_err();
         if self.failing.swap(failed, Ordering::Relaxed) != failed {
             match &r {
-                Ok(()) => eprintln!("lox web: traces arrive again"),
-                Err(e) => eprintln!("lox web: traces do not arrive: {e}"),
+                Ok(()) => eprintln!("loxli web: traces arrive again"),
+                Err(e) => eprintln!("loxli web: traces do not arrive: {e}"),
             }
         }
         r

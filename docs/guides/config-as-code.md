@@ -21,8 +21,8 @@ Write Miniserver logic as text, review it in a pull request, deploy it verified.
 
 ## How it works
 
-A Miniserver's logic lives in one `.Loxone` XML file that only Loxone Config can edit. `lox logic` runs the
-[Lox Logic](https://github.com/discostu105/lox/tree/main/crates/loxone-config) toolchain, which treats it like Terraform treats
+A Miniserver's logic lives in one `.Loxone` XML file that only Loxone Config can edit. `loxli logic` runs the
+[Lox Logic](https://github.com/discostu105/loxli/tree/main/crates/loxone-config) toolchain, which treats it like Terraform treats
 infrastructure:
 
 | | |
@@ -33,11 +33,11 @@ infrastructure:
 | **Out** (`.Loxone`) | Base + module, written exactly as Loxone Config would have drawn it |
 
 You manage only the logic you choose. Hardware, rooms, visualization, users and everyone else's logic pass through
-byte for byte. Nothing in `lox logic` talks to the Miniserver. `lox config push` does the transport.
+byte for byte. Nothing in `loxli logic` talks to the Miniserver. `loxli config push` does the transport.
 
 {: .note }
-`lox logic …` and the standalone `loxl …` binary are the same CLI, so Lox Logic's docs apply word for word.
-`lox logic help` lists the commands, and `lox logic <command> --help` shows one command's flags.
+`loxli logic …` and the standalone `loxl …` binary are the same CLI, so Lox Logic's docs apply word for word.
+`loxli logic help` lists the commands, and `loxli logic <command> --help` shows one command's flags.
 
 ## The language in one example
 
@@ -85,8 +85,8 @@ garage.access = bewohner                 # one set, several doors
 
 The claim owns that Code Touch's access: whoever it leaves out loses the right on the next push. Users, groups,
 schedules, NFC tags and codes are still created in Loxone Config or the app. A title the config doesn't have stops
-the compile. `lox logic adopt` and `lox logic decompile` write the sets and claims for the rights the config has, and
-`lox logic lint` names users whose tag or code opens no Code Touch.
+the compile. `loxli logic adopt` and `loxli logic decompile` write the sets and claims for the rights the config has, and
+`loxli logic lint` names users whose tag or code opens no Code Touch.
 
 ### Switching times and app switches
 
@@ -128,8 +128,8 @@ frost.recipients = familie
 `recipients` works like `access`: whoever it leaves out stops getting the notification. Members of *Full access*
 always get it.
 
-The full language: [language.md](https://github.com/discostu105/lox/blob/main/crates/loxone-config/docs/language.md).
-Worked examples: [crates/loxone-config/examples](https://github.com/discostu105/lox/tree/main/crates/loxone-config/examples).
+The full language: [language.md](https://github.com/discostu105/loxli/blob/main/crates/loxone-config/docs/language.md).
+Worked examples: [crates/loxone-config/examples](https://github.com/discostu105/loxli/tree/main/crates/loxone-config/examples).
 
 ## Set up a project
 
@@ -137,8 +137,8 @@ A directory with a `lox.toml` is a project: one Miniserver, one deployment targe
 
 ```bash
 mkdir haus && cd haus && git init
-lox config download --extract --save-as base.zip     # → base.zip + base.Loxone
-lox logic decompile base.Loxone | less                  # read-only view of every page
+loxli config download --extract --save-as base.zip     # → base.zip + base.Loxone
+loxli logic decompile base.Loxone | less                  # read-only view of every page
 ```
 
 ```toml
@@ -154,15 +154,15 @@ Then start in one of two ways:
 
 ```bash
 # Take over the existing blocks Lox Logic can manage (one file per page)
-lox logic adopt base.Loxone --out-dir pages --out-lock logic.lock.json
+loxli logic adopt base.Loxone --out-dir pages --out-lock logic.lock.json
 
 # …or adopt one block, e.g. one you just drew in Loxone Config
-lox logic adopt base.Loxone --uuid <uuid> --as stiegenlicht \
+loxli logic adopt base.Loxone --uuid <uuid> --as stiegenlicht \
     --module pages --lock logic.lock.json
 ```
 
-Or write a new page from scratch in `pages/`. Find UUIDs and names with `lox config find` and
-`lox config wiring`.
+Or write a new page from scratch in `pages/`. Find UUIDs and names with `loxli config find` and
+`loxli config wiring`.
 
 {: .tip }
 Only block types whose ports are verified can be managed. Anything else stays unmanaged (adopt says so with a
@@ -171,15 +171,15 @@ warning) and keeps working, untouched, as part of the base.
 ## The edit loop
 
 ```bash
-lox logic check                          # parse + validate, errors with line numbers
-lox logic fmt --write                    # canonical formatting
-lox logic compile                        # base + module + lock → out.Loxone, lock updated
-lox config diff base.Loxone out.Loxone   # what changes, by name, page by page
-lox logic lint                           # unused names, blocks whose outputs feed nothing
+loxli logic check                          # parse + validate, errors with line numbers
+loxli logic fmt --write                    # canonical formatting
+loxli logic compile                        # base + module + lock → out.Loxone, lock updated
+loxli config diff base.Loxone out.Loxone   # what changes, by name, page by page
+loxli logic lint                           # unused names, blocks whose outputs feed nothing
 ```
 
-`lox config diff` is the readable review: names, pages and values. `lox logic diff --exit-code` is the same
-comparison by UUID, with exit code 1 when anything differs (for scripts and CI). `lox logic diff --summary` says it
+`loxli config diff` is the readable review: names, pages and values. `loxli logic diff --exit-code` is the same
+comparison by UUID, with exit code 1 when anything differs (for scripts and CI). `loxli logic diff --summary` says it
 as a commit message, by title and port name: its first line is the subject.
 
 ```
@@ -200,13 +200,13 @@ Beschattung
 That is the example above compiled: the expression became an `And` block, labeled with the expression so it stays
 readable in Loxone Config.
 
-## Deploy with `lox config push`
+## Deploy with `loxli config push`
 
 ```bash
-lox config push              # dry run: download live, drift check, compile, show the changes, stage
-lox config push --force      # … then upload, restart the program, verify, move base forward
-lox config sync              # read-only: source, lock and the Miniserver agree
-lox config merge             # take over rules edited in the app first, so the push loses nothing
+loxli config push              # dry run: download live, drift check, compile, show the changes, stage
+loxli config push --force      # … then upload, restart the program, verify, move base forward
+loxli config sync              # read-only: source, lock and the Miniserver agree
+loxli config merge             # take over rules edited in the app first, so the push loses nothing
 git add -A && git commit -m "Beschattung: Süd fährt bei 28° auf 70%"
 ```
 
@@ -228,7 +228,7 @@ them, so `--force` refuses and names them. Only new or changed users, changed gr
 are carried into the upload. If your module grants or revokes access
 ([above](#who-may-open-a-door)), the push also updates `permissions.bin`. Details, including the app catalogue and
 the JSON report:
-[COMMANDS.md › config push](https://github.com/discostu105/lox/blob/main/COMMANDS.md#deploying-a-project-lox-config-push).
+[COMMANDS.md › config push](https://github.com/discostu105/loxli/blob/main/COMMANDS.md#deploying-a-project-loxli-config-push).
 
 | Flag | When |
 |:-----|:-----|
@@ -237,13 +237,13 @@ the JSON report:
 | `--patched-from <dl.Loxone>` | Your base is a byte patch of that download |
 | `--backup-dir <dir>` | Downloads and artifacts elsewhere (default `backups/`, git-ignored: configs hold personal data) |
 | `--discard-custom-changes` | Push although the Miniserver holds custom changes, deleting them |
-| `--allow-app-changes` | The rules' change time moved, and `lox autopilot changed --explain` shows no rule change |
+| `--allow-app-changes` | The rules' change time moved, and `loxli autopilot changed --explain` shows no rule change |
 | `-o json` | A machine-readable report on stdout |
 
 {: .note }
-Automatic rules edited in the app: `lox config merge` rewrites their `rule` declarations from the live config,
+Automatic rules edited in the app: `loxli config merge` rewrites their `rule` declarations from the live config,
 moves `base` to the download and records the change time. Commit, then push. Details:
-[COMMANDS.md › config merge](https://github.com/discostu105/lox/blob/main/COMMANDS.md#taking-over-app-edits-lox-config-merge).
+[COMMANDS.md › config merge](https://github.com/discostu105/loxli/blob/main/COMMANDS.md#taking-over-app-edits-loxli-config-merge).
 
 {: .note }
 To keep custom changes, load the project from the Miniserver in Loxone Config and save it. The live config then
@@ -252,7 +252,7 @@ differs from your `base`: bring the project up to date as below, then push.
 **Roll back** by uploading the download from before the push:
 
 ```bash
-lox config upload backups/<stamp>-pre-push.zip --force && lox reboot --yes
+loxli config upload backups/<stamp>-pre-push.zip --force && loxli reboot --yes
 ```
 
 ## When someone else changed the config
@@ -260,37 +260,37 @@ lox config upload backups/<stamp>-pre-push.zip --force && lox reboot --yes
 Loxone Config, the app and the Miniserver itself also write the config. Check before you edit:
 
 ```bash
-lox config download --extract --save-as live.zip
-lox logic drift live.Loxone              # exit 0: in sync with the last compile; 1: someone wrote since
-lox config diff base.Loxone live.Loxone   # what they changed
+loxli config download --extract --save-as live.zip
+loxli logic drift live.Loxone              # exit 0: in sync with the last compile; 1: someone wrote since
+loxli config diff base.Loxone live.Loxone   # what they changed
 ```
 
-If they changed something you don't manage, `lox config merge` takes it over: it points `base` at the download
+If they changed something you don't manage, `loxli config merge` takes it over: it points `base` at the download
 and compiles again (by hand: point `base` in `lox.toml` at `live.Loxone` and compile). If they
-touched a managed block, bring the module up to date first (or `lox logic adopt --uuid` a block they added).
+touched a managed block, bring the module up to date first (or `loxli logic adopt --uuid` a block they added).
 
 ## Tests, CI and editors
 
-- **Tests:** `test "…" … end` blocks in a module set inputs, advance time and `expect` outputs. `lox logic test` runs
+- **Tests:** `test "…" … end` blocks in a module set inputs, advance time and `expect` outputs. `loxli logic test` runs
   them against the compiled config in the Lox Logic simulator, which models the blocks Loxone documents and names any
   other block a test depends on
-  ([simulator.md](https://github.com/discostu105/lox/blob/main/crates/loxone-config/docs/simulator.md)).
-- **CI:** [examples/ci.sh](https://github.com/discostu105/lox/blob/main/crates/loxone-config/examples/ci.sh) checks
+  ([simulator.md](https://github.com/discostu105/loxli/blob/main/crates/loxone-config/docs/simulator.md)).
+- **CI:** [examples/ci.sh](https://github.com/discostu105/loxli/blob/main/crates/loxone-config/examples/ci.sh) checks
   parsing, formatting, lock currency and byte-determinism. `--sync` also requires the sources to match the deployed
   config.
-- **No personal data in git:** a real config carries the address, users, codes and serials. `lox logic scan <file|dir>`
+- **No personal data in git:** a real config carries the address, users, codes and serials. `loxli logic scan <file|dir>`
   lists where (element and attribute, never the value) and exits 1, so a CI step or pre-commit hook can refuse it.
-- **Rename safely:** `lox logic rename old_slug new_slug` renames across all files and the lock, identities kept.
+- **Rename safely:** `loxli logic rename old_slug new_slug` renames across all files and the lock, identities kept.
 - **VS Code:** syntax highlighting and snippets in
-  [editor/vscode](https://github.com/discostu105/lox/tree/main/crates/loxone-config/editor/vscode).
-- **AI agents:** `lox logic check --json` gives machine-readable errors. The
-  [agent guide](https://github.com/discostu105/lox/blob/main/crates/loxone-config/docs/agents.md) has the rules.
+  [editor/vscode](https://github.com/discostu105/loxli/tree/main/crates/loxone-config/editor/vscode).
+- **AI agents:** `loxli logic check --json` gives machine-readable errors. The
+  [agent guide](https://github.com/discostu105/loxli/blob/main/crates/loxone-config/docs/agents.md) has the rules.
 
 ## Reference
 
 | Doc | Contents |
 |:----|:---------|
-| [Lox Logic README](https://github.com/discostu105/lox/blob/main/crates/loxone-config/README.md) | Overview, every CLI command, library use |
-| [language.md](https://github.com/discostu105/lox/blob/main/crates/loxone-config/docs/language.md) | The `.loxl` language |
-| [lockfile-spec.md](https://github.com/discostu105/lox/blob/main/crates/loxone-config/docs/lockfile-spec.md) | The lockfile format |
-| [vision.md](https://github.com/discostu105/lox/blob/main/crates/loxone-config/docs/vision.md) | Why, and the "three writers, one file" model |
+| [Lox Logic README](https://github.com/discostu105/loxli/blob/main/crates/loxone-config/README.md) | Overview, every CLI command, library use |
+| [language.md](https://github.com/discostu105/loxli/blob/main/crates/loxone-config/docs/language.md) | The `.loxl` language |
+| [lockfile-spec.md](https://github.com/discostu105/loxli/blob/main/crates/loxone-config/docs/lockfile-spec.md) | The lockfile format |
+| [vision.md](https://github.com/discostu105/loxli/blob/main/crates/loxone-config/docs/vision.md) | Why, and the "three writers, one file" model |

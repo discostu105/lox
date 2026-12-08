@@ -1,4 +1,4 @@
-//! MCP profiles: which tools and controls a `lox mcp serve --profile <name>`
+//! MCP profiles: which tools and controls a `loxli mcp serve --profile <name>`
 //! server may use. Profiles come from the config (`mcp_profiles:`) or are
 //! built in. A denied control is removed from the server's copy of the
 //! structure, so no tool can list, resolve or reach it (see `ops::Lox`).
@@ -216,7 +216,7 @@ fn expand_tools(names: &[String]) -> Result<BTreeSet<String>> {
             out.insert(name.to_string());
         } else {
             bail!(
-                "Unknown MCP tool or category '{}' in a profile. Categories: {}. `lox mcp tools` lists the tools.",
+                "Unknown MCP tool or category '{}' in a profile. Categories: {}. `loxli mcp tools` lists the tools.",
                 name,
                 CATEGORIES.join(", ")
             );

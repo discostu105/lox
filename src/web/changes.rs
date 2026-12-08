@@ -50,7 +50,7 @@ impl Said {
 pub struct Changes {
     pub lights: Vec<LightChange>,
     pub groups: Vec<Group>,
-    /// Everything else, as `lox config diff` words it
+    /// Everything else, as `loxli config diff` words it
     pub other: Vec<String>,
     /// The block of each line in `other`
     pub other_at: Vec<Option<String>>,

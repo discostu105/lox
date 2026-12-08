@@ -1,4 +1,4 @@
-//! `lox mcp`: the Model Context Protocol server.
+//! `loxli mcp`: the Model Context Protocol server.
 //!
 //! Built on rmcp, the official Rust SDK. Speaks MCP 2026-07-28 (stateless
 //! `server/discover` lifecycle, multi-round-trip requests, cache hints) and
@@ -40,7 +40,7 @@ pub struct ServerOptions {
 /// Run the server on stdio until the client disconnects.
 pub fn serve_stdio(opts: ServerOptions) -> Result<()> {
     eprintln!(
-        "lox mcp {}: serving on stdio (mode: {}{}{}{})",
+        "loxli mcp {}: serving on stdio (mode: {}{}{}{})",
         env!("CARGO_PKG_VERSION"),
         if opts.read_only {
             "read-only"
@@ -75,7 +75,7 @@ fn launch_args(opts: &ServerOptions) -> (String, Vec<String>) {
         .ok()
         .and_then(|p| p.canonicalize().ok())
         .map(|p| p.display().to_string())
-        .unwrap_or_else(|| "lox".to_string());
+        .unwrap_or_else(|| "loxli".to_string());
     let mut args = Vec::new();
     if let Some(ctx) = crate::config::ctx_override() {
         args.push("--ctx".to_string());
@@ -142,7 +142,7 @@ fn load_profile(name: Option<&str>) -> Result<Option<Profile>> {
         }
         (Some(n), Err(e)) => {
             return Err(e.context(format!(
-                "Cannot read MCP profile '{}' from the lox config",
+                "Cannot read MCP profile '{}' from the loxli config",
                 n
             )));
         }

@@ -21,26 +21,26 @@ Track Miniserver configuration changes in a git repository with automated backup
 
 ## Overview
 
-The `lox config` commands let you version-control your Miniserver configuration using git. Each pull downloads the config via FTP, decompresses the proprietary LoxCC format to XML, generates a semantic diff, and commits with a meaningful message.
+The `loxli config` commands let you version-control your Miniserver configuration using git. Each pull downloads the config via FTP, decompresses the proprietary LoxCC format to XML, generates a semantic diff, and commits with a meaningful message.
 
 ## Setup
 
 Initialize a git repository for config tracking:
 
 ```bash
-lox config init ~/loxone-config
+loxli config init ~/loxone-config
 ```
 
 This creates a git repository where configs will be stored, one subdirectory per Miniserver (its `serial`, or the
-host name when no serial is set). `lox config pull` uses the active context; run it once per context
-(`lox --ctx office config pull`) for several Miniservers.
+host name when no serial is set). `loxli config pull` uses the active context; run it once per context
+(`loxli --ctx office config pull`) for several Miniservers.
 
 ## Pull workflow
 
 Download the current config, diff against the previous version, and commit:
 
 ```bash
-lox config pull
+loxli config pull
 ```
 
 The pull workflow:
@@ -66,22 +66,22 @@ Example commit message:
 Hardware references are folded away (a wire runs from the motion sensor to the light, not to an
 input ref), re-placed refs and moved blocks are no change at all, and saves that only touch the
 layout say "No logic changes (layout or metadata only)." Long diffs are capped in the message;
-`lox config diff` shows the whole thing.
+`loxli config diff` shows the whole thing.
 
 ## View history
 
 ```bash
-lox config log                  # show change history
-lox config log -c 5             # last 5 entries
+loxli config log                  # show change history
+loxli config log -c 5             # last 5 entries
 ```
 
 ## Restore a previous version
 
 ```bash
-lox config log                            # find the commit
-lox config diff abc123 HEAD               # what you would undo
-lox config restore abc123 --force         # upload it as sps_new.zip
-lox reboot --yes                          # the Miniserver loads it on start
+loxli config log                            # find the commit
+loxli config diff abc123 HEAD               # what you would undo
+loxli config restore abc123 --force         # upload it as sps_new.zip
+loxli reboot --yes                          # the Miniserver loads it on start
 ```
 
 This uploads the original backup ZIP from git history. No recompression: it is the exact file that was downloaded.
@@ -96,25 +96,25 @@ For nightly cron-based backups:
 
 ```bash
 # Crontab entry
-0 2 * * * /usr/local/bin/lox config pull --quiet
+0 2 * * * /usr/local/bin/loxli config pull --quiet
 ```
 
 The `--quiet` flag suppresses output unless there's an error.
 
 ### Push to a remote repository
 
-Pair `lox config pull` with `git push` to keep a remote backup on GitHub:
+Pair `loxli config pull` with `git push` to keep a remote backup on GitHub:
 
 ```bash
-0 2 * * * cd ~/loxone-config && /usr/local/bin/lox config pull --quiet && git push
+0 2 * * * cd ~/loxone-config && /usr/local/bin/loxli config pull --quiet && git push
 ```
 
 ### Kubernetes CronJob
 
-Run config backups as a Kubernetes CronJob that pushes changes to a GitHub repository. This is useful when you already run a k8s cluster (e.g., for `lox otel serve`).
+Run config backups as a Kubernetes CronJob that pushes changes to a GitHub repository. This is useful when you already run a k8s cluster (e.g., for `loxli otel serve`).
 
 {: .note }
-The `ghcr.io/discostu105/lox` Docker image is a scratch image (no shell). The CronJob uses `alpine` and downloads the `lox` binary at runtime.
+The `ghcr.io/discostu105/loxli` Docker image is a scratch image (no shell). The CronJob uses `alpine` and downloads the `loxli` binary at runtime.
 
 **Prerequisites:**
 
@@ -125,7 +125,7 @@ The `ghcr.io/discostu105/lox` Docker image is a scratch image (no shell). The Cr
 **Secrets:**
 
 ```bash
-# Miniserver credentials (reuse from lox otel if already deployed)
+# Miniserver credentials (reuse from loxli otel if already deployed)
 kubectl create secret generic lox-config \
   --from-file=config.yaml=/path/to/your/config.yaml
 
@@ -140,7 +140,7 @@ kubectl create secret generic loxone-config-backup-github \
 kubectl apply -f k8s/config-backup-cronjob.yaml
 ```
 
-The CronJob ([`k8s/config-backup-cronjob.yaml`](https://github.com/discostu105/lox/blob/main/k8s/config-backup-cronjob.yaml)):
+The CronJob ([`k8s/config-backup-cronjob.yaml`](https://github.com/discostu105/loxli/blob/main/k8s/config-backup-cronjob.yaml)):
 - Runs every 6 hours (configurable via `schedule`)
 - Downloads config, diffs the logic, commits (no-op if unchanged)
 - Pushes to your GitHub remote
@@ -157,33 +157,33 @@ kubectl create job --from=cronjob/loxone-config-backup loxone-config-backup-manu
 Every snapshot in the repository can be inspected and compared:
 
 ```bash
-lox config diff                           # the last change
-lox config diff v271                      # from version 271 to the newest config
-lox config diff 2026-08-25 HEAD           # by save date, commit, version — or two files
-lox config diff a1b2c3d..e4f5a6b          # a range of commits
-lox config show --at v271                 # the logic pages of an old snapshot
-lox config show -p Garage --at v271       # a page as Lox Logic source
-lox config wiring "Garage light" --at v271 --trace up   # its wiring back then
-lox config history "Garage light"         # every snapshot that changed this block
-lox config lint                           # dead blocks, unwired inputs and motors, duplicate names
+loxli config diff                           # the last change
+loxli config diff v271                      # from version 271 to the newest config
+loxli config diff 2026-08-25 HEAD           # by save date, commit, version — or two files
+loxli config diff a1b2c3d..e4f5a6b          # a range of commits
+loxli config show --at v271                 # the logic pages of an old snapshot
+loxli config show -p Garage --at v271       # a page as Lox Logic source
+loxli config wiring "Garage light" --at v271 --trace up   # its wiring back then
+loxli config history "Garage light"         # every snapshot that changed this block
+loxli config lint                           # dead blocks, unwired inputs and motors, duplicate names
 ```
 
 Snapshots are named by commit (`a1b2c3d`, `HEAD~2`, `<hash>^`), Loxone Config version (`v271`) or save date
-(`2026-08-25`). Without `--at`, `show`/`wiring`/`find`/`lint` read the repo's working copy (or `lox tui`'s cached
+(`2026-08-25`). Without `--at`, `show`/`wiring`/`find`/`lint` read the repo's working copy (or `loxli tui`'s cached
 download); `--download` fetches the live config first (read-only).
 
 ```bash
 # Why is this light on? Everything upstream, with devices and rooms
-lox config wiring "Licht Gang" --trace up --depth 6
+loxli config wiring "Licht Gang" --trace up --depth 6
 ```
 
-In `lox tui`, *System › Config* lists the snapshots with their diffs: `⏎` browses a snapshot (pages,
+In `loxli tui`, *System › Config* lists the snapshots with their diffs: `⏎` browses a snapshot (pages,
 blocks, Lox Logic source, `/` search, `⏎` on a block opens its wiring at that snapshot), `m` marks a commit
 to compare any two, and `w` on a diff line opens that block's wiring.
 
 ## Changing the config from git
 
-`lox config pull` only records what others changed. To make the change yourself as reviewed text and deploy it
+`loxli config pull` only records what others changed. To make the change yourself as reviewed text and deploy it
 verified, see [Config as Code](config-as-code).
 
 ## Config inspection
@@ -191,12 +191,12 @@ verified, see [Config as Code](config-as-code).
 You can also download and inspect configs without git versioning:
 
 ```bash
-lox config download                       # download ZIP
-lox config download --extract             # download + decompress
-lox config ls                             # list configs on Miniserver
-lox config extract config.zip             # decompress to XML
-lox config users file.Loxone              # list user accounts
-lox config devices file.Loxone            # list hardware devices
-lox config diff old.Loxone new.Loxone     # compare two configs (.Loxone or backup ZIP)
-lox config wiring "Licht" --file config.zip   # any of the logic views on a file
+loxli config download                       # download ZIP
+loxli config download --extract             # download + decompress
+loxli config ls                             # list configs on Miniserver
+loxli config extract config.zip             # decompress to XML
+loxli config users file.Loxone              # list user accounts
+loxli config devices file.Loxone            # list hardware devices
+loxli config diff old.Loxone new.Loxone     # compare two configs (.Loxone or backup ZIP)
+loxli config wiring "Licht" --file config.zip   # any of the logic views on a file
 ```

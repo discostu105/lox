@@ -6,11 +6,11 @@ description: Author and change Loxone Miniserver logic as source code with the L
 # Loxone logic with Lox Logic
 
 The `.Loxone` file is a build artifact. You write `.loxl` modules, and `loxl compile` turns them into
-a new config against the current one. The lockfile pins every UUID the compiler created. `lox logic …`
+a new config against the current one. The lockfile pins every UUID the compiler created. `loxli logic …`
 and `loxl …` are the same CLI.
 
-Read the full guide before writing a module: `crates/loxone-config/docs/agents.md` in the lox
-repository (https://github.com/discostu105/lox/blob/main/crates/loxone-config/docs/agents.md). It has
+Read the full guide before writing a module: `crates/loxone-config/docs/agents.md` in the loxli
+repository (https://github.com/discostu105/loxli/blob/main/crates/loxone-config/docs/agents.md). It has
 the writing tips and the error table. The language spec is `crates/loxone-config/docs/language.md`.
 
 ## Never

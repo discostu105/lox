@@ -2,7 +2,7 @@
 
 A Rust client for the [Loxone](https://www.loxone.com) Miniserver (Gen 1 and Gen 2): the HTTP API, token auth,
 the WebSocket state stream, FTP backups and statistics. It is the transport of the
-[lox](https://github.com/discostu105/lox) CLI.
+[loxli](https://github.com/discostu105/loxli) CLI.
 
 | Module | What |
 |:-------|:-----|
@@ -23,9 +23,9 @@ use loxone_client::{Connection, LoxClient};
 
 fn main() -> loxone_client::Result<()> {
     let conn = Connection::new("https://192.168.1.77", "admin", "secret");
-    let mut lox = LoxClient::new(conn)?;
-    let uuid = lox.resolve_with_room("Light", Some("Kitchen"))?;
-    lox.send_cmd(&uuid, "on")?;
+    let mut loxli = LoxClient::new(conn)?;
+    let uuid = loxli.resolve_with_room("Light", Some("Kitchen"))?;
+    loxli.send_cmd(&uuid, "on")?;
     Ok(())
 }
 ```

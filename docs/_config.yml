@@ -1,11 +1,11 @@
-title: lox
+title: loxli
 description: Loxone Miniserver CLI — control lights, blinds, and more from your terminal
 remote_theme: just-the-docs/just-the-docs@v0.10.0
 url: https://discostu105.github.io
-baseurl: /lox
+baseurl: /loxli
 
 aux_links:
-  GitHub: https://github.com/discostu105/lox
+  GitHub: https://github.com/discostu105/loxli
 
 nav_enabled: true
 
@@ -15,7 +15,7 @@ enable_copy_code_button: true
 back_to_top: true
 back_to_top_text: "Back to top"
 
-footer_content: "Apache-2.0 license. <a href=\"https://github.com/discostu105/lox\">View on GitHub</a>."
+footer_content: "Apache-2.0 license. <a href=\"https://github.com/discostu105/loxli\">View on GitHub</a>."
 
 color_scheme: lox
 

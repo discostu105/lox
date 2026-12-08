@@ -95,15 +95,15 @@ See [docs/vision.md](docs/vision.md).
 ## Try it on your own config
 
 loxone-config never talks to a Miniserver. It reads and writes `.Loxone` files and backup ZIPs; every
-command that reads a config also takes a backup ZIP. [`lox`](https://github.com/discostu105/lox) is
-the CLI that talks to the Miniserver, and it runs every `loxl` command as `lox logic …`.
+command that reads a config also takes a backup ZIP. [`loxli`](https://github.com/discostu105/loxli) is
+the CLI that talks to the Miniserver, and it runs every `loxl` command as `loxli logic …`.
 
 ```sh
-brew tap discostu105/lox https://github.com/discostu105/lox
-brew install discostu105/lox/lox   # or a release binary; `cargo install loxone-config` for loxl alone
+brew tap discostu105/loxli https://github.com/discostu105/loxli
+brew install discostu105/loxli/loxli   # or a release binary; `cargo install loxone-config` for loxl alone
 
 # 1. Download the deployed config (or use the .Loxone file Loxone Config saves locally).
-lox config download --extract --save-as current.zip   # writes current.Loxone
+loxli config download --extract --save-as current.zip   # writes current.Loxone
 
 # 2. Look around. Decompile is a read-only view of every page.
 loxl decompile current.Loxone | less
@@ -120,14 +120,14 @@ loxl compile --base current.Loxone --module modules/ \
 loxl diff current.Loxone out.Loxone
 
 # 6. Deploy. In a lox.toml project (base, module, lock, serial):
-lox config push            # drift check, compile, show the changes, stage
-lox config push --force    # upload byte-exact, restart the program, verify, move base
+loxli config push            # drift check, compile, show the changes, stage
+loxli config push --force    # upload byte-exact, restart the program, verify, move base
 ```
 
 You can also open `out.Loxone` in Loxone Config and upload it from there. Upload the file you diffed: a
 tool that rewrites the XML on the way can change it.
 
-After a push, keep the downloaded config as the new base; `lox config push` does both. `loxl drift`
+After a push, keep the downloaded config as the new base; `loxli config push` does both. `loxl drift`
 tells you when Loxone Config, the app or the Miniserver changed the config since, before you compile
 over that change. `loxl coverage --lock modules/haus.lock.json current.Loxone` shows how much of the
 config the source owns and lists the blocks left to adopt.
@@ -135,7 +135,7 @@ config the source owns and lists the blocks left to adopt.
 ## Quickstart (CLI)
 
 ```sh
-loxl help                            # or `lox logic help`
+loxl help                            # or `loxli logic help`
 loxl check modules/beschattung.loxl  # parse and validate: every error, with line numbers
 loxl fmt --write modules/beschattung.loxl
 loxl compile                         # in a lox.toml project: no flags needed
@@ -167,7 +167,7 @@ subdirectories (`rooms/`, `systems/`). All fragments share one namespace, so the
 
 [examples/ci.sh](examples/ci.sh) is a CI check for a repo of `.loxl` sources. It checks parsing,
 formatting, that the lockfile is current, deterministic output, and optionally a committed expected
-output. `--sync` also requires the sources to match the deployed config. The lox
+output. `--sync` also requires the sources to match the deployed config. The loxli
 [workflow](../../.github/workflows/ci.yml) runs it on the shipped examples.
 
 ## Quickstart (library)
@@ -242,7 +242,7 @@ depends on another block reports an error that names it.
 | `archive` | Backup ZIPs (feature `archive`, on by default): the LoxCC codec, extracting the program file, staging an upload. |
 
 [docs/implementation.md](docs/implementation.md) lists every module. Transport (FTP and HTTP to the
-Miniserver) and credentials are out of scope; they live in [`lox`](https://github.com/discostu105/lox).
+Miniserver) and credentials are out of scope; they live in [`loxli`](https://github.com/discostu105/loxli).
 
 ## Documentation
 
@@ -283,7 +283,7 @@ Miniserver) and credentials are out of scope; they live in [`lox`](https://githu
 
 `editor/vscode/` is the VS Code extension: highlighting, snippets and the client that starts the server
 (see [editor/vscode/README.md](editor/vscode/README.md)). Other editors run `loxl lsp` (or
-`lox logic lsp`) for the file type `loxl`. Neovim:
+`loxli logic lsp`) for the file type `loxl`. Neovim:
 
 ```lua
 vim.filetype.add({ extension = { loxl = "loxl" } })
@@ -310,22 +310,22 @@ end })
 - Logic gates have two inputs. Loxone Config deletes an `I3` on save, so the compiler refuses it; cascade
   two-input gates instead.
 
-## Relationship to `lox` and `lox-cli`
+## Relationship to `loxli` and `lox-cli`
 
-loxone-config is developed in the [`lox`](https://github.com/discostu105/lox) repository as
-`crates/loxone-config`. lox uses it for `lox config diff/show/wiring/lint`, `lox config push` and the
-whole toolchain as `lox logic`. The crate stays a network-free library that anyone can build on. It
+loxone-config is developed in the [`loxli`](https://github.com/discostu105/loxli) repository as
+`crates/loxone-config`. loxli uses it for `loxli config diff/show/wiring/lint`, `loxli config push` and the
+whole toolchain as `loxli logic`. The crate stays a network-free library that anyone can build on. It
 started as [discostu105/lxir](https://github.com/discostu105/lxir) (crate `lxir` and `.lxir` files up to
 0.2), which is now archived.
 
 [`lox-cli`](https://github.com/eisber/lox-cli) is a separate project by Markus Cozowicz, based on an
-earlier version of lox, licensed AGPL-3.0 or commercial. There, an AI agent edits the `.Loxone` XML
-directly, one command per step (`lox config add`, `set-param`, `wire-connector`), and tests the result
+earlier version of loxli, licensed AGPL-3.0 or commercial. There, an AI agent edits the `.Loxone` XML
+directly, one command per step (`loxli config add`, `set-param`, `wire-connector`), and tests the result
 in the `lox sim` simulator. Lox Logic instead keeps the logic as source and compiles it with pinned
 identities. Neither project contains the other's code; the Lox Logic simulator is written from Loxone's
-documentation. Both projects install a binary named `lox`.
+documentation. Both projects install a binary named `loxli`.
 
 ## License
 
-[Apache License 2.0](LICENSE), the same as `lox`. Published on
+[Apache License 2.0](LICENSE), the same as `loxli`. Published on
 [crates.io](https://crates.io/crates/loxone-config) as `loxone-config`.

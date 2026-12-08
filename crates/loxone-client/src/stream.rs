@@ -886,7 +886,7 @@ mod tests {
 
     /// The reply to `enablebinstatusupdate` is header + *text* frame; the value
     /// dump that follows must not be swallowed (regression: the TUI and
-    /// `lox stream` never saw initial values).
+    /// `loxli stream` never saw initial values).
     #[test]
     fn framer_text_reply_then_value_dump() {
         let mut f = Framer::default();

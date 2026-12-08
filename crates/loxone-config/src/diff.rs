@@ -161,7 +161,7 @@ impl DocDiff {
     }
 
     /// Empty apart from the users/access section: what the Miniserver
-    /// runs as logic is the same. `lox config push` keeps users and access
+    /// runs as logic is the same. `loxli config push` keeps users and access
     /// rights as they are live, so its drift check asks this.
     pub fn logic_is_empty(&self) -> bool {
         self.added.is_empty()

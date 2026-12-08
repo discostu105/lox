@@ -56,10 +56,10 @@ test('what is typed while it stores goes next', async () => {
 
 test('tries again when the server is away', async () => {
   const b = open()
-  answers = [{ error: 'lox is not reachable.' }]
+  answers = [{ error: 'loxli is not reachable.' }]
   b.edit('b')
   await b.flush()
-  expect(b.error).toBe('lox is not reachable.')
+  expect(b.error).toBe('loxli is not reachable.')
   expect(kept.get('x.loxl')?.text).toBe('b')
   await vi.advanceTimersByTimeAsync(5000)
   expect([b.error, b.pending]).toEqual([undefined, false])

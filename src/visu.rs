@@ -100,7 +100,7 @@ pub fn prompt(user: &str) -> Result<VisuPassword> {
 pub fn missing(control: &str, user: &str) -> anyhow::Error {
     anyhow::anyhow!(
         "{} is secured and needs the visualization password of {}. Set {}, run \
-         `lox setup set --visu-password-file <path>`, or run it in a terminal to be asked",
+         `loxli setup set --visu-password-file <path>`, or run it in a terminal to be asked",
         control,
         user,
         ENV
@@ -119,7 +119,7 @@ pub fn parse_salt_reply(text: &str) -> Option<Result<Value>> {
     let code = loxone_client::system::code_of(&v);
     if code != Some(200) {
         return Some(Err(anyhow::anyhow!(
-            "the Miniserver refused getvisusalt (code {}) — the user lox connects with \
+            "the Miniserver refused getvisusalt (code {}) — the user loxli connects with \
              may not exist or may not be allowed to use secured commands",
             code.map(|c| c.to_string()).unwrap_or_default()
         )));

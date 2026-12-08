@@ -1,5 +1,5 @@
 FROM scratch
 ARG TARGETARCH
-COPY docker/linux/${TARGETARCH}/lox /lox
+COPY docker/linux/${TARGETARCH}/loxli /loxli
 ENV HOME=/root
-ENTRYPOINT ["/lox"]
+ENTRYPOINT ["/loxli"]

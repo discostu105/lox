@@ -12,7 +12,7 @@ use loxone_client::stream::{self, StateEvent};
 
 /// Does a control belong to a sensor kind (`temperature`, `door-window`,
 /// `motion`, `smoke`; anything else means all sensor types)?
-/// Shared by `lox sensors` and the MCP `list_sensors` tool.
+/// Shared by `loxli sensors` and the MCP `list_sensors` tool.
 pub fn is_sensor_type(kind: &str, c: &Control) -> bool {
     let typ = c.typ.as_str();
     match kind {
@@ -42,7 +42,7 @@ pub struct LiveControl {
 }
 
 /// The controls (in a room) that `keep` selects, each with its `/all` answer:
-/// the live read behind `lox sensors`.
+/// the live read behind `loxli sensors`.
 pub fn read_live(
     lox: &mut LoxClient,
     room: Option<&str>,
@@ -59,7 +59,7 @@ pub fn read_live(
         .collect())
 }
 
-/// Energy meters and managers (`lox energy`, MCP `list_sensors kind=energy`).
+/// Energy meters and managers (`loxli energy`, MCP `list_sensors kind=energy`).
 pub fn is_energy_type(typ: &str) -> bool {
     matches!(
         typ,
@@ -70,7 +70,7 @@ pub fn is_energy_type(typ: &str) -> bool {
 
 /// Resolve a lighting controller and the UUID of its `moodList` text state.
 ///
-/// Shared by `lox light moods` and the MCP `list_light_moods` tool.
+/// Shared by `loxli light moods` and the MCP `list_light_moods` tool.
 pub fn resolve_mood_list(
     lox: &mut LoxClient,
     name_or_uuid: &str,

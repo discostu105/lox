@@ -1,4 +1,4 @@
-//! Small helpers shared across lox's modules: Loxone value and timestamp
+//! Small helpers shared across loxli's modules: Loxone value and timestamp
 //! formats, path encoding, and text formatting for terminal output.
 
 use serde_json::Value;
@@ -156,7 +156,7 @@ pub(crate) fn encode_path_value(s: &str) -> String {
 
 /// The Miniserver's HTTP error status anywhere in `e`'s chain: a
 /// [`loxone_client::Error`] from the client, or an [`HttpStatusError`] that
-/// lox raised itself.
+/// loxli raised itself.
 ///
 /// [`HttpStatusError`]: loxone_client::HttpStatusError
 pub(crate) fn http_status(e: &anyhow::Error) -> Option<&loxone_client::HttpStatusError> {
@@ -486,7 +486,7 @@ mod tests {
     }
 
     /// Exercises xml_attr against every response format the Miniserver uses
-    /// for the diagnostic endpoints exposed by `lox status --diag/--net/--bus/--lan`.
+    /// for the diagnostic endpoints exposed by `loxli status --diag/--net/--bus/--lan`.
     /// This is a regression test: Gen2 Miniservers return numeric JSON values
     /// for counters, which the original string-only parser missed.
     #[test]

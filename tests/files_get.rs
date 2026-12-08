@@ -1,4 +1,4 @@
-//! `lox files get` against a mock Miniserver: where the file goes and what is
+//! `loxli files get` against a mock Miniserver: where the file goes and what is
 //! printed.
 
 use assert_cmd::Command;
@@ -36,7 +36,7 @@ fn assert_saved_at(shown: &str, dir: &tempfile::TempDir, name: &str) {
 }
 
 fn lox(dir: &tempfile::TempDir) -> Command {
-    let mut cmd = Command::cargo_bin("lox").unwrap();
+    let mut cmd = Command::cargo_bin("loxli").unwrap();
     cmd.env("LOX_CONFIG", dir.path().join("config.yaml"))
         .env("HOME", dir.path())
         .current_dir(dir.path());

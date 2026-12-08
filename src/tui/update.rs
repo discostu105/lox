@@ -97,7 +97,7 @@ pub fn update(app: &mut App, msg: Msg) -> Vec<Effect> {
                 match result {
                     Ok(text) => app.overlays.push(Overlay::Text {
                         title: format!("history · {}", title),
-                        sub: "lox config history".into(),
+                        sub: "loxli config history".into(),
                         text,
                         scroll: 0,
                     }),
@@ -123,9 +123,13 @@ pub fn update(app: &mut App, msg: Msg) -> Vec<Effect> {
                         "config pulled — no changes"
                     };
                     app.toast(ToastKind::Ok, t);
-                    app.log_msg(false, "lox config pull", t, None);
+                    app.log_msg(false, "loxli config pull", t, None);
                 }
-                Err(e) => app.fail("lox config pull", e.clone(), Some("lox config pull".into())),
+                Err(e) => app.fail(
+                    "loxli config pull",
+                    e.clone(),
+                    Some("loxli config pull".into()),
+                ),
             }
             app.pull = Some((app.now, Some(r)));
             app.commits = None;
@@ -1526,8 +1530,8 @@ fn yank_text(app: &App) -> Option<String> {
                 ) {
                     Some(p) => p.action.to_cli(&c.name, room),
                     None => match room {
-                        Some(r) => format!("lox get {} -r {}", q(&c.name), q(r)),
-                        None => format!("lox get {}", q(&c.name)),
+                        Some(r) => format!("loxli get {} -r {}", q(&c.name), q(r)),
+                        None => format!("loxli get {}", q(&c.name)),
                     },
                 },
             )
@@ -1537,16 +1541,16 @@ fn yank_text(app: &App) -> Option<String> {
             let cid = app.house.top(e.cid?);
             let c = &app.house.ctrls[cid];
             Some(match app.house.room_name(cid) {
-                Some(r) => format!("lox stream -c {} -r {}", q(&c.name), q(r)),
-                None => format!("lox stream -c {}", q(&c.name)),
+                Some(r) => format!("loxli stream -c {} -r {}", q(&c.name), q(r)),
+                None => format!("loxli stream -c {}", q(&c.name)),
             })
         }
-        Target::Scene(s) => Some(format!("lox run {}", q(&s))),
+        Target::Scene(s) => Some(format!("loxli run {}", q(&s))),
         Target::Room(r) => Some(format!(
-            "lox ls -r {} --values",
+            "loxli ls -r {} --values",
             q(&app.house.rooms[r].name)
         )),
-        Target::Site(s) => Some(format!("lox ctx use {}", q(&s))),
+        Target::Site(s) => Some(format!("loxli ctx use {}", q(&s))),
         Target::None => None,
     }
 }
@@ -2644,7 +2648,7 @@ fn chart_key(app: &mut App, c: ChartState, code: &str) -> Vec<Effect> {
     fx
 }
 
-/// The CLI equivalent of the chart's window: `lox history … --day/--month`.
+/// The CLI equivalent of the chart's window: `loxli history … --day/--month`.
 fn chart_cli(app: &App, c: &ChartState) -> String {
     let q = crate::actions::shell_quote;
     let cid = c.cids[0];
@@ -2658,8 +2662,8 @@ fn chart_cli(app: &App, c: &ChartState) -> String {
         _ => format!("--month {}", end.format("%Y-%m")),
     };
     match app.house.room_name(cid) {
-        Some(r) => format!("lox history {} -r {} {}", q(name), q(r), when),
-        None => format!("lox history {} {}", q(name), when),
+        Some(r) => format!("loxli history {} -r {} {}", q(name), q(r), when),
+        None => format!("loxli history {} {}", q(name), when),
     }
 }
 

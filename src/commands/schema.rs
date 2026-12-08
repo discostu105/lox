@@ -1,4 +1,4 @@
-//! `lox schema`: the command tree as JSON, for AI agent discovery.
+//! `loxli schema`: the command tree as JSON, for AI agent discovery.
 
 use anyhow::{Result, bail};
 use clap::CommandFactory;
@@ -23,7 +23,7 @@ fn build_schema(filter: Option<&str>) -> Result<Value> {
         });
         let Some(sub) = sub else {
             bail!(
-                "Unknown command '{}'. Run `lox schema` for all commands.",
+                "Unknown command '{}'. Run `loxli schema` for all commands.",
                 name
             );
         };
@@ -43,7 +43,7 @@ fn build_schema(filter: Option<&str>) -> Result<Value> {
         .collect();
 
     Ok(serde_json::json!({
-        "name": "lox",
+        "name": "loxli",
         "version": env!("CARGO_PKG_VERSION"),
         "description": "Loxone Miniserver CLI",
         "global_flags": global_flags,

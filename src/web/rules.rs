@@ -390,10 +390,10 @@ fn targets(doc: &LoxoneDoc, logic: &Logic, names: &HashMap<String, String>) -> V
     out
 }
 
-/// What a rule says, or why lox cannot read it.
+/// What a rule says, or why loxli cannot read it.
 type Declared = std::result::Result<RuleDecl, String>;
 
-/// The rules of a program: UUID, title and, if lox understands it, what it says.
+/// The rules of a program: UUID, title and, if loxli understands it, what it says.
 fn rules(doc: &LoxoneDoc) -> BTreeMap<String, (String, Declared)> {
     doc.objects()
         .into_iter()
@@ -606,7 +606,7 @@ pub fn edit(ws: &mut Workspace, c: &Compiled, id: Option<&str>, edit: &RuleEdit)
     let was = match &uuid {
         Some(u) => Some(match &all[u].1 {
             Ok(d) => d.clone(),
-            Err(e) => bail!("lox cannot change this automation: {e}"),
+            Err(e) => bail!("loxli cannot change this automation: {e}"),
         }),
         None => None,
     };
@@ -944,7 +944,7 @@ pub fn edit_schedule(ws: &mut Workspace, c: &Compiled, id: &str, lines: &[Line])
 }
 
 /// The rules that differ between two programs: UUID, title, and the blocks and
-/// modes each can act on. `None`: lox cannot tell.
+/// modes each can act on. `None`: loxli cannot tell.
 pub fn differing(a: &LoxoneDoc, b: &LoxoneDoc) -> Vec<(String, String, Option<Vec<String>>)> {
     let (old, new) = (rules(a), rules(b));
     let acts = |d: &RuleDecl| -> Vec<String> {

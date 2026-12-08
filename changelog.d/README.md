@@ -17,7 +17,7 @@ changelog.d/stream-reconnect.added.md
 fine too).
 
 ```markdown
-- `lox config upload` uploads as `/prog/sps_new.zip`, the file the Miniserver loads on its next start
+- `loxli config upload` uploads as `/prog/sps_new.zip`, the file the Miniserver loads on its next start
 ```
 
 **Style** (the GitHub release shows the entries as they are, under `## ✨ New`, `## 🚀 Improvements`,
@@ -27,7 +27,7 @@ sessions); see [WRITING_GUIDELINES.md](../WRITING_GUIDELINES.md). Sub-bullets an
 commands are welcome for a bigger feature.
 
 ```markdown
-- **`lox stream --reconnect`** keeps streaming across Miniserver reboots and dropped connections
+- **`loxli stream --reconnect`** keeps streaming across Miniserver reboots and dropped connections
   - The gap is reported on stderr and, with `-o json`, as `{"event":"disconnected"}` lines
 ```
 
@@ -39,7 +39,7 @@ users. Several summaries in one release are joined. Without one the title is the
 ```markdown
 users and door access
 
-See who can open which door. `lox` reads the Miniserver's user management and the access logs of NFC Code
+See who can open which door. `loxli` reads the Miniserver's user management and the access logs of NFC Code
 Touches.
 ```
 

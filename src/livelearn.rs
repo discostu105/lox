@@ -13,7 +13,7 @@ use serde_json::Value;
 use std::collections::BTreeMap;
 use std::time::Duration;
 
-/// The technologies `lox hw ls` lists, as the Miniserver names them.
+/// The technologies `loxli hw ls` lists, as the Miniserver names them.
 pub const TECHS: [&str; 3] = ["tree", "air", "link"];
 
 /// The App sends a keepalive every 10 s; without it the search ends.
@@ -105,7 +105,7 @@ pub struct PairedDevice {
     /// As the Miniserver writes it: 8 hex digits, or a MAC for Air devices
     pub serial: String,
     /// The serial of the Tree branch, Air base or extension it is paired with;
-    /// `lox hw identify` and `lox hw search` address it
+    /// `loxli hw identify` and `loxli hw search` address it
     pub base: String,
     pub ms_serial: String,
     pub uuid: String,
@@ -253,10 +253,10 @@ pub fn normalize_serial(s: &str) -> String {
         .collect()
 }
 
-/// A serial lox puts into a path: letters and digits, `:` for MACs.
+/// A serial loxli puts into a path: letters and digits, `:` for MACs.
 pub fn check_serial(s: &str) -> Result<()> {
     if s.is_empty() || !s.chars().all(|c| c.is_ascii_alphanumeric() || c == ':') {
-        bail!("'{s}' is not a serial. Use the serial `lox hw ls` shows, e.g. 13000001.");
+        bail!("'{s}' is not a serial. Use the serial `loxli hw ls` shows, e.g. 13000001.");
     }
     Ok(())
 }
@@ -303,7 +303,7 @@ pub fn parse_results(value: &str) -> Result<Vec<Found>> {
 fn refused(what: &str, code: u16) -> anyhow::Error {
     let hint = match code {
         401 | 403 => {
-            " The user lox connects with needs the rights Device management and Expert mode."
+            " The user loxli connects with needs the rights Device management and Expert mode."
         }
         _ => "",
     };

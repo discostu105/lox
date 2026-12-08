@@ -154,7 +154,7 @@ export function Below(p: {
   return (
     <section className="bl" aria-label="Details">
       <header>
-        <b>{p.panel.kind === 'problems' ? 'What lox found' : p.panel.kind === 'uses' ? `Uses of ${p.panel.name}` : 'What is this?'}</b>
+        <b>{p.panel.kind === 'problems' ? 'What loxli found' : p.panel.kind === 'uses' ? `Uses of ${p.panel.name}` : 'What is this?'}</b>
         <span className="sp" />
         <button className="tl" aria-label="Close" onClick={p.close}>
           <Icon name="close" />
@@ -261,7 +261,7 @@ export function Rename({ buffer, close }: { buffer: Buffer; close: () => void })
       ) : (
         <p>Put the cursor on a name first.</p>
       )}
-      <p className="m s">lox changes it everywhere in the source. The program stays the same.</p>
+      <p className="m s">loxli changes it everywhere in the source. The program stays the same.</p>
     </Dialog>
   )
 }

@@ -94,7 +94,7 @@ export function ActivityPage({ house, fresh, room }: Page & { room?: string }) {
           </Section>
         ))
       ) : (
-        <p className="m">Nothing yet. lox records from the moment it runs.</p>
+        <p className="m">Nothing yet. loxli records from the moment it runs.</p>
       )}
     </>
   )
@@ -325,7 +325,7 @@ export function ControlPage({ house, fresh, draft, busy, uuid }: Page & { uuid: 
           {last ? (
             <Because a={last} why={why.data} />
           ) : activity.data ? (
-            <p className="m">Nothing has happened since lox started recording.</p>
+            <p className="m">Nothing has happened since loxli started recording.</p>
           ) : (
             <Wait error={activity.error} />
           )}

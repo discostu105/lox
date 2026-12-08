@@ -11,7 +11,7 @@ nav_order: 2
 > and ask the assistant for anything else.
 
 ```bash
-lox web serve      # open http://127.0.0.1:8480
+loxli web serve      # open http://127.0.0.1:8480
 ```
 
 The web UI works on phone and desktop:
@@ -40,12 +40,12 @@ Open a light to change its moods. This needs a Lox Logic project in a git reposi
 
 1. Tap a mood and set its name, brightness and colors. Nothing happens in the house yet.
 2. Tap **Review** to see all your changes, in words and as source.
-3. Tap **Save**. lox uploads the project, as `lox config push` does, and restarts the program of the Miniserver.
+3. Tap **Save**. loxli uploads the project, as `loxli config push` does, and restarts the program of the Miniserver.
    Then it commits the change, and pushes it if the branch has a remote.
 
 **Undo** takes a save back, and is a save itself. It works until something else changes the same file.
 
-Unsaved changes are in `web/draft.json` in the data directory. They survive a restart of lox.
+Unsaved changes are in `web/draft.json` in the data directory. They survive a restart of loxli.
 
 When a change may be about doors, alarms, users or heating, **Save** asks once more.
 
@@ -58,18 +58,18 @@ else to do: pick a light, blind or switch, and what happens to it. A key can do 
 
 Some keys stay as they are:
 
-- A connection drawn in Loxone Config is not in the source. Add it there first (`lox logic adopt`).
-- What goes through logic (and, or, timers) changes in the source. lox shows where.
+- A connection drawn in Loxone Config is not in the source. Add it there first (`loxli logic adopt`).
+- What goes through logic (and, or, timers) changes in the source. loxli shows where.
 - The tiles of a Touch Pure Flex change in the source (`tiles`).
 
-lox compiles every change and refuses it when anything else would change too.
+loxli compiles every change and refuses it when anything else would change too.
 
 ## Changing blinds and lights
 
 The page of a blind has its sun automatic and its run times. The page of a light has how long it stays on after motion,
 and below which brightness motion counts. Tap one to change it.
 
-Blinds often come from the same template. Then lox asks whether to change all of them or only this one. For only
+Blinds often come from the same template. Then loxli asks whether to change all of them or only this one. For only
 this one, it adds a parameter to the template and leaves the others as they are.
 
 A value that comes from logic changes in the source.
@@ -79,7 +79,7 @@ A value that comes from logic changes in the source.
 **Automations** lists:
 
 - The rules of the project (`rule`). Switch one on or off, change when it runs and what it does, delete it, or make a
-  new one. A condition lox has no words for stays as it is.
+  new one. A condition loxli has no words for stays as it is.
 - Rules made in the Loxone app. They change there.
 - The times of schedules (`schedule`) and of daily pulses.
 
@@ -96,7 +96,7 @@ The assistant reads the house and its source, and prepares the change. It never 
 **Review**, or take it back with **Undo**. Questions work without a project, changes need one.
 
 While it works, you can close the page. You cannot change anything else yourself once it starts changing the source.
-**Stop** ends it, and nothing is changed. lox keeps conversations for 30 days, in `web/chats/` in the data directory.
+**Stop** ends it, and nothing is changed. loxli keeps conversations for 30 days, in `web/chats/` in the data directory.
 
 ### Setting it up
 
@@ -106,28 +106,28 @@ It needs a language model behind an OpenAI-compatible API:
 export LOX_WEB_AI_URL=https://gateway.example/v1     # without /chat/completions
 export LOX_WEB_AI_MODEL=openrouter/anthropic/…
 export LOX_WEB_AI_KEY=…
-lox web serve
+loxli web serve
 ```
 
 To speak instead of typing, also name a model that takes sound, such as `openrouter/google/gemini-3.5-flash-lite`, in
 `LOX_WEB_AI_SPEECH_MODEL`. The microphone needs HTTPS, or `localhost`.
 
-lox sends the key as the virtual key of a [Bifrost](https://docs.getbifrost.ai) gateway (`x-bf-vk`). For other
+loxli sends the key as the virtual key of a [Bifrost](https://docs.getbifrost.ai) gateway (`x-bf-vk`). For other
 services, set `LOX_WEB_AI_AUTH=bearer`. Without a key there is no assistant.
 
 ### What the language model sees
 
-The model for speech gets your recordings, and the names of rooms and devices. lox does not keep recordings.
+The model for speech gets your recordings, and the names of rooms and devices. loxli does not keep recordings.
 
 The assistant's model gets what it asks for: names of rooms and devices, their values, what switched them, and source files.
 
-lox hides the following, and the assistant cannot change it:
+loxli hides the following, and the assistant cannot change it:
 
 - users, groups, and who may open which door
 - addresses, keys, passwords, serial numbers, and the location of the house
 - all texts in C programs
 
-lox recognizes keys and passwords by their names and looks. A password that looks like a plain word, in a place that
+loxli recognizes keys and passwords by their names and looks. A password that looks like a plain word, in a place that
 does not say so, is not recognized. Do not keep such a thing in the source.
 
 The assistant has no tool to switch something, upload, or reach another computer. A name or comment in the house that
@@ -135,7 +135,7 @@ tries to give it orders can at worst lead to a change that you see before you sa
 
 ### Traces
 
-lox can send traces of the assistant to [Arize Phoenix](https://arize.com/docs/phoenix), or to another OTLP service:
+loxli can send traces of the assistant to [Arize Phoenix](https://arize.com/docs/phoenix), or to another OTLP service:
 each question, what the model and the tools did, tokens, times and errors. It also traces saves, and speech.
 
 ```bash
@@ -145,15 +145,15 @@ export OTEL_RESOURCE_ATTRIBUTES=openinference.project.name=lox-web
 export LOX_WEB_TRACE_CONTENT=true     # also what you and the assistant say
 ```
 
-Without `LOX_WEB_TRACE_CONTENT`, traces hold no conversations and no names from the house. With it, lox hides in them
+Without `LOX_WEB_TRACE_CONTENT`, traces hold no conversations and no names from the house. With it, loxli hides in them
 what it hides from the language model. Recordings are never sent there.
 
 ## Changes from outside
 
-Somebody can also change the house in Loxone Config, in the app, or on another computer. lox looks for that when you
+Somebody can also change the house in Loxone Config, in the app, or on another computer. loxli looks for that when you
 open **Changes**, when you tap **Check**, and before every save. Until you settle it, you cannot save.
 
-| Changed | What lox does |
+| Changed | What loxli does |
 |:--------|:--------------|
 | On the git server | Brings it in. Your unsaved changes go on top. |
 | On the git server, in the same lines as yours | Asks: **Take over** their lines or **Keep mine** |
@@ -162,15 +162,15 @@ open **Changes**, when you tap **Check**, and before every save. Until you settl
 | In the app: new or changed users, and their groups | Shows what changed. **Take over** saves it into the program |
 | In the app: anything else, such as moods and automatic rules | Lists it. Load the project in Loxone Config, save it there, and check again |
 
-**Take over** is only there when lox can write the change as source: moods, and titles and values of blocks outside
-templates. lox asks once more before it overwrites something, and when a change may be about doors, alarms, users or
+**Take over** is only there when loxli can write the change as source: moods, and titles and values of blocks outside
+templates. loxli asks once more before it overwrites something, and when a change may be about doors, alarms, users or
 heating.
 
 Two cases need git by hand:
 
-- Both this computer and the git server have commits that the other lacks. lox forces nothing. Bring them together
+- Both this computer and the git server have commits that the other lacks. loxli forces nothing. Bring them together
   with `git pull --rebase` and `git push`.
-- The project builds on a program file (`base` in `lox.toml`) that this computer lacks. lox gets it from the
+- The project builds on a program file (`base` in `lox.toml`) that this computer lacks. loxli gets it from the
   Miniserver if that still runs it. Otherwise, copy the file from the computer that saved last.
 
 Users and access codes are not part of this. A save refuses when it would delete such a change.
@@ -180,15 +180,15 @@ Users and access codes are not part of this. A save refuses when it would delete
 Other devices need a password:
 
 ```bash
-LOX_WEB_PASSWORD=… lox web serve --listen 0.0.0.0:8480
+LOX_WEB_PASSWORD=… loxli web serve --listen 0.0.0.0:8480
 ```
 
-lox speaks plain HTTP. For anything beyond a trusted home network, put a reverse proxy with HTTPS in front of it,
-and do not open it to the internet. Restarting lox logs everyone out.
+loxli speaks plain HTTP. For anything beyond a trusted home network, put a reverse proxy with HTTPS in front of it,
+and do not open it to the internet. Restarting loxli logs everyone out.
 
 ## Source
 
-In a directory with a `lox.toml`, or with `--project DIR`, the source is your project's files. Otherwise lox
+In a directory with a `lox.toml`, or with `--project DIR`, the source is your project's files. Otherwise loxli
 downloads the program from the Miniserver and decompiles it.
 
 **Source** shows the files on the left and the open file on the right. `Ctrl+P` finds a file, `Ctrl+Shift+F` searches
@@ -207,11 +207,11 @@ together with what you changed on other pages. Below the text you see how far it
 | Storing… | in this browser |
 | Not saved yet | in the draft |
 | Saved | what the Miniserver runs |
-| Not stored | in this browser only. lox tries again |
+| Not stored | in this browser only. loxli tries again |
 | Changed somewhere else | in this browser only. Choose **Take theirs** or **Keep mine** |
 
-lox marks mistakes while you type. A draft with a mistake is kept, but you cannot save it, or change things on other
-pages, until you fix it. lox does not check C programs, except for brackets without a partner.
+loxli marks mistakes while you type. A draft with a mistake is kept, but you cannot save it, or change things on other
+pages, until you fix it. loxli does not check C programs, except for brackets without a partner.
 
 | Key | What it does |
 |:----|:-------------|
@@ -229,6 +229,6 @@ pages, until you fix it. lox does not check C programs, except for brackets with
 
 ## Activity
 
-The Miniserver remembers about 20 events per control, and forgets them when its program restarts. `lox web serve`
+The Miniserver remembers about 20 events per control, and forgets them when its program restarts. `loxli web serve`
 records them while it runs and keeps 30 days in `web/activity.jsonl` in the data directory. Only you can read
 the file. Door access events are left out.

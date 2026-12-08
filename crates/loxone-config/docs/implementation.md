@@ -78,7 +78,7 @@ the `archive` feature `zip`, `lz4_flex` and `crc32fast`.
 | `src/lsp/` | `loxl lsp`: JSON-RPC framing and handlers (`mod.rs`), diagnostics, hover, completion, references and rename (`analysis.rs`), UTF-16 columns and URIs (`text.rs`). Writes nothing; the deep check compiles on a copy of the lock |
 | `src/project.rs` | `Project`: `lox.toml` (a strict flat TOML subset) and path resolution; anything outside the subset is refused |
 | `src/library.rs` | the template library (`templates/`, `loxl templates`) |
-| `src/cli.rs` | the CLI, run by `loxl` (`src/main.rs`) and `lox logic`; thin wrappers over the public API |
+| `src/cli.rs` | the CLI, run by `loxl` (`src/main.rs`) and `loxli logic`; thin wrappers over the public API |
 | `src/error.rs` | the crate's error type |
 
 ## Tests

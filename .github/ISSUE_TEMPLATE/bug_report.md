@@ -4,18 +4,18 @@ about: Something isn't working correctly
 labels: bug
 ---
 
-**lox version**
-<!-- Output of: lox --version -->
+**loxli version**
+<!-- Output of: loxli --version -->
 
 **Firmware version**
-<!-- Output of: lox status (look for Firmware line) -->
+<!-- Output of: loxli status (look for Firmware line) -->
 
 **Miniserver generation**
 <!-- Gen 1 / Gen 2 / Mini -->
 
 **Command run**
 ```
-lox <command here>
+loxli <command here>
 ```
 
 **Full output / error**
@@ -25,7 +25,7 @@ paste output here
 
 **Config (redact password)**
 ```
-paste output of: lox config show
+paste output of: loxli config show
 ```
 
 **Expected behaviour**

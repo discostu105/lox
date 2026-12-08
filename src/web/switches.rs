@@ -543,7 +543,7 @@ pub fn edit(ws: &mut Workspace, c: &Compiled, key: &str, acts: &[Act]) -> Result
             .collect();
         if sites.is_empty() {
             bail!(
-                "lox cannot take {} off this key: that is not in the source, or goes through logic.",
+                "loxli cannot take {} off this key: that is not in the source, or goes through logic.",
                 logic.label(to)
             );
         }

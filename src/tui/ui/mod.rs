@@ -92,7 +92,7 @@ fn render_header(app: &App, area: Rect, buf: &mut Buffer) {
         area,
         x,
         area.y,
-        "lox",
+        "loxli",
         th.s_accent().add_modifier(Modifier::BOLD),
     ) + 2;
     let narrow = area.width < 100;

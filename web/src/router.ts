@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react'
 
-const changed = 'lox:navigate'
+const changed = 'loxli:navigate'
 
 /** The page is new, not one to come back to. */
 let began = true
@@ -10,7 +10,7 @@ export const isNew = () => began
 
 export function go(path: string, replace = false) {
   if (path === location.pathname + location.hash) return
-  // how many pages of lox are behind this one
+  // how many pages of loxli are behind this one
   const depth = pages() + (replace ? 0 : 1)
   history[replace ? 'replaceState' : 'pushState']({ depth }, '', path)
   began = !replace

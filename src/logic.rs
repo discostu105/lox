@@ -309,7 +309,7 @@ pub struct TraceView {
     pub live: Option<LiveValue>,
 }
 
-/// Everything wired around one block, for `lox config wiring` and MCP.
+/// Everything wired around one block, for `loxli config wiring` and MCP.
 #[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
 pub struct WiringView {
     pub block: BlockRef,
@@ -1702,8 +1702,8 @@ fn is_access_line(text: &str) -> bool {
     })
 }
 
-/// Semantic config diff as human-readable lines (System › Config, `lox config
-/// diff`, commit messages of `lox config pull`).
+/// Semantic config diff as human-readable lines (System › Config, `loxli config
+/// diff`, commit messages of `loxli config pull`).
 ///
 /// The first line (`= …`) sums up the change; then one `# Page` header per
 /// config page with its changes (`+` added, `-` removed, `~` changed). Wires
@@ -1976,7 +1976,7 @@ pub struct RuleChange {
 }
 
 /// A semantic diff sorted by what it touches: Automatic Designer rules, users
-/// and access, everything else (`lox autopilot changed --explain`).
+/// and access, everything else (`loxli autopilot changed --explain`).
 #[derive(Debug, Default, Clone, PartialEq, Serialize)]
 pub struct ChangeKinds {
     pub rules: Vec<RuleChange>,

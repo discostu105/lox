@@ -60,6 +60,6 @@ re-checks all invariants in CI
 examples' scenarios in `cargo test`, and `ci.sh` runs a module's tests on
 every check. With `LOX=` / `--lox` they run in
 [lox-cli](https://github.com/eisber/lox-cli)'s simulator instead
-(`lox` ≥ 0.12.0), which addresses signals by title: there, inject only
+(`loxli` ≥ 0.12.0), which addresses signals by title: there, inject only
 signals whose title is unique in the compiled document. The examples'
 scenarios follow that rule and pass against lox-cli 0.12.0 too.

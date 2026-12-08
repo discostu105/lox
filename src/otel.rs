@@ -1,7 +1,7 @@
 //! OpenTelemetry exporter — pushes Loxone metrics, logs, and traces via OTLP.
 //!
-//! Supports both continuous daemon mode (`lox otel serve`) and one-shot push
-//! (`lox otel push`). Uses WebSocket streaming for real-time control state
+//! Supports both continuous daemon mode (`loxli otel serve`) and one-shot push
+//! (`loxli otel push`). Uses WebSocket streaming for real-time control state
 //! updates, plus HTTP polling for system/network diagnostics.
 //!
 //! Signals:
@@ -99,7 +99,7 @@ pub(crate) enum OtelCmd {
     },
 }
 
-/// `lox otel serve` and `lox otel push`.
+/// `loxli otel serve` and `loxli otel push`.
 pub fn cmd_otel(ctx: &RunContext, action: OtelCmd) -> Result<()> {
     let cfg = Config::load()?;
     match action {

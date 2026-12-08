@@ -3,7 +3,7 @@
 //! breakdown computed from their power: production, consumption, grid
 //! import/export, battery charge/discharge and state of charge.
 //!
-//! Shared by `lox energy flow`, the MCP server and the TUI's energy screen; each
+//! Shared by `loxli energy flow`, the MCP server and the TUI's energy screen; each
 //! supplies the live values its own way (HTTP `/all`, or the WebSocket state
 //! store) and gets the same interpretation back.
 //!
@@ -538,7 +538,7 @@ pub fn report(
         anyhow::bail!(
             "no energy flow found: no Energy Flow Monitor and no meter named like PV, grid or \
              battery. Assign meter roles under `roles:` in ~/.lox/tui.yaml, or list the meters \
-             with `lox energy`."
+             with `loxli energy`."
         );
     }
     let efm_all = layout.efm.as_deref().map(&mut fetch).unwrap_or_default();

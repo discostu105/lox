@@ -1,4 +1,4 @@
-//! The `:` palette: fuzzy "go to" plus `lox` command lines parsed with
+//! The `:` palette: fuzzy "go to" plus `loxli` command lines parsed with
 //! the CLI's own clap definitions.
 
 use clap::Parser;
@@ -66,10 +66,10 @@ pub fn split(s: &str) -> Vec<String> {
     out
 }
 
-/// Tokens without a leading `lox`.
+/// Tokens without a leading `loxli`.
 fn tokens(input: &str) -> Vec<String> {
     let mut t = split(input);
-    if t.first().is_some_and(|w| w == "lox") {
+    if t.first().is_some_and(|w| w == "loxli" || w == "lox") {
         t.remove(0);
     }
     t
@@ -159,10 +159,10 @@ fn command_items(app: &App, q: &str) -> Vec<(&'static str, PalItem)> {
         };
         return vec![(
             "COMMANDS",
-            PalItem::Note(format!("`lox {}` prints output — use {}", verb, where_)),
+            PalItem::Note(format!("`loxli {}` prints output — use {}", verb, where_)),
         )];
     }
-    let mut argv = vec!["lox".to_string()];
+    let mut argv = vec!["loxli".to_string()];
     argv.extend(toks.iter().cloned());
     match Cli::try_parse_from(&argv) {
         // global flags would be silently dropped: `--dry-run` must not send
@@ -526,7 +526,7 @@ pub fn complete(input: &str, name: &str) -> String {
         name.to_string()
     };
     let mut t = split(input);
-    let lox = t.first().is_some_and(|w| w == "lox");
+    let lox = t.first().is_some_and(|w| w == "loxli" || w == "lox");
     if lox {
         t.remove(0);
     }
@@ -536,7 +536,7 @@ pub fn complete(input: &str, name: &str) -> String {
         let pos = if sub { 2 } else { 1 };
         let mut parts: Vec<String> = t.iter().take(pos).cloned().collect();
         parts.push(quoted);
-        let s = format!("{}{} ", if lox { "lox " } else { "" }, parts.join(" "));
+        let s = format!("{}{} ", if lox { "loxli " } else { "" }, parts.join(" "));
         return s;
     }
     name.to_string()

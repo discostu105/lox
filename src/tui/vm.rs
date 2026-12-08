@@ -960,7 +960,7 @@ pub fn menu(
             out.push((
                 "lock control".into(),
                 None,
-                Action::LockControl("locked from lox tui".into()),
+                Action::LockControl("locked from loxli tui".into()),
             ));
         }
     }
