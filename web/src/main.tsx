@@ -23,11 +23,13 @@ import { ChangesViews, RoomPlaces, Views } from './views'
 import { canRecord } from './voice'
 
 function Login({ done }: { done: () => void }) {
-  const [password, setPassword] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
-  const submit = async (e: FormEvent) => {
+  const submit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault()
+    // from the form: password managers may fill it in without an event React sees
+    const password = new FormData(e.currentTarget).get('password')
+    setError('')
     setBusy(true)
     try {
       await load('login', {
@@ -42,18 +44,23 @@ function Login({ done }: { done: () => void }) {
     }
   }
   return (
-    <form className="login card" onSubmit={submit}>
+    <form className="login card" method="post" action="/login" onSubmit={submit}>
       <span className="logo">loxli</span>
-      <label>
+      {/* Password managers look for a user name, and for a tap: no autoFocus, which comes before they are ready */}
+      <label htmlFor="username">
+        User
+        <input id="username" name="username" type="text" autoComplete="username" autoCapitalize="none" spellCheck={false} defaultValue="loxli" />
+      </label>
+      <label htmlFor="password">
         Password
-        <input type="password" autoComplete="current-password" autoFocus value={password} onChange={(e) => setPassword(e.target.value)} />
+        <input id="password" name="password" type="password" autoComplete="current-password" required />
       </label>
       {error && (
         <p className="err" role="alert">
           {error === 'wrong password' ? 'That password is wrong.' : error}
         </p>
       )}
-      <button className="btn pri full" disabled={busy || !password}>
+      <button type="submit" className="btn pri full" disabled={busy}>
         Log in
       </button>
     </form>
