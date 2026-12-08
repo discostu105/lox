@@ -456,7 +456,7 @@ export function ChatPanel(p: {
                   {e}
                 </button>
               ))}
-              <p className="m s">The assistant prepares changes. Nothing happens until you save them.</p>
+              <p className="m s">The assistant switches things at once. Changes take effect when you save them.</p>
             </div>
           )}
           {messages.map((m, n) =>

@@ -45,12 +45,23 @@ struct Owner {
     history: bool,
 }
 
+/// What tells a door opener from a lamp.
+#[derive(Clone, Default)]
+pub struct Icons {
+    pub icon: Option<String>,
+    pub cat_icon: Option<String>,
+    /// The app asks for the visualization password
+    pub secured: bool,
+}
+
 /// The parts of `LoxAPP3.json` the pages need.
 pub struct House {
     pub version: String,
     pub json: Value,
     owners: HashMap<String, Owner>,
     pub with_history: Vec<String>,
+    /// By control
+    pub icons: HashMap<String, Icons>,
     /// The state that says when the Automatic Designer's rules changed
     rules: Option<String>,
 }
@@ -60,6 +71,7 @@ impl House {
         let mut owners = HashMap::new();
         let mut with_history = Vec::new();
         let mut controls = Vec::new();
+        let mut icons = HashMap::new();
         for (uuid, c) in st["controls"].as_object().into_iter().flatten() {
             if PRIVATE.contains(&c["type"].as_str().unwrap_or_default()) {
                 continue;
@@ -68,6 +80,15 @@ impl House {
             if history {
                 with_history.push(uuid.clone());
             }
+            let cat = c["cat"].as_str().unwrap_or_default();
+            icons.insert(
+                uuid.clone(),
+                Icons {
+                    icon: c["defaultIcon"].as_str().map(String::from),
+                    cat_icon: st["cats"][cat]["image"].as_str().map(String::from),
+                    secured: c["isSecured"] == true,
+                },
+            );
             let owner = Owner {
                 control: uuid.clone(),
                 history,
@@ -105,6 +126,7 @@ impl House {
             }),
             owners,
             with_history,
+            icons,
             rules: st["autopilot"]
                 .as_object()
                 .and_then(|a| a.values().next())
@@ -540,8 +562,13 @@ pub mod tests {
     }
 
     pub fn hub_of(dir: &std::path::Path, structure: &Value) -> Hub {
+        hub_at("http://127.0.0.1:9", dir, structure)
+    }
+
+    /// With a Miniserver at this address.
+    pub fn hub_at(host: &str, dir: &std::path::Path, structure: &Value) -> Hub {
         let cfg = Config {
-            host: "http://127.0.0.1:9".into(),
+            host: host.into(),
             user: "u".into(),
             pass: "p".into(),
             data_dir: dir.to_path_buf(),

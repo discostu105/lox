@@ -92,12 +92,25 @@ Type what you wish for into the search at the bottom, or tap the speech bubble. 
 
 - *Make the kitchen light warmer in the evening*
 - *Why did the hall light go on last night?*
+- *Turn the kitchen to dimmed*
 
 The assistant reads the house and its source, and prepares the change. It never saves. You look at the change with
 **Review**, or take it back with **Undo**. Questions work without a project, changes need one.
 
 While it works, you can close the page. You cannot change anything else yourself once it starts changing the source.
-**Stop** ends it, and nothing is changed. loxli keeps conversations for 30 days, in `web/chats/` in the data directory.
+**Stop** ends it, and no change is prepared. loxli keeps conversations for 30 days, in `web/chats/` in the data directory.
+
+### Switching things
+
+Ask, and the assistant switches it at once: moods and lamps of lights, blinds, switches, push buttons, and the
+temperature of a room. A change of the source works only after you saved it, so save before you try it out.
+
+It refuses what could do harm, which you do in the Loxone app:
+
+- doors, gates, alarms and intercoms
+- what the app asks a password for
+- what the `confirm:` list of your config names
+- switches and push buttons that sound like doors, pumps, water, heating or a pool cover
 
 ### Setting it up
 
@@ -131,8 +144,8 @@ loxli hides the following, and the assistant cannot change it:
 loxli recognizes keys and passwords by their names and looks. A password that looks like a plain word, in a place that
 does not say so, is not recognized. Do not keep such a thing in the source.
 
-The assistant has no tool to switch something, upload, or reach another computer. A name or comment in the house that
-tries to give it orders can at worst lead to a change that you see before you save.
+The assistant has no tool to upload, or to reach another computer. A name or comment in the house that tries to give it
+orders can at worst switch something harmless, or lead to a change that you see before you save.
 
 ### Traces
 

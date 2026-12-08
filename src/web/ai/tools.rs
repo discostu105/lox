@@ -1,5 +1,6 @@
 //! What the assistant can do. Everything here reads, or changes a copy of the
-//! draft in memory. Nothing uploads, saves, switches or reaches the network.
+//! draft in memory. Nothing uploads or saves. Only [`super::switch`] acts on the
+//! house.
 //!
 //! To add a tool, add an entry to [`TOOLS`]. Its function gets the [`Turn`] and
 //! the model's arguments. What it returns is for the model; a line for the
@@ -10,6 +11,7 @@ use std::collections::{BTreeMap, HashSet};
 use std::fmt::Write;
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
 
 use anyhow::{Context, Result, anyhow, bail};
 use loxone_config::{Lockfile, access::AccessModel, connectors};
@@ -20,6 +22,7 @@ use serde_json::{Value, json};
 use super::super::workspace::{Compiled, Draft, Workspace};
 use super::super::{App, changes, moods, outside, rules, settings, source, switches};
 use super::redact::Redactor;
+use super::switch;
 use crate::logic::Logic;
 
 /// The longest result of a tool, in characters.
@@ -33,7 +36,7 @@ pub struct Answer {
     pub step: String,
 }
 
-fn answer(step: impl Into<String>, text: impl Into<String>) -> Result<Answer> {
+pub fn answer(step: impl Into<String>, text: impl Into<String>) -> Result<Answer> {
     Ok(Answer {
         text: text.into(),
         step: step.into(),
@@ -68,6 +71,13 @@ pub const TOOLS: &[Tool] = &[
         args: || json!({"id": {"type": "string", "description": "Id or exact name, from `house`"}}),
         required: &["id"],
         run: control,
+    },
+    Tool {
+        name: "switch",
+        about: "Switch one thing in the house, at once. It cannot be taken back with `start_over`.",
+        args: switch::schema,
+        required: &["id", "action"],
+        run: switch::run,
     },
     Tool {
         name: "activity",
@@ -269,7 +279,7 @@ pub struct Turn {
     app: Arc<App>,
     project: Option<PathBuf>,
     /// The house with its values
-    house: Value,
+    pub house: Value,
     /// When the turn began, or at its first change
     pub before: Draft,
     /// With the assistant's changes
@@ -279,11 +289,13 @@ pub struct Turn {
     /// Source files of a house without a project
     decompiled: Option<BTreeMap<String, String>>,
     pub redact: Redactor,
+    /// Something in the house was switched
+    pub switched: Arc<AtomicBool>,
     logic: Option<Arc<Logic>>,
     rt: tokio::runtime::Handle,
 }
 
-fn args<T: DeserializeOwned>(v: Value) -> Result<T> {
+pub fn args<T: DeserializeOwned>(v: Value) -> Result<T> {
     serde_json::from_value(v).map_err(|e| anyhow!("Wrong arguments: {e}"))
 }
 
@@ -299,6 +311,7 @@ impl Turn {
             busy: None,
             decompiled: None,
             redact: Redactor::new(std::iter::empty()),
+            switched: Arc::default(),
             logic: None,
             rt,
             app,
@@ -459,11 +472,36 @@ impl Turn {
         }
     }
 
+    /// Take over the current values.
+    pub fn look_again(&mut self) {
+        self.house = self.app.hub.snapshot();
+    }
+
+    pub fn with_miniserver(
+        &self,
+        f: impl FnOnce(&loxone_client::client::LoxClient) -> Result<()> + Send + 'static,
+    ) -> Result<()> {
+        let app = self.app.clone();
+        self.rt
+            .block_on(async move { app.hub.with_client(f).await })
+    }
+
+    pub fn icons(&self, control: &str) -> super::super::hub::Icons {
+        let house = self.app.hub.house();
+        house.icons.get(control).cloned().unwrap_or_default()
+    }
+
+    /// It is on the `confirm:` list of the config.
+    pub fn needs_confirmation(&self, uuid: &str, name: &str, room: &str) -> bool {
+        let cfg = &self.app.hub.cfg;
+        crate::actions::on_confirm_list(&cfg.confirm, &cfg.aliases, uuid, name, Some(room))
+    }
+
     fn controls(&self) -> impl Iterator<Item = &Value> {
         self.house["controls"].as_array().into_iter().flatten()
     }
 
-    fn room_name(&self, c: &Value) -> &str {
+    pub fn room_name(&self, c: &Value) -> &str {
         self.house["rooms"]
             .as_array()
             .into_iter()
@@ -474,7 +512,7 @@ impl Turn {
     }
 
     /// A control by id or name.
-    fn find(&self, id: &str) -> Result<Value> {
+    pub fn find(&self, id: &str) -> Result<Value> {
         let id = id.trim();
         if let Some(c) = self.controls().find(|c| c["uuid"] == id) {
             return Ok(c.clone());
@@ -585,7 +623,7 @@ impl Turn {
 
     /// The values of a control. Texts can be anything, so only those of
     /// lights are taken.
-    fn now(&self, c: &Value) -> Vec<String> {
+    pub fn now(&self, c: &Value) -> Vec<String> {
         let value = |state: &str| &self.house["values"][text(&c["states"][state])];
         if let Some(active) = value("activeMoods").as_str() {
             let list: Vec<Value> = value("moodList")
@@ -678,11 +716,11 @@ fn loaded(ws: &Workspace) -> HashSet<String> {
         .collect()
 }
 
-fn text(v: &Value) -> &str {
+pub fn text(v: &Value) -> &str {
     v.as_str().unwrap_or_default()
 }
 
-fn same(a: &str, b: &str) -> bool {
+pub fn same(a: &str, b: &str) -> bool {
     a.trim().to_lowercase() == b.trim().to_lowercase()
 }
 
