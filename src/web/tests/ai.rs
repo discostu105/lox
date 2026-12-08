@@ -423,6 +423,25 @@ impl Spans {
         Ai { h, m, chats }
     }
 
+    /// What they say: everything but random ids and times, which can contain
+    /// any number.
+    fn words(&self) -> String {
+        let all = self.0.lock().unwrap();
+        let mut out = String::new();
+        for s in all.iter() {
+            out.push_str(&format!("{} {:?}\n", s.name, s.status));
+            for e in s.events.iter() {
+                out.push_str(&format!("{} {:?}\n", e.name, e.attributes));
+            }
+            for a in &s.attributes {
+                if a.key.as_str() != "session.id" {
+                    out.push_str(&format!("{}: {}\n", a.key, a.value));
+                }
+            }
+        }
+        out
+    }
+
     fn all(&self, name: &str) -> Vec<opentelemetry_sdk::trace::SpanData> {
         let all = self.0.lock().unwrap();
         all.iter().filter(|s| s.name == name).cloned().collect()
@@ -477,7 +496,7 @@ async fn a_run_is_traced() {
     assert_eq!(attribute(&tools[0], "tool.name"), "house");
     assert_eq!(attribute(&tools[1], "tool.name"), "");
     assert!(matches!(tools[1].status, Status::Error { .. }));
-    assert!(!format!("{:?}", spans.0.lock().unwrap()).contains(KEY));
+    assert!(!spans.words().contains(KEY));
 }
 
 #[tokio::test]
@@ -486,7 +505,7 @@ async fn traces_without_content_say_nothing() {
     let a = spans.house(false, SOURCE, wish()).await;
     a.run("Mach es wärmer").await;
     assert_eq!(spans.all("llm.chat").len(), 4);
-    let all = format!("{:?}", spans.0.lock().unwrap());
+    let all = spans.words();
     for word in ["wärmer", "Wärmer", "Licht", "nonsense", "2700", LIGHT] {
         assert!(!all.contains(word), "{word}");
     }
@@ -776,7 +795,7 @@ async fn secrets_stay_at_home() {
         .await;
     let (_, end) = a.run("what is q8Zk2LmN4pR7tV9xB3dF?").await;
     let sent = a.sent();
-    let traced = format!("{:?}", spans.0.lock().unwrap());
+    let traced = spans.words();
     assert!(traced.contains("⟦hidden⟧"));
     for secret in ["q8Zk2LmN4pR7tV9xB3dF", "4711"] {
         assert!(!traced.contains(secret), "{secret} in a trace");
