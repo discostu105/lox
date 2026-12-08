@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react'
 import { ApiError, send, useLoad } from './api'
-import { marks } from './diff'
-import { base, sourcePath, type Lines } from './files'
-import { Confirm, List, MoodList, open as unsettled, OutsideChanges, Source, type MoodChange, type Outside } from './outside'
+import { SourceLink } from './compare'
+import { base, sourcePath } from './files'
+import { Confirm, List, MoodList, open as unsettled, OutsideChanges, type MoodChange, type Outside } from './outside'
 import { when } from './time'
 import { Icon, Link, Section, Wait } from './ui'
 import { Places } from './views'
@@ -93,26 +93,12 @@ function Pending({ draft }: { draft: Draft }) {
             </ul>
           </div>
         )}
-        <details className="ch">
-          <summary>Show the source</summary>
-          {Object.entries(draft.files).map(([name, f]) => (
-            <div key={name}>
-              <Link to={sourcePath(name, firstChange(f))} className="lk s">
-                {name}
-              </Link>
-              <Source before={f.before} after={f.after} />
-            </div>
-          ))}
-        </details>
+      </div>
+      <div className="card">
+        <SourceLink files={draft.files} />
       </div>
     </>
   )
-}
-
-/** The first line of a file that is different. */
-function firstChange(f: { before: string; after: string }): Lines | undefined {
-  const n = marks(f.before, f.after)[0]?.[0]
-  return n ? [n, n] : undefined
 }
 
 /** The server's answer to something delicate */
@@ -297,7 +283,7 @@ export function ChangesPage({ draft, saving, fresh, outside }: { draft?: Draft; 
 }
 
 /** The bar above the search while something is unsaved. */
-export function DraftBar({ draft, saving, outside }: { draft?: Draft; saving?: Saving; outside?: Outside }) {
+export function DraftBar({ draft, saving, outside, review = 'Review' }: { draft?: Draft; saving?: Saving; outside?: Outside; review?: string }) {
   const n = count(draft) + (outside?.kept.length ?? 0)
   if (saving?.running)
     return (
@@ -323,7 +309,7 @@ export function DraftBar({ draft, saving, outside }: { draft?: Draft; saving?: S
   return (
     <Link to="/changes" className="draft">
       {n === 1 ? '1 change' : `${n} changes`} not saved
-      <span className="btn sm">Review</span>
+      <span className="btn sm">{review}</span>
     </Link>
   )
 }

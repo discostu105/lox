@@ -33,6 +33,26 @@ export function Views({ ways, view }: { ways?: Ways; view: View }) {
   )
 }
 
+/** Changes in words, or in the source. */
+export function ChangesViews({ source }: { source: boolean }) {
+  const tab = (label: string, to: string, on: boolean) =>
+    on ? (
+      <span className="on" aria-current="page">
+        {label}
+      </span>
+    ) : (
+      <Link to={to} replace>
+        {label}
+      </Link>
+    )
+  return (
+    <nav className="seg views" aria-label="View">
+      {tab('Summary', '/changes', !source)}
+      {tab('Source', '/changes/source', source)}
+    </nav>
+  )
+}
+
 /** The ways to a block in Loxone Config and in the source. */
 export function Places({ of }: { of?: string | null }) {
   const ways = useAtlas()?.ways({ kind: 'thing', id: of ?? '' })

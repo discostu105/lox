@@ -1,0 +1,67 @@
+/* lines, before and after */
+.df { --add: color-mix(in srgb, var(--acc) 15%, transparent); --addh: color-mix(in srgb, var(--acc) 36%, transparent); --rem: color-mix(in srgb, var(--del) 14%, transparent); --remh: color-mix(in srgb, var(--del) 36%, transparent); background: var(--field); font: 12.5px/1.6 'Mono', monospace; tab-size: 2; padding: 4px 0; }
+.part { display: grid; grid-template-columns: calc(var(--no) + 18px) minmax(0, 1fr); }
+.split .part { grid-template-columns: calc(var(--no) + 18px) minmax(0, 1fr) calc(var(--no) + 18px) minmax(0, 1fr); }
+.no { text-align: right; padding: 0 8px 0 6px; color: var(--mute); user-select: none; -webkit-user-select: none; }
+.no a { display: block; }
+.no a:hover { color: var(--ink); text-decoration: underline; }
+.ln { position: relative; min-height: 1.6em; padding: 0 10px 0 18px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.ln > i { position: absolute; left: 4px; font-style: normal; user-select: none; -webkit-user-select: none; }
+.split .no:nth-child(4n + 3) { border-left: 1px solid var(--edge2); }
+.df .added { background: var(--add); }
+.df .removed { background: var(--rem); }
+.df .added > i, .df .no.added { color: var(--accink); }
+.df .removed > i, .df .no.removed { color: var(--del); }
+.df .added .hot { background: var(--addh); border-radius: 2px; }
+.df .removed .hot { background: var(--remh); border-radius: 2px; }
+.df .nil { background: repeating-linear-gradient(-45deg, transparent 0 4px, var(--edge) 4px 5px); }
+.df .gap { display: block; width: 100%; min-height: 32px; padding: 0 calc(var(--no) + 36px); margin: 4px 0; font: 13px var(--font); color: var(--ink2); background: var(--up); }
+.df .gap:hover { color: var(--ink); }
+.df .gap:focus-visible { outline-offset: -2px; }
+.df .tc { color: var(--mute); font-style: italic; }
+.df .ts { color: var(--str); }
+.df .tn { color: var(--num); white-space: inherit; }
+.df .tk { color: var(--kw); }
+.df .tt { color: var(--typ); }
+.df .tp { color: var(--port); }
+.dfbox { border: 1px solid var(--edge); border-radius: 10px; overflow: hidden; margin-top: 8px; }
+.cnt { display: inline-flex; gap: 8px; flex: none; font-size: 13px; font-weight: 600; }
+.cnt .added { color: var(--accink); }
+.cnt .removed { color: var(--del); }
+
+/* all files */
+.cmp { container-type: inline-size; flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.cmpb { flex: none; display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 0 4px 0 16px; border-bottom: 1px solid var(--edge); }
+.cmpt { font-weight: 560; }
+.cmpb .ib + .ib { margin-left: -10px; }
+.flip svg { rotate: 180deg; }
+.cmpm { flex: 1; min-height: 0; display: flex; }
+.cmpl { display: none; }
+.cmps { flex: 1; min-width: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--edge2) transparent; }
+.cmps:focus-visible { outline-offset: -2px; }
+.cmpn { padding: 24px 16px; }
+.cmps > section { border-bottom: 1px solid var(--edge2); }
+.cmps > section:last-child { margin-bottom: 24px; }
+.cmps header { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; background: var(--card); border-bottom: 1px solid var(--edge); padding-right: 16px; }
+.cmps header > button { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; min-height: 46px; padding: 0 12px 0 8px; }
+.cmps header > button > svg { width: 18px; height: 18px; color: var(--ink2); transition: rotate 0.15s; }
+.cmps header > [aria-expanded='false'] > svg { rotate: -90deg; }
+.cmps header :focus-visible { outline-offset: -2px; }
+.cmps header .lk { display: grid; place-items: center; min-height: 44px; }
+.fn { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fn b { font-weight: 560; }
+.fn .m { font-size: 13px; }
+
+@media (min-width: 900px) {
+  .df { font-size: 13px; tab-size: 4; }
+  .cmps header > button { min-height: 38px; font-size: 14px; }
+  .cmps header .lk { min-height: 36px; }
+  .cmpb .seg button { min-height: 28px; font-size: 13px; }
+}
+@container (min-width: 1000px) {
+  .cmpl { display: block; flex: none; width: 250px; overflow-y: auto; padding: 8px; border-right: 1px solid var(--edge); background: var(--railbg); }
+  .cmpl button { display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; min-height: 30px; padding: 0 8px; border-radius: 6px; font-size: 13px; }
+  .cmpl button:hover { background: var(--up); }
+  .cmpl .cnt { font-size: 12px; gap: 6px; }
+  .cmpl b { font-weight: 480; }
+}
