@@ -1093,7 +1093,7 @@ In text fields (`/`, `:`, `=`, facets, search), letters are text. `Esc` cancels 
 
 ## Web UI
 
-Rooms, live values, activity, devices and source in the browser. Change the moods of lights there. Guide:
+Rooms, live values, activity, devices, the pages of Loxone Config and the source in the browser. Change the moods of lights there. Guide:
 [docs/guides/web.md](docs/guides/web.md).
 
 ```bash

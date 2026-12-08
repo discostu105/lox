@@ -437,7 +437,7 @@ const FOLD_DEPTH: usize = 8;
 
 impl Logic {
     /// The block owning a connector UUID (e.g. a streamed state UUID).
-    #[cfg(test)]
+    #[cfg(any(test, feature = "web"))]
     pub fn owner_of_port(&self, port: &str) -> Option<&str> {
         self.port_owner.get(port).map(|(b, _)| b.as_str())
     }

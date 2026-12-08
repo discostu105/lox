@@ -209,6 +209,9 @@ export function ControlSource({ uuid, again }: { uuid: string; again: number }) 
       <div className="chd">
         <b className="b">{file.name}</b>
         <span className="sp" />
+        <Link to={`/logic/at/${uuid}`} className="btn sm inpage">
+          On its page
+        </Link>
         <Link to={sourcePath(file.name, start)} className="btn sm">
           Open in files
         </Link>

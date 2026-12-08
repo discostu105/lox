@@ -23,6 +23,8 @@ The web UI works on phone and desktop:
 - **Wall switches**: what each key does.
 - **Automations**: what the house does by itself.
 - **Devices**: which ones work and which do not.
+- **Logic**: the pages of Loxone Config, to look at. Tap a block to see its wires, settings and source. A wire lights up
+  when its value is on, as far as the app shows that value. Your unsaved changes are marked.
 - **Changes**: what you changed and have not saved, and the last saves.
 
 ## Changing moods
