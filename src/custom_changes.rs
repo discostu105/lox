@@ -8,10 +8,12 @@
 //! Miniserver"). lox names them and refuses, except for the ones that belong
 //! to the app rather than the program, which [`fold_app_owned`] carries into
 //! the upload: the push settings of registered phones, users and groups.
+//! Moods and automatic rules belong to the program: [`fold_program`] puts them
+//! into the download, as if Loxone Config had saved them.
 
 use loxone_config::LoxoneDoc;
 use loxone_config::archive;
-use loxone_config::xml::{Element, XmlDocument};
+use loxone_config::xml::{Element, Node, XmlDocument};
 use serde::Serialize;
 
 /// One pending custom change.
@@ -354,6 +356,238 @@ fn fold_user_caption(doc: &mut LoxoneDoc, frag: &Element) -> bool {
     })
 }
 
+/// Put moods and automatic rules the app changed into `doc`, the program the
+/// Miniserver runs. Returns the UUIDs of the files it took over.
+///
+/// - A `LightController2` gives its moods, when nothing else about it changed.
+/// - A changed rule gives its name and what it does. A deleted one
+///   ([`WF_DELETED`]) goes. A new one goes below the last rule of the program:
+///   without any rule, nobody knows where.
+/// - The rules' container is done when all rules in it are.
+pub(crate) fn fold_program(doc: &mut LoxoneDoc, files: &[(String, Vec<u8>)]) -> Vec<String> {
+    let mut fragments: Vec<Element> = files
+        .iter()
+        .filter_map(|(_, data)| {
+            let xml = archive::decompress_loxcc(data).ok()?;
+            let root = XmlDocument::parse(&xml).ok()?.root;
+            (root.name == "C").then_some(root)
+        })
+        .collect();
+    // the container needs its rules
+    fragments.sort_by_key(|f| f.attr("Type") == Some("AutoPilot"));
+    let mut folded = Vec::new();
+    for frag in &fragments {
+        let ok = match frag.attr("Type") {
+            Some("LightController2") => fold_moods(doc, frag),
+            Some("AutopilotRule") => fold_rule(doc, frag),
+            Some("AutoPilot") => fold_rules(doc, frag),
+            _ => false,
+        };
+        if ok && let Some(uuid) = frag.attr("U") {
+            folded.push(uuid.to_string());
+        }
+    }
+    folded
+}
+
+/// The program `xml` with [`fold_program`], and the files that went in.
+pub(crate) fn with_program_changes(
+    xml: &[u8],
+    files: &CustomFiles,
+) -> anyhow::Result<(Vec<u8>, CustomFiles)> {
+    if files.is_empty() {
+        return Ok((xml.to_vec(), Vec::new()));
+    }
+    let mut doc = LoxoneDoc::parse(xml)?;
+    let done = fold_program(&mut doc, files);
+    let taken: CustomFiles = files
+        .iter()
+        .filter(|(name, _)| {
+            let uuid = uuid_from_name(name);
+            done.iter().any(|d| d.eq_ignore_ascii_case(&uuid))
+        })
+        .cloned()
+        .collect();
+    let xml = if taken.is_empty() {
+        xml.to_vec()
+    } else {
+        doc.to_bytes()
+    };
+    Ok((xml, taken))
+}
+
+/// Files of `/sys/custom`: name and LoxCC bytes.
+pub(crate) type CustomFiles = Vec<(String, Vec<u8>)>;
+
+/// Whether two elements say the same. Attributes in `but` and children for
+/// which `skip` is true do not count.
+fn same(a: &Element, b: &Element, but: &[&str], skip: &dyn Fn(&Element) -> bool) -> bool {
+    let attrs = |e: &Element| {
+        let mut all: Vec<(String, String)> = e
+            .attrs
+            .iter()
+            .filter(|x| !but.contains(&x.name.as_str()))
+            .map(|x| {
+                let value = e.attr_decoded(&x.name).unwrap_or_default();
+                (x.name.clone(), value.into_owned())
+            })
+            .collect();
+        all.sort();
+        all
+    };
+    let children = |e: &Element| -> Vec<Element> {
+        e.child_elements().filter(|c| !skip(c)).cloned().collect()
+    };
+    let (x, y) = (children(a), children(b));
+    a.name == b.name
+        && attrs(a) == attrs(b)
+        && x.len() == y.len()
+        && x.iter().zip(&y).all(|(x, y)| same(x, y, &[], &|_| false))
+}
+
+/// Bits of `WF=` a light has in a custom change (live, 2026-12-08).
+const WF_LIGHT: i64 = 0x60;
+
+fn wf(e: &Element) -> Option<i64> {
+    e.attr("WF").map_or(Some(0), |v| v.parse().ok())
+}
+
+fn fold_moods(doc: &mut LoxoneDoc, frag: &Element) -> bool {
+    const MOODS: &[&str] = &["LightscenesC", "LSConfig"];
+    // the Miniserver writes these as time goes by
+    const BUSY: &[&str] = &["HCL", "COHist"];
+    let Some(el) = counterpart(doc, frag) else {
+        return false;
+    };
+    let flags = wf(el)
+        .zip(wf(frag))
+        .is_some_and(|(p, f)| f & WF_DELETED == 0 && (p ^ f) & !(WF_CHANGED | WF_LIGHT) == 0);
+    let skip = |c: &Element| [MOODS, BUSY].concat().contains(&c.name.as_str());
+    if !flags || !same(el, frag, &["WF", "V", "LtE"], &skip) {
+        return false;
+    }
+    let one = |e: &Element, name: &str| e.child_elements().filter(|c| c.name == name).count() == 1;
+    if !MOODS.iter().all(|m| one(el, m) && one(frag, m)) {
+        return false;
+    }
+    for old in el.child_elements_mut() {
+        if MOODS.contains(&old.name.as_str())
+            && let Some(new) = frag.child_elements().find(|c| c.name == old.name)
+            && !same(old, new, &[], &|_| false)
+        {
+            *old = new.clone();
+        }
+    }
+    true
+}
+
+fn is_rule_access(c: &Element) -> bool {
+    c.name == "TPC"
+}
+
+fn fold_rule(doc: &mut LoxoneDoc, frag: &Element) -> bool {
+    let (Some(flags), Some(uuid)) = (wf(frag), frag.attr("U")) else {
+        return false;
+    };
+    let objects = doc.objects();
+    let known = objects.iter().find(|o| o.uuid.eq_ignore_ascii_case(uuid));
+    if flags & WF_DELETED != 0 {
+        let Some(o) = known else { return true };
+        let (Some((&at, parent)), "AutopilotRule") = (o.path.split_last(), o.block_type.as_str())
+        else {
+            return false;
+        };
+        let Some(parent) = doc.element_at_mut(parent) else {
+            return false;
+        };
+        parent.children.remove(at);
+        return true;
+    }
+    const SAYS: &[&str] = &["Title", "APC", "STA"];
+    if known.is_some() {
+        let Some(el) = counterpart(doc, frag) else {
+            return false;
+        };
+        let place = ["Px", "Py", "Px2", "Py2", "WF", "V"];
+        if frag.attr("APC").is_none()
+            || !same(el, frag, &[&place[..], SAYS].concat(), &is_rule_access)
+        {
+            return false;
+        }
+        for name in SAYS {
+            if el.attr_decoded(name) == frag.attr_decoded(name) {
+                continue;
+            }
+            match frag.attr(name) {
+                None => drop(el.remove_attr(name)),
+                Some(new) if el.attr(name).is_some() => el.set_attr_raw(name, new),
+                // after what the rule does
+                Some(_) => {
+                    let new = frag.attrs.iter().find(|a| a.name == *name);
+                    let at = el.attrs.iter().position(|a| a.name == "APC");
+                    let at = at.map_or(el.attrs.len(), |i| i + 1);
+                    el.attrs.insert(at, new.expect("has it").clone());
+                }
+            }
+        }
+        return true;
+    }
+    let Some(last) = objects.iter().rfind(|o| o.block_type == "AutopilotRule") else {
+        return false;
+    };
+    let Some(above) = doc.element_at(&last.path).cloned() else {
+        return false;
+    };
+    if frag.attr("Px").is_some()
+        || frag.attr("ref") != above.attr("ref")
+        || frag.attr("APC").is_none()
+    {
+        return false;
+    }
+    let Some(mut new) = as_program(frag, above.attr("V")) else {
+        return false;
+    };
+    new.children
+        .retain(|c| !matches!(c, Node::Element(e) if is_rule_access(e)));
+    let number = |name: &str| above.attr(name).and_then(|v| v.parse::<i64>().ok());
+    if let (Some(x), Some(y), Some(x2), Some(y2)) =
+        (number("Px"), number("Py"), number("Px2"), number("Py2"))
+    {
+        let top = y2 + RULE_GAP;
+        let at = new.attrs.iter().position(|a| a.name == "Title");
+        let at = at.map_or(new.attrs.len(), |i| i + 1);
+        let place = [("Px", x), ("Py", top), ("Px2", x2), ("Py2", top + y2 - y)];
+        for (at, (name, value)) in (at..).zip(place) {
+            let mut attr = Element::new("C");
+            attr.set_attr_raw(name, &value.to_string());
+            new.attrs.insert(at, attr.attrs.remove(0));
+        }
+    }
+    let Some((&at, parent)) = last.path.split_last() else {
+        return false;
+    };
+    let Some(parent) = doc.element_at_mut(parent) else {
+        return false;
+    };
+    parent.children.insert(at + 1, Node::Element(new));
+    true
+}
+
+/// Between two rules on a page.
+const RULE_GAP: i64 = 168;
+
+fn fold_rules(doc: &mut LoxoneDoc, frag: &Element) -> bool {
+    let is_rule = |c: &Element| c.name == "C" && c.attr("Type") == Some("AutopilotRule");
+    let alike = counterpart(doc, frag).is_some_and(|el| same(el, frag, &["WF", "V"], &is_rule));
+    let objects = doc.objects();
+    alike
+        && frag.child_elements().filter(|c| is_rule(c)).all(|r| {
+            let there = objects.iter().any(|o| Some(o.uuid.as_str()) == r.attr("U"));
+            let deleted = wf(r).is_some_and(|f| f & WF_DELETED != 0);
+            there != deleted
+        })
+}
+
 /// `/sys/custom/<UUID>.LoxCC` → `<UUID>`.
 fn uuid_from_name(name: &str) -> String {
     let base = name.rsplit('/').next().unwrap_or(name);
@@ -451,6 +685,109 @@ mod tests {
         let mut doc = LoxoneDoc::parse(xml.as_bytes()).unwrap();
         let folded = fold_app_owned(&mut doc, files);
         (folded, String::from_utf8(doc.to_bytes()).unwrap())
+    }
+
+    const PROGRAM: &str = r#"<ControlList>
+<C Type="Document" V="178" U="0f000000-0000-0000-ffff000000000000">
+<C Type="AutoPilot" V="178" U="0f000000-0000-0010-ffff000000000000" WF="20480">
+<Co K="Input" U="p"/>
+</C>
+<C Type="Page" U="0f000000-0000-0001-ffff000000000000">
+<C Type="AutopilotRule" V="178" U="0f000000-0000-0011-ffff000000000000" Title="Alt" Px="10" Py="100" Px2="20" Py2="150" WF="16384" APC="{1}" ref="r">
+<Co K="On" U="q"/>
+</C>
+<C Type="LightController2" V="178" U="0f000000-0000-0012-ffff000000000000" Title="Licht" WF="16384">
+<Co K="AQ1" U="s"/>
+<LightscenesC Num="1">
+<LightsceneC Name="Hell" Q1="5"/>
+</LightscenesC>
+<LSConfig OpM="1"/>
+<HCL FROM="1" TO="2"/>
+</C>
+</C>
+</C>
+</ControlList>"#;
+    const CONTAINER: &str = "0f000000-0000-0010-ffff000000000000";
+    const OLD_RULE: &str = "0f000000-0000-0011-ffff000000000000";
+    const NEW_RULE: &str = "0f000000-0000-0013-ffff000000000000";
+    const LAMP: &str = "0f000000-0000-0012-ffff000000000000";
+
+    /// The program with custom changes, and how many went in.
+    fn program(files: &[(String, Vec<u8>)]) -> (String, usize) {
+        let mut doc = LoxoneDoc::parse(PROGRAM.as_bytes()).unwrap();
+        let n = fold_program(&mut doc, files).len();
+        let xml = String::from_utf8(doc.to_bytes()).unwrap();
+        (xml.replace('\t', "").trim().to_string(), n)
+    }
+
+    fn lamp(wf: i64, co: &str, q: u8) -> (String, Vec<u8>) {
+        let xml = format!(
+            "<C Type=\"LightController2\" V=\"179\" U=\"{LAMP}\" Title=\"Licht\" WF=\"{wf}\">\r\n\t<Co K=\"AQ1\" U=\"{co}\"/><LightscenesC Num=\"1\"><LightsceneC Name=\"Hell\" Q1=\"{q}\"/></LightscenesC><LSConfig OpM=\"1\"/><HCL FROM=\"7\" TO=\"8\"/></C>"
+        );
+        file(LAMP, &xml)
+    }
+
+    #[test]
+    fn moods_of_the_app_go_into_the_program() {
+        let (xml, n) = program(&[lamp(16480, "s", 9)]);
+        assert_eq!(n, 1);
+        assert_eq!(xml, PROGRAM.replace("Q1=\"5\"", "Q1=\"9\""));
+        // the same moods
+        assert_eq!(program(&[lamp(16480, "s", 5)]), (PROGRAM.into(), 1));
+        // deleted, other flags, another connector
+        for bad in [
+            lamp(16384 | WF_DELETED, "s", 9),
+            lamp(16384 | 0x200, "s", 9),
+            lamp(16480, "x", 9),
+        ] {
+            assert_eq!(program(&[bad]), (PROGRAM.into(), 0));
+        }
+    }
+
+    #[test]
+    fn rules_of_the_app_go_into_the_program() {
+        let new = format!(
+            "<C Type=\"AutopilotRule\" V=\"179\" U=\"{NEW_RULE}\" Title=\"Neu\" WF=\"16793600\" APC=\"{{2}}\" ref=\"r\"><TPC UL=\"\" GL=\"\"/></C>"
+        );
+        let container = |rule: &str| {
+            file(
+                CONTAINER,
+                &format!(
+                    "<C Type=\"AutoPilot\" V=\"179\" U=\"{CONTAINER}\" WF=\"16797696\"><Co K=\"Input\" U=\"p\"/>{rule}</C>"
+                ),
+            )
+        };
+        let (xml, n) = program(&[container(&new), file(NEW_RULE, &new)]);
+        assert_eq!(n, 2);
+        assert!(
+            xml.contains(&format!(
+                "V=\"178\" U=\"{NEW_RULE}\" Title=\"Neu\" Px=\"10\" Py=\"318\" Px2=\"20\" Py2=\"368\" WF=\"16384\" APC=\"{{2}}\""
+            )),
+            "{xml}"
+        );
+        // the container alone does not count
+        assert_eq!(program(&[container(&new)]), (PROGRAM.into(), 0));
+
+        let old = |wf: i64, title: &str, ext: &str| {
+            file(
+                OLD_RULE,
+                &format!(
+                    "<C Type=\"AutopilotRule\" V=\"179\" U=\"{OLD_RULE}\" Title=\"{title}\" WF=\"{wf}\" APC=\"{{3}}\" STA=\"1\" ref=\"r\"><Co K=\"On\" U=\"{ext}\"/></C>"
+                ),
+            )
+        };
+        let (xml, n) = program(&[old(16793600, "Anders", "q")]);
+        assert_eq!(n, 1);
+        let want = PROGRAM
+            .replace("\"Alt\"", "\"Anders\"")
+            .replace("{1}\"", "{3}\" STA=\"1\"");
+        assert_eq!(xml, want);
+        let (xml, n) = program(&[old(33570816, "Alt", "q")]);
+        assert!(n == 1 && !xml.contains(OLD_RULE), "{xml}");
+        assert_eq!(
+            program(&[old(16793600, "Anders", "x")]),
+            (PROGRAM.into(), 0)
+        );
     }
 
     #[test]

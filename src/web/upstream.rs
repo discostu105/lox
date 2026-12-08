@@ -64,13 +64,13 @@ fn subjects(root: &Path, range: &str) -> Result<Vec<String>> {
 }
 
 /// Bring in what [`fetch`] found, and fit the draft to it. `live` is the
-/// program the Miniserver runs: the project may build on it, and git does not
+/// program the Miniserver runs, with and without the app's changes: the project may build on it, and git does not
 /// have it.
 pub fn bring_in(
     project_file: &Path,
     draft: &Draft,
     choices: &Choices,
-    live: &dyn Fn() -> Result<Vec<u8>>,
+    live: &dyn Fn() -> Result<Vec<Vec<u8>>>,
 ) -> Result<Brought> {
     let project = Project::load(project_file)?;
     let root = &project.root;
@@ -171,7 +171,7 @@ pub fn read(path: &Path) -> Result<Option<String>> {
 fn find_base(
     project: &Project,
     lock: Option<String>,
-    live: &dyn Fn() -> Result<Vec<u8>>,
+    live: &dyn Fn() -> Result<Vec<Vec<u8>>>,
 ) -> Result<()> {
     let base = &project.base;
     if base.exists() {
@@ -195,8 +195,9 @@ fn find_base(
         });
     if inside && let Some(want) = want {
         use sha2::{Digest, Sha256};
-        let xml = live().context("The project needs the program of the Miniserver")?;
-        if hex::encode(Sha256::digest(&xml)) == want {
+        let programs = live().context("The project needs the program of the Miniserver")?;
+        let fits = |xml: &Vec<u8>| hex::encode(Sha256::digest(xml)) == want;
+        if let Some(xml) = programs.into_iter().find(fits) {
             if let Some(dir) = base.parent().filter(|d| *d != project.root) {
                 crate::config_push::prepare_backup_dir(dir)?;
             }

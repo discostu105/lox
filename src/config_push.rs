@@ -15,13 +15,14 @@
 
 use crate::app_catalogue::{self, StaleEntry};
 use crate::config::Config;
-use crate::custom_changes::{self, CustomChange};
+use crate::custom_changes::{self, CustomChange, CustomFiles};
 use crate::{ftp, logic};
 use anyhow::{Context, Result, anyhow, bail};
 use loxone_config::archive;
 use loxone_config::logic::{CompileOptions, compile};
 use loxone_config::{Lockfile, LoxoneDoc, Project};
 use serde::Serialize;
+use std::cell::RefCell;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -58,6 +59,126 @@ pub(crate) trait Miniserver {
     /// seconds).
     fn program_starts(&self) -> Result<Vec<i64>> {
         Ok(Vec::new())
+    }
+}
+
+/// A program with the moods and automatic rules that the app changed, as if
+/// Loxone Config had saved them.
+pub(crate) struct Download {
+    pub name: String,
+    pub zip: Vec<u8>,
+    /// The app's changes in it
+    pub folded: CustomFiles,
+    /// The app's other changes
+    #[cfg_attr(not(feature = "web"), allow(dead_code))]
+    pub rest: CustomFiles,
+}
+
+impl Download {
+    pub(crate) fn new(name: String, raw: &[u8], custom: CustomFiles) -> Result<Download> {
+        let xml = archive::extract_and_decompress(raw)
+            .with_context(|| format!("Cannot extract the live config {name}"))?;
+        let (new, folded) = custom_changes::with_program_changes(&xml, &custom)?;
+        let zip = if new == xml {
+            raw.to_vec()
+        } else {
+            archive::stage_upload_zip(raw, &new, crate::util::zip_now())?
+        };
+        let rest = custom.into_iter().filter(|f| !folded.contains(f)).collect();
+        Ok(Download {
+            name,
+            zip,
+            folded,
+            rest,
+        })
+    }
+}
+
+/// A Miniserver that gives a [`Download`] first.
+pub(crate) struct Seen<'a> {
+    ms: &'a dyn Miniserver,
+    first: RefCell<Option<(String, Vec<u8>)>>,
+    folded: CustomFiles,
+}
+
+impl<'a> Seen<'a> {
+    /// Download now.
+    pub(crate) fn new(ms: &'a dyn Miniserver) -> Result<Seen<'a>> {
+        // who may not read them gets told later, where it matters
+        let custom = ms.custom_changes().unwrap_or_default();
+        let (name, raw) = ms.download_newest()?;
+        let d = Download::new(name, &raw, custom)?;
+        Ok(Seen::again(ms, d.name, d.zip, d.folded))
+    }
+
+    pub(crate) fn again(
+        ms: &'a dyn Miniserver,
+        name: String,
+        zip: Vec<u8>,
+        folded: CustomFiles,
+    ) -> Seen<'a> {
+        Seen {
+            ms,
+            first: RefCell::new(Some((name, zip))),
+            folded,
+        }
+    }
+
+    pub(crate) fn nothing(ms: &'a dyn Miniserver) -> Seen<'a> {
+        Seen {
+            ms,
+            first: RefCell::new(None),
+            folded: Vec::new(),
+        }
+    }
+}
+
+impl Miniserver for Seen<'_> {
+    fn serial(&self) -> Option<String> {
+        self.ms.serial()
+    }
+    fn live_users(&self) -> Result<Vec<crate::usermgmt::User>> {
+        self.ms.live_users()
+    }
+    fn download_newest(&self) -> Result<(String, Vec<u8>)> {
+        match self.first.take() {
+            Some(got) => Ok(got),
+            None => self.ms.download_newest(),
+        }
+    }
+    fn custom_changes(&self) -> Result<Vec<(String, Vec<u8>)>> {
+        let mut files = self.ms.custom_changes()?;
+        for f in &self.folded {
+            let Some(at) = files.iter().position(|g| g == f) else {
+                bail!("Somebody changed something in the app just now. Try again.");
+            };
+            files.remove(at);
+        }
+        Ok(files)
+    }
+    fn upload(&self, zip: &[u8]) -> Result<()> {
+        self.ms.upload(zip)
+    }
+    fn restart_program(&self) -> Result<()> {
+        self.ms.restart_program()
+    }
+    fn wait_until_loaded(&self, before: &str) -> Result<()> {
+        self.ms.wait_until_loaded(before)
+    }
+    fn reboot(&self) -> Result<()> {
+        self.ms.reboot()
+    }
+    fn wait_until_up(&self) -> Result<()> {
+        self.ms.wait_until_up()
+    }
+    fn app_catalogue(&self) -> Result<Vec<u8>> {
+        self.ms.app_catalogue()
+    }
+    fn rules_changed(&self) -> Result<Option<i64>> {
+        self.ms.rules_changed()
+    }
+    fn program_starts(&self) -> Result<Vec<i64>> {
+        self.ms.program_starts()
     }
 }
 
@@ -1252,8 +1373,6 @@ fn record_app_changes(ms: &dyn Miniserver, root: &Path, say: &dyn Fn(&str)) -> R
     }
     Ok(())
 }
-
-type CustomFiles = Vec<(String, Vec<u8>)>;
 
 /// Right before the upload: the app may have changed something since the
 /// custom changes were `seen`.

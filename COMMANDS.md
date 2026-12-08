@@ -617,6 +617,7 @@ the Automatic Designer rules changed in the app since the base:
 - A rule deleted in the app loses its declaration and its lock entry.
 - A rule you also changed in the source since the base is a conflict: the merge stops and names it.
 - Live rules that no declaration owns are listed. A push keeps them as they are.
+- Moods and rules changed in the app count as changes of the live config, also when no download has them yet.
 - Other changes since the base that the source doesn't own, a plugin or device added in Loxone Config for
   example, are kept as they are and listed.
 
@@ -630,7 +631,7 @@ The merge refuses, and writes nothing, when:
   source removed, titles, rooms or ports it claims. Review it with `lox logic diff`.
 - The live config was saved by another Loxone Config release than the lockfile expects. Accept it with
   `--accept-version <version>`, for example `17031112`.
-- The Miniserver holds custom changes the download lacks (rules not saved to the program yet, light moods, users).
+- The Miniserver holds other custom changes the download lacks (timer schedules, for example).
   Load the project from the Miniserver in Loxone Config, save it, and run the merge again.
 
 `-o json` prints `{outcome, live, rules_updated: [{rule, changes}], rules_removed, rules_unmanaged, live_kept, files,

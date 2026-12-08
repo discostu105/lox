@@ -772,14 +772,20 @@ pub fn cmd_config(ctx: &RunContext, action: ConfigCmd) -> Result<()> {
                 reboot,
                 allow_app_changes,
             };
-            let report = config_push::push(&ms, &opts, ctx.quiet)?;
+            let ms: Box<dyn config_push::Miniserver> =
+                if opts.discard_custom_changes || opts.patched_from.is_some() {
+                    Box::new(config_push::Seen::nothing(&ms))
+                } else {
+                    Box::new(config_push::Seen::new(&ms)?)
+                };
+            let report = config_push::push(&*ms, &opts, ctx.quiet)?;
             if ctx.json {
                 println!("{}", serde_json::to_string_pretty(&report)?);
             }
         }
         ConfigCmd::Sync { project } => {
             let ms = config_push::LiveMiniserver::new(Config::load()?);
-            let report = config_push::sync(&ms, Path::new(&project))?;
+            let report = config_push::sync(&config_push::Seen::new(&ms)?, Path::new(&project))?;
             if ctx.json {
                 println!("{}", serde_json::to_string_pretty(&report)?);
             } else {
@@ -802,7 +808,7 @@ pub fn cmd_config(ctx: &RunContext, action: ConfigCmd) -> Result<()> {
                 source_wins: false,
                 accept_version,
             };
-            let report = config_push::merge(&ms, &opts, ctx.quiet)?;
+            let report = config_push::merge(&config_push::Seen::new(&ms)?, &opts, ctx.quiet)?;
             if ctx.json {
                 println!("{}", serde_json::to_string_pretty(&report)?);
             }
