@@ -390,6 +390,11 @@ Evidence: the house config (all 113 uuid-pinned ref externs resolved,
   actor: a dangling mirror stays dangling. The corpus wires all 154
   `OutputRef.AQ` ports into their actors explicitly. Source: oracle
   session 11.
+- **An idle `OutputRef` replaces a direct wire into its actor.** With a
+  direct wire into `Actor.I` and an `OutputRef` of the actor without
+  wires, a save in 17.3 leaves `I` with the ref's `AQ` only, so nothing
+  drives the actor. Evidence: house config, one relay, 2026-12-07. A
+  relay next to it with the same block wired through its ref kept it.
 - **An actor driven from two pages has two `OutputRef`s**, and its `I`
   holds both distribution wires (`Nc="2"`). Loxone Config ORs them like
   any fan-in. Evidence: house config, the 24 Nano IO Air "Akustisches

@@ -628,6 +628,8 @@ The merge refuses, and writes nothing, when:
 
 - The live config changed what the source owns outside its rules: a managed block, its wires, an extern the
   source removed, titles, rooms or ports it claims. Review it with `lox logic diff`.
+- The live config was saved by another Loxone Config release than the lockfile expects. Accept it with
+  `--accept-version <version>`, for example `17031112`.
 - The Miniserver holds custom changes the download lacks (rules not saved to the program yet, light moods, users).
   Load the project from the Miniserver in Loxone Config, save it, and run the merge again.
 

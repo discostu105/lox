@@ -654,6 +654,9 @@ pub(crate) struct MergeOptions {
     /// Where live changed what the source owns, keep the source as it is. The
     /// next push overwrites the live change.
     pub source_wins: bool,
+    /// The live config may come from this Loxone Config release, which the
+    /// lockfile does not expect.
+    pub accept_version: Option<String>,
 }
 
 /// A rule declaration [`merge`] rewrote from the live rule.
@@ -776,6 +779,7 @@ pub(crate) fn merge(ms: &dyn Miniserver, opts: &MergeOptions, quiet: bool) -> Re
         &parse(&base_xml)?,
         &live_doc,
         opts.source_wins,
+        opts.accept_version.clone(),
     )
     .with_context(|| format!("Cannot merge {}", live_path.display()))?;
 
@@ -883,10 +887,11 @@ pub(crate) fn plan_merge(
     base: &LoxoneDoc,
     live: &LoxoneDoc,
     source_wins: bool,
+    accept_version: Option<String>,
 ) -> Result<loxone_config::logic::RuleMerge> {
     use loxone_config::logic::{merge_rules, merge_rules_keeping_source};
     let lock = load_lock(project)?;
-    let opts = compile_options(project, &lock, false, None)?;
+    let opts = compile_options(project, &lock, false, accept_version)?;
     let merge = if source_wins {
         merge_rules_keeping_source
     } else {
@@ -2337,6 +2342,7 @@ mod tests {
             dry_run,
             backup_dir: None,
             source_wins: false,
+            accept_version: None,
         }
     }
 

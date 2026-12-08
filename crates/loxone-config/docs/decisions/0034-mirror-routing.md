@@ -1,6 +1,6 @@
 # D34: Mirror routing
 
-Status: accepted (2026-08-25), amended by [D38](0038-unique-uuids.md)
+Status: accepted (2026-08-25), amended by [D38](0038-unique-uuids.md), idle refs added 2026-12-08
 
 ## Context
 
@@ -32,7 +32,12 @@ and page-local. All rules refuse rather than guess.
   ([D38](0038-unique-uuids.md)), so the choice matters.
 - **Ref endpoints are drawn literally.** A wire that names a ref, a D32 extern or a D33 block, is not re-routed.
   This also keeps feed wires in place.
-- **No fed ref on the page:** a direct wire.
+- **An idle `OutputRef` on the writer's page.** It mirrors the sink's object, has no wires, and nothing else feeds
+  the object's one input. The compile uses it: it draws the write to its `AI`, and its `AQ` to the object.
+  Loxone Config 17.3 puts the ref in place of a direct wire on save, which cuts the write off
+  ([loxone-format.md](../loxone-format.md#refs-c-typeinputrefoutputref-ref)). With several idle refs the wire
+  stays direct.
+- **No ref on the page:** a direct wire.
 
 Decompile and adopt invert the rules. A consumer wire drawn on a ref is emitted against the mirrored object when
 the consumer shares the ref's page and the feeds are conventional: target idx0 → `AI`, idx1 → `I`, one
