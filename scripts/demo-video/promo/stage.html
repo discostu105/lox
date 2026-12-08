@@ -1,0 +1,219 @@
+<!doctype html>
+<!-- The stage of the promo video: what is around a scene. compose.py loads it,
+     calls show() per caption and takes a picture. The colours and fonts are the
+     web UI's (web/src/style.css). -->
+<meta charset="utf-8" />
+<style>
+  @font-face {
+    font-family: 'Plex';
+    src: url('{{sans}}') format('woff2');
+    font-weight: 100 700;
+  }
+  @font-face {
+    font-family: 'Mono';
+    src: url('{{mono}}') format('woff2');
+    font-weight: 100 800;
+  }
+  html,
+  body {
+    margin: 0;
+    width: 1920px;
+    height: 1080px;
+    overflow: hidden;
+    color: #ecf0ee;
+    font-family: 'Plex', sans-serif;
+  }
+  body {
+    background:
+      radial-gradient(1100px 520px at 50% -120px, #69c35038, transparent 70%),
+      linear-gradient(180deg, #18221f, #161b1b 45%, #13171a);
+  }
+  .hide {
+    display: none !important;
+  }
+
+  /* a scene: caption and chapters above a window */
+  #top {
+    position: absolute;
+    left: 160px;
+    right: 160px;
+    top: 0;
+    height: 100px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  #caption {
+    font-size: 44px;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+    white-space: nowrap;
+  }
+  #chapters {
+    display: flex;
+    gap: 8px;
+    font-size: 20px;
+    font-weight: 500;
+    color: #8d9a95;
+  }
+  #chapters span {
+    padding: 6px 14px;
+    border-radius: 999px;
+    border: 1px solid #ffffff14;
+  }
+  #chapters span.on {
+    color: #10180f;
+    background: #69c350;
+    border-color: #69c350;
+    font-weight: 600;
+  }
+  #window {
+    position: absolute;
+    left: 160px;
+    top: 100px;
+    width: 1600px;
+    border-radius: 14px;
+    background: #161b1b;
+    box-shadow:
+      0 0 0 1px #ffffff24,
+      0 30px 80px #000a;
+  }
+  #bar {
+    height: 36px;
+    display: flex;
+    align-items: center;
+    padding: 0 14px;
+    gap: 8px;
+    border-bottom: 1px solid #ffffff14;
+    color: #8d9a95;
+    font: 500 16px 'Mono', monospace;
+  }
+  #bar i {
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+    background: #ffffff24;
+  }
+  #bar b {
+    flex: 1;
+    text-align: center;
+    font-weight: 500;
+    margin-right: 60px;
+  }
+  #window .content {
+    height: 900px;
+  }
+
+  /* a phone */
+  #phone {
+    position: absolute;
+    left: 738px;
+    top: 104px;
+    padding: 14px;
+    border-radius: 48px;
+    background: #0c0f0f;
+    box-shadow:
+      0 0 0 2px #ffffff24,
+      0 30px 80px #000a;
+  }
+  #phone .content {
+    width: 416px;
+    height: 900px;
+    border-radius: 34px;
+  }
+
+  /* the cards at both ends */
+  #card {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 26px;
+    text-align: center;
+  }
+  #brand {
+    display: flex;
+    align-items: center;
+    gap: 30px;
+    font-size: 190px;
+    font-weight: 700;
+    letter-spacing: -0.03em;
+    line-height: 1;
+  }
+  #brand i {
+    width: 84px;
+    height: 84px;
+    border-radius: 50%;
+    background: #69c350;
+    box-shadow: 0 0 80px #69c350aa;
+  }
+  #line {
+    font-size: 54px;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+    max-width: 1500px;
+  }
+  #sub {
+    font-size: 34px;
+    color: #a2aeaa;
+  }
+  #link {
+    margin-top: 22px;
+    padding: 18px 40px;
+    border-radius: 16px;
+    font: 600 46px 'Mono', monospace;
+    color: #8fdc78;
+    background: #69c35021;
+    border: 1px solid #69c35066;
+  }
+</style>
+<body>
+  <div id="top">
+    <div id="caption"></div>
+    <div id="chapters"></div>
+  </div>
+  <div id="window">
+    <div id="bar"><i></i><i></i><i></i><b id="title"></b></div>
+    <div class="content"></div>
+  </div>
+  <div id="phone"><div class="content"></div></div>
+  <div id="card">
+    <div id="brand"><i></i>loxli</div>
+    <div id="line"></div>
+    <div id="sub"></div>
+    <div id="link"></div>
+  </div>
+  <script>
+    const el = (id) => document.getElementById(id)
+    /** Lay out one picture; returns where the scene's content goes, and its corner radii. */
+    function show(s) {
+      const card = s.kind === 'card'
+      el('top').classList.toggle('hide', card)
+      el('card').classList.toggle('hide', !card)
+      el('window').classList.toggle('hide', s.kind !== 'window')
+      el('phone').classList.toggle('hide', s.kind !== 'phone')
+      if (card) {
+        el('line').textContent = s.line || ''
+        el('sub').textContent = s.sub || ''
+        el('link').textContent = s.link || ''
+        el('link').classList.toggle('hide', !s.link)
+        return null
+      }
+      el('caption').textContent = s.caption || ''
+      el('title').textContent = s.title || ''
+      el('chapters').replaceChildren(
+        ...s.chapters.map((c) => {
+          const span = document.createElement('span')
+          span.textContent = c
+          span.className = c === s.chapter ? 'on' : ''
+          return span
+        }),
+      )
+      const r = document.querySelector(`#${s.kind} .content`).getBoundingClientRect()
+      const phone = s.kind === 'phone'
+      return { x: r.x, y: r.y, w: r.width, h: r.height, top: phone ? 34 : 0, bottom: phone ? 34 : 14 }
+    }
+  </script>
+</body>

@@ -5,6 +5,8 @@ The TUI runs in a pseudo-terminal of a fixed size. Keys are sent on a fixed
 schedule, and all output is logged with timestamps. Captions and key presses go
 into the cast as marker ("m") and input ("i") events, so render.py (or
 `asciinema play`) can replay the exact session.
+A step with `fit` marks its wait as one to show in that many seconds ("f"
+event): promo/compose.py shortens it, render.py plays it as it was.
 
     python3 scripts/demo-video/record.py [script.toml] [out.cast]
 """
@@ -130,12 +132,23 @@ def main() -> None:
             for ch in step["type"]:
                 send(ch if ch != " " else "Space", ch if ch != " " else "␣")
                 pump(now() + type_gap)
-        pump(now() + step.get("wait", default_wait))
+        wait = step.get("wait", default_wait)
+        if "fit" in step:
+            # waiting for a command: the promo video shows it in `fit` seconds
+            events.append([round(now(), 4), "f", [round(now() + wait, 4), step["fit"]]])
+        pump(now() + wait)
 
     events.append([round(now(), 4), "m", ""])
+    # an interactive shell ignores SIGTERM: ask first, then kill
     os.kill(pid, signal.SIGTERM)
     try:
-        os.waitpid(pid, 0)
+        deadline = time.monotonic() + 1.0
+        while os.waitpid(pid, os.WNOHANG) == (0, 0):
+            if time.monotonic() > deadline:
+                os.kill(pid, signal.SIGKILL)
+                os.waitpid(pid, 0)
+                break
+            time.sleep(0.02)
     except ChildProcessError:
         pass
 

@@ -1,0 +1,46 @@
+# The promo video, scene by scene: a card, a terminal session (cast) or a web
+# clip. See README.md in this folder.
+
+name = "loxli-promo"
+chapters = ["CLI", "TUI", "Web", "Source", "Assistant"]
+
+[[scene]]
+seconds = 2.0
+card = { line = "Your Loxone smart home, from the terminal to the browser", sub = "CLI · terminal UI · web app · logic as code · AI assistant" }
+
+[[scene]]
+chapter = "CLI"
+cast = "cli"
+title = "loxli"
+font = 26
+
+[[scene]]
+chapter = "TUI"
+cast = "tui"
+title = "loxli tui"
+font = 23
+keys = true
+
+[[scene]]
+chapter = "Web"
+clip = "phone"
+frame = "phone"
+
+[[scene]]
+chapter = "Web"
+clip = "rooms"
+title = "loxli web serve"
+
+[[scene]]
+chapter = "Source"
+clip = "source"
+title = "loxli web serve"
+
+[[scene]]
+chapter = "Assistant"
+clip = "assistant"
+title = "loxli web serve"
+
+[[scene]]
+seconds = 3.5
+card = { line = "Open source. One binary. No cloud.", sub = "Windows · macOS · Linux · Docker", link = "github.com/discostu105/loxli" }

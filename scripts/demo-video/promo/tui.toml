@@ -1,0 +1,54 @@
+# The TUI scene of the promo video: `loxli tui --demo`, fast.
+# Recorded by ../record.py; see README.md in this folder.
+
+title = "loxli tui"
+
+[terminal]
+cols = 112
+rows = 28
+binary = "target/release/loxli"
+args = ["tui", "--demo", "--screen", "home"]
+# the demo simulates the time of day: noon has sun on the PV
+env = { LOX_DEMO_HOUR = "12.5" }
+
+[timing]
+startup = 2.5
+key_gap = 0.16
+type_gap = 0.05
+wait = 1.0
+
+[[step]]
+caption = "A live dashboard in the terminal"
+wait = 1.2
+
+[[step]]
+keys = ["j", "j", "j", "l", "Enter"]
+wait = 0.7
+
+[[step]]
+caption = "Keyboard-first: switch, dim"
+keys = ["j", "j", "Space", "+", "+", "+"]
+wait = 0.6
+
+[[step]]
+caption = "History charts"
+keys = ["k", "k", "c"]
+wait = 1.5
+
+[[step]]
+keys = ["Esc"]
+caption = "The logic behind a control, with live values"
+wait = 0.2
+
+[[step]]
+keys = ["j", "w"]
+wait = 1.9
+
+[[step]]
+keys = ["Esc"]
+caption = "Energy flow: PV, battery, grid"
+wait = 0.2
+
+[[step]]
+keys = ["4"]
+wait = 2.2
