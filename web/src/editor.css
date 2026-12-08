@@ -1,5 +1,4 @@
 /* the editor */
-.frame.src { height: var(--room, 100dvh); }
 .fill.edit { flex: 1; min-height: 0; overflow: hidden; }
 .edit .cm-content { caret-color: var(--acc); }
 .edit .cm-editor .cm-cursor { border-left: 2px solid var(--acc); }
@@ -101,10 +100,8 @@
 
 @media (max-width: 899px) {
   /* while somebody types, every line counts */
-  .src:has(.edit .cm-content:focus) .dock { display: none; }
+  .frame:has(.edit .cm-content:focus) .dock { display: none; }
   .edit .cm-content { padding-bottom: 30vh; }
-  .eb { padding-bottom: env(safe-area-inset-bottom); }
-  .src:has(.dock .draft) .eb, .src:has(.edit .cm-content:focus) .eb { padding-bottom: 0; }
   .cm-editor .cm-tooltip.cm-tooltip-autocomplete > ul { max-height: 9.5em; max-width: 94vw; }
   .cm-editor .cm-tooltip.cm-tooltip-autocomplete > ul > li { padding: 8px 10px; }
   .cm-editor .cm-completionInfo { display: none; }
@@ -118,6 +115,3 @@
   .em button { min-height: 32px; font-size: 13.5px; }
   .bl .tl { height: 32px; }
 }
-
-/* above the search */
-.ask2 { scroll-margin-bottom: 170px; }

@@ -14,6 +14,7 @@ import { color, inRoom, isOn, kindOf, rooms, temperature, type House, type Sourc
 import { ActivityPage, ControlPage, Devices, Home, RoomPage } from './pages'
 import type { Outside } from './outside'
 import { back, go, useHash, usePath } from './router'
+import { Scroll, useKeyboard } from './scroll'
 import { stored } from './stored'
 import './style.css'
 import { Icon, Link, Wait, type IconName } from './ui'
@@ -185,7 +186,8 @@ function Rail(p: { house?: House; page: string; id?: string; room?: string; unsa
       </Link>
       <div className="rb">
         {NAV.map(([to, icon, title]) => {
-          const on = to === p.page && !(to === 'activity' && p.id)
+          // the room is marked, however it is shown
+          const on = to === p.page && !(to === 'activity' && p.id) && !(p.room && (to === 'logic' || to === 'source'))
           return (
             <Link key={to} to={`/${to}`} className={on ? 'ri on' : 'ri'} title={mini ? title : undefined}>
               <Icon name={icon} />
@@ -253,6 +255,7 @@ function App() {
   const [open, setOpen] = useState<boolean>()
   const [theme, setTheme] = useState(stored('theme') ?? 'dark')
   const live = useLive(open === true)
+  useKeyboard()
   const draft = useLoad<Draft>(open && live.house ? 'draft' : null, live.draft).data
   const outside = useLoad<Outside>(open && live.house ? 'outside' : null, live.outside).data
   const ai = useLoad<Overview>(open && live.house ? 'ai' : null).data?.on ?? false
@@ -307,49 +310,80 @@ function App() {
     stored('theme', next)
     setTheme(next)
   }
-  // the whole screen
+  // it scrolls by itself
   const full = page === 'source' || (page === 'logic' && !!id)
   const props = house && { house, fresh: live.activity, draft: live.draft, busy: live.saving?.running ?? false }
   const up = page === 'control' && control?.room ? `/room/${control.room}` : page === 'activity' && id ? `/room/${id}` : page === 'logic' ? '/logic' : page === 'source' ? '/source' : '/'
+  const body = !props ? (
+    <Wait error={live.error} />
+  ) : page === '' ? (
+    <Home {...props} />
+  ) : page === 'room' && atlas && id && (sub === 'logic' || sub === 'source') ? (
+    map ? (
+      <RoomPlaces atlas={atlas} room={id} name={ways?.title ?? ''} what={sub} again={again} />
+    ) : (
+      <Wait error={mapError} />
+    )
+  ) : page === 'room' ? (
+    <RoomPage {...props} room={id ?? ''} />
+  ) : page === 'control' ? (
+    <ControlPage key={id} {...props} uuid={id ?? ''} />
+  ) : page === 'activity' ? (
+    <ActivityPage {...props} room={id} />
+  ) : page === 'automations' ? (
+    <AutomationsPage {...props} />
+  ) : page === 'switches' ? (
+    <SwitchesPage {...props} />
+  ) : page === 'devices' ? (
+    <Devices />
+  ) : page === 'changes' ? (
+    <ChangesPage draft={draft} saving={live.saving} fresh={live.draft} outside={outside} />
+  ) : page === 'source' ? (
+    <SourcePage again={again} />
+  ) : page === 'logic' ? (
+    !id ? (
+      <LogicPages again={again} />
+    ) : (
+      <LogicPageView house={props.house} uuid={id} again={again} draft={live.draft} />
+    )
+  ) : (
+    <p className="m">This page does not exist.</p>
+  )
   return (
     <AtlasContext value={atlas}>
-      <div className={`frame ${full ? 'src' : ''} ${talking ? 'talk' : ''}`}>
+      <div className={talking ? 'frame talk' : 'frame'}>
         <Rail house={house} page={page} id={id} room={room} unsaved={count(draft)} theme={theme} flip={flip} />
         <main className="app">
-          {(!full || at) && (
-            <div className="top">
-              {page ? (
-                <button className="ib" aria-label="Back" onClick={() => back(up)}>
-                  <Icon name="back" />
-                </button>
-              ) : (
-                <span className="logo">lox</span>
-              )}
-              {at ? (
-                <>
-                  <Views ways={ways} view={at.view} />
-                  {full && <span className="m vt">{ways?.title}</span>}
-                </>
-              ) : (
-                <>
-                  <span className="sp" />
-                  <span className="only-small">
-                    <Link to="/source" className="ib">
-                      <Icon name="code" />
-                      <span className="vh">Source</span>
-                    </Link>
-                  </span>
-                </>
-              )}
-              {!full && (
+          <div className={page ? 'top' : 'top home'}>
+            {page ? (
+              <button className="ib" aria-label="Back" onClick={() => back(up)}>
+                <Icon name="back" />
+              </button>
+            ) : (
+              <span className="logo">lox</span>
+            )}
+            {at ? (
+              <>
+                <Views ways={ways} view={at.view} />
+                {full && <span className="m vt">{ways?.title}</span>}
+              </>
+            ) : (
+              <>
+                <span className="sp" />
                 <span className="only-small">
-                  <button className="ib" aria-label="Switch between light and dark" onClick={flip}>
-                    <Icon name="theme" />
-                  </button>
+                  <Link to="/source" className="ib">
+                    <Icon name="code" />
+                    <span className="vh">Source</span>
+                  </Link>
                 </span>
-              )}
-            </div>
-          )}
+              </>
+            )}
+            <span className="only-small">
+              <button className="ib" aria-label="Switch between light and dark" onClick={flip}>
+                <Icon name="theme" />
+              </button>
+            </span>
+          </div>
           {house && (live.error || !house.online) && (
             <p className="note" role="status">
               {live.error ??
@@ -358,40 +392,12 @@ function App() {
                   : 'The Miniserver is not connected. Values may be old.')}
             </p>
           )}
-          {!props ? (
-            <Wait error={live.error} />
-          ) : page === '' ? (
-            <Home {...props} />
-          ) : page === 'room' && atlas && id && (sub === 'logic' || sub === 'source') ? (
-            map ? (
-              <RoomPlaces atlas={atlas} room={id} name={ways?.title ?? ''} what={sub} again={again} />
-            ) : (
-              <Wait error={mapError} />
-            )
-          ) : page === 'room' ? (
-            <RoomPage {...props} room={id ?? ''} />
-          ) : page === 'control' ? (
-            <ControlPage key={id} {...props} uuid={id ?? ''} />
-          ) : page === 'activity' ? (
-            <ActivityPage {...props} room={id} />
-          ) : page === 'automations' ? (
-            <AutomationsPage {...props} />
-          ) : page === 'switches' ? (
-            <SwitchesPage {...props} />
-          ) : page === 'devices' ? (
-            <Devices />
-          ) : page === 'changes' ? (
-            <ChangesPage draft={draft} saving={live.saving} fresh={live.draft} outside={outside} />
-          ) : page === 'source' ? (
-            <SourcePage again={again} />
-          ) : page === 'logic' ? (
-            !id ? (
-              <LogicPages again={again} />
-            ) : (
-              <LogicPageView house={props.house} uuid={id} again={again} draft={live.draft} />
-            )
+          {full ? (
+            body
           ) : (
-            <p className="m">This page does not exist.</p>
+            <Scroll key={path.join('/')} path={path.join('/')}>
+              {body}
+            </Scroll>
           )}
         </main>
         {house && (

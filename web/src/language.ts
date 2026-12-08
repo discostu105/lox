@@ -38,6 +38,9 @@ export interface Files {
 let revision = 0
 let files: Files | undefined
 
+/** The files as they were loaded last. */
+export const lastFiles = () => files
+
 /** The files of the server. `undefined`: something newer is on its way. */
 export async function loadFiles(): Promise<Files | undefined> {
   const have = Object.fromEntries(files?.files.map((f) => [f.name, f.tag]) ?? [])
