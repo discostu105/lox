@@ -1,1 +1,0 @@
-- **`loxli web`**: the assistant switches lights, blinds, switches and the room temperature at once when you ask for it. Doors, alarms and other risky things stay with the Loxone app.

@@ -10,6 +10,16 @@ when it is released.
 
 ## [Unreleased]
 
+## [0.96.0] — 2026-12-08
+
+### Added
+- **`loxli web`**: the assistant switches lights, blinds, switches and the room temperature at once when you ask for it. Doors, alarms and other risky things stay with the Loxone app.
+- **`loxli web`** compares the source of all unsaved changes on one page, side by side or inline
+
+### Fixed
+- **`lox web`** builds on Windows again
+- **`loxli web`** no longer shows a long file as all new when changes in it are far apart
+
 ## [0.95.0] — 2026-12-08 — the pages of Loxone Config in loxli web; lox is now loxli
 
 `loxli web` draws every page of your program, with wires that run around the blocks. It shows live values and your
