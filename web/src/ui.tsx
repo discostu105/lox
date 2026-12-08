@@ -48,11 +48,11 @@ export const Icon = ({ name }: { name: IconName }) => (
 /** Not a click that opens the link elsewhere. */
 export const plainClick = (e: MouseEvent) => !(e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button)
 
-export function Link(p: { to: string; className?: string; title?: string; current?: boolean; children: ReactNode }) {
+export function Link(p: { to: string; className?: string; title?: string; current?: boolean; replace?: boolean; children: ReactNode }) {
   const click = (e: MouseEvent) => {
     if (!plainClick(e)) return
     e.preventDefault()
-    go(p.to)
+    go(p.to, p.replace)
   }
   return (
     <a href={p.to} className={p.className} title={p.title} aria-current={p.current ? 'page' : undefined} onClick={click}>

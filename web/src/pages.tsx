@@ -20,7 +20,6 @@ import {
   type Why,
 } from './model'
 import { Moods } from './moods'
-import { ControlSource } from './source'
 import { Settings } from './settings'
 import { RoomSwitches } from './switches'
 import { clock, day, when } from './time'
@@ -276,34 +275,24 @@ function Because({ a, why }: { a: Activity; why?: Why }) {
   )
 }
 
-export function ControlPage({ house, fresh, draft, busy, uuid, source }: Page & { uuid: string; source: boolean }) {
+export function ControlPage({ house, fresh, draft, busy, uuid }: Page & { uuid: string }) {
   const c = house.controls.find((c) => c.uuid === uuid)
   const activity = useLoad<Activity[]>(c?.history ? `activity?limit=20&control=${encodeURIComponent(uuid)}` : null, fresh)
-  const why = useLoad<Why>(c && !source ? `why/${uuid}` : null, fresh)
+  const why = useLoad<Why>(c ? `why/${uuid}` : null, fresh)
   if (!c) return <p className="m">This control does not exist.</p>
   const room = house.rooms.find((r) => r.uuid === c.room)
   const kind = kindOf(c)
   const last = activity.data?.[0]
-  const head = (
-    <div>
-      <h1>{c.name}</h1>
-      {room && (
-        <Link to={`/room/${room.uuid}`} className="m sub">
-          {room.name}
-        </Link>
-      )}
-    </div>
-  )
-  if (source)
-    return (
-      <>
-        {head}
-        <ControlSource uuid={uuid} again={draft} />
-      </>
-    )
   return (
     <>
-      {head}
+      <div>
+        <h1>{c.name}</h1>
+        {room && (
+          <Link to={`/room/${room.uuid}`} className="m sub">
+            {room.name}
+          </Link>
+        )}
+      </div>
       <div className="card nowc">
         {kind === 'light' ? (
           <Lamp c={c} house={house} />

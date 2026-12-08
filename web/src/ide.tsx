@@ -139,13 +139,21 @@ function Ide({ project, files }: Files) {
   return (
     <div className={name ? 'ide file' : 'ide'} style={{ '--sw': `${width}px` } as CSSProperties}>
       <header className="ih">
-        <Link to={name ? '/source' : '/'} className="ib">
-          <Icon name="back" />
-          <span className="vh">{name ? 'All files' : 'Home'}</span>
-        </Link>
+        {!name && (
+          <Link to="/" className="ib">
+            <Icon name="back" />
+            <span className="vh">Home</span>
+          </Link>
+        )}
         <b>{name ? (project ? base(name) : name) : 'Source'}</b>
         {changed.includes(name) && <Mark />}
         <span className="sp" />
+        {name && (
+          <Link to="/source" className="ib">
+            <Icon name="file" />
+            <span className="vh">All files</span>
+          </Link>
+        )}
         {!!entries.length && (
           <button className="ib" aria-label="Outline" aria-expanded={drawer} onClick={() => setDrawer(!drawer)}>
             <Icon name="list" />

@@ -17,6 +17,7 @@ import { Annotation, EditorState, RangeSet, StateEffect, StateField, type Extens
 import { drawSelection, EditorView, gutter, GutterMarker, highlightActiveLine, hoverTooltip, keymap, lineNumbers, tooltips } from '@codemirror/view'
 import { useEffect, useRef } from 'react'
 import type { Buffer } from './buffer'
+import { setCursor } from './cursor'
 import { marks } from './diff'
 import './editor.css'
 import type { Lines } from './files'
@@ -60,6 +61,8 @@ export function replace(view: EditorView, text: string, fromElsewhere = false) {
     userEvent: 'input.replace',
   })
 }
+
+const tellCursor = (v: EditorView) => desk.buffer && setCursor(desk.buffer.name, v.state.doc.lineAt(v.state.selection.main.head).number)
 
 // ── Language ─────────────────────────────────────────────────────────────────
 
@@ -299,6 +302,7 @@ const extensions = (name: string, text: string): Extension => [
     scroll: (_, v) => void scrolled.set(name, v.scrollSnapshot()),
   }),
   EditorView.updateListener.of((u) => {
+    if ((u.selectionSet || u.docChanged) && desk.view === u.view) tellCursor(u.view)
     if (!u.docChanged || u.transactions.every((t) => !t.docChanged || t.annotation(remote))) return
     desk.buffer?.edit(u.state.sliceDoc())
     desk.hooks?.typed()
@@ -331,6 +335,7 @@ export function Editor(p: {
       state: states.get(buffer.name) ?? EditorState.create({ doc: buffer.text, extensions: extensions(buffer.name, buffer.text) }),
     })
     desk.view = v
+    tellCursor(v)
     // it may have changed since
     replace(v, buffer.text, true)
     buffer.show = (text) => replace(v, text, true)

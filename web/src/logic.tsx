@@ -4,7 +4,6 @@ import './logic.css'
 import { state, type Block, type Control, type House, type Wiring } from './model'
 import { inner, pathOf, plan, thumbnail, type LogicPage, type Node, type PageSummary, type Plan, type Point } from './plan'
 import { go, useHash } from './router'
-import { ControlSource } from './source'
 import { Icon, Link, Wait } from './ui'
 
 /** Pixels of a cell */
@@ -14,43 +13,42 @@ const FAR = 0.6
 /** Below this, only those of blocks */
 const TINY = 0.42
 
-/** The way to a block, on the page where it is. */
-export const toBlock = (uuid: string) => `/logic/at/${uuid}`
-
 // ── All pages ────────────────────────────────────────────────────────────────
 
 export function LogicPages({ again }: { again: unknown }) {
-  const { data, error } = useLoad<PageSummary[]>('pages', again)
   return (
     <>
       <div>
         <h1>Logic</h1>
         <p className="m sub">The pages of Loxone Config</p>
       </div>
-      {!data ? (
-        <Wait error={error} />
-      ) : (
-        <div className="lgs">
-          {data.map((p) => (
-            <Link key={p.uuid} to={`/logic/${p.uuid}`} className="card lgc">
-              <Picture page={p} />
-              <b>{p.title}</b>
-              <span className="m">
-                {blocks(p)}
-                {p.changes > 0 && <em>{p.changes} changed</em>}
-              </span>
-            </Link>
-          ))}
-        </div>
-      )}
+      <Pages again={again} />
     </>
   )
 }
 
-const blocks = (p: PageSummary) => {
-  const n = p.blocks.filter((b) => !b.tag).length
-  return n === 1 ? '1 block' : `${n} blocks`
+/** All pages, or `only` some, with how many blocks count. */
+export function Pages({ again, only }: { again: unknown; only?: { id: string; blocks: number }[] }) {
+  const { data, error } = useLoad<PageSummary[]>('pages', again)
+  if (!data) return <Wait error={error} />
+  const list = only ? only.flatMap((o) => data.filter((p) => p.uuid === o.id)) : data
+  return (
+    <div className="lgs">
+      {list.map((p) => (
+        <Link key={p.uuid} to={`/logic/${p.uuid}`} className="card lgc">
+          <Picture page={p} />
+          <b>{p.title}</b>
+          <span className="m">
+            {blocks(only?.find((o) => o.id === p.uuid)?.blocks ?? p.blocks.filter((b) => !b.tag).length)}
+            {p.changes > 0 && <em>{p.changes} changed</em>}
+          </span>
+        </Link>
+      ))}
+    </div>
+  )
 }
+
+const blocks = (n: number) => (n === 1 ? '1 block' : `${n} blocks`)
 
 const tint = (color: string) => (color === '#000000' ? 'var(--mute)' : color)
 
@@ -70,16 +68,6 @@ function Picture({ page }: { page: PageSummary }) {
       ))}
     </svg>
   )
-}
-
-/** Goes to the page where a block is. */
-export function FindBlock({ uuid, again }: { uuid: string; again: unknown }) {
-  const { data, error } = useLoad<PageSummary[]>('pages', again)
-  const at = data && where(data, uuid)
-  useEffect(() => {
-    if (at) go(at, true)
-  }, [at])
-  return data && !at ? <p className="m">This is on no page.</p> : <Wait error={error} />
 }
 
 function where(pages: PageSummary[], uuid: string): string | undefined {
@@ -104,9 +92,6 @@ export function LogicPageView({ house, uuid, again, draft }: { house: House; uui
   return (
     <div className="lg">
       <header className="lgh">
-        <button className="ib" aria-label="All pages" onClick={() => go('/logic')}>
-          <Icon name="back" />
-        </button>
         <h1 className="vh">{data?.title ?? 'Logic'}</h1>
         <label className="lgt">
           <b>{data?.title ?? pages?.[i]?.title ?? ''}</b>
@@ -141,7 +126,7 @@ export function LogicPageView({ house, uuid, again, draft }: { house: House; uui
   )
 }
 
-const keyOf = (n: Node) => n.block?.uuid ?? `${n.far?.[0]?.uuid} ${n.x} ${n.y}`
+const keyOf = (n: Node) => n.block?.uuid ?? `${n.far?.length === 1 ? n.far[0].uuid : 'some'} ${n.x} ${n.y}`
 
 /** The app control that a block is, or stands for. */
 const useControls = (house: House) => useMemo(() => new Map(house.controls.map((c) => [c.uuid, c])), [house.controls])
@@ -459,7 +444,6 @@ const Box = memo(
 // ── What a block is ──────────────────────────────────────────────────────────
 
 function Details({ node: n, house, pages, again, close }: { node: Node; house: House; pages?: PageSummary[]; again: number; close: () => void }) {
-  const [source, setSource] = useState(false)
   const controls = useControls(house)
   const b = n.block
   const one = b?.real ?? (n.far?.length === 1 ? n.far[0] : undefined)
@@ -485,25 +469,13 @@ function Details({ node: n, house, pages, again, close }: { node: Node; house: H
         {b?.status && <p className={`st ${b.status}`}>{{ new: 'New, not saved yet', changed: 'Changed, not saved yet', gone: 'Removed, not saved yet' }[b.status]}</p>}
         {value && <p className="vl">{value}</p>}
         <div className="bt">
-          {c && (
-            <Link to={`/control/${c.uuid}`} className="btn sm">
-              Open
-            </Link>
-          )}
           {elsewhere && !elsewhere.endsWith(`#${b?.uuid}`) && (
             <Link to={elsewhere} className="btn sm">
               Go there
             </Link>
           )}
-          {uuid && !gone && (
-            <button className="btn sm" aria-pressed={source} onClick={() => setSource(!source)}>
-              {source ? 'Wires' : 'Source'}
-            </button>
-          )}
         </div>
-        {source && uuid ? (
-          <ControlSource uuid={uuid} again={again} />
-        ) : n.far && n.far.length > 1 ? (
+        {n.far && n.far.length > 1 ? (
           <Ends title="Wired to" list={n.far.map((block) => ({ key: '', block }))} here={here} />
         ) : data ? (
           <>
