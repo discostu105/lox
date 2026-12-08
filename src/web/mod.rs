@@ -12,6 +12,7 @@ mod guard;
 mod hub;
 mod journal;
 mod live;
+mod map;
 mod moods;
 mod outside;
 mod pages;
@@ -234,6 +235,7 @@ fn router(app: Arc<App>) -> Router {
         .route("/activity", get(activity))
         .route("/why/{*uuid}", get(why))
         .route("/devices", get(devices))
+        .route("/map", get(get_map))
         .route("/pages", get(get_pages))
         .route("/pages/{uuid}", get(get_page))
         .route("/block/{uuid}", get(get_block))
@@ -662,6 +664,42 @@ async fn get_page(State(app): S, Path(uuid): Path<String>) -> Api {
             anyhow::anyhow!("This page does not exist."),
         )),
     }
+}
+
+async fn get_map(State(app): S) -> Api {
+    if let Some(project) = app.project.clone() {
+        let draft = app.draft.lock().unwrap().clone();
+        let map = blocking(move || {
+            // a draft that does not compile is reported where it is edited
+            let now = Workspace::open(&project, &draft).and_then(|w| Ok((w.compile()?, w)));
+            let (c, ws) = match now {
+                Ok(it) => it,
+                Err(_) => {
+                    let ws = Workspace::open(&project, &Draft::default())?;
+                    (ws.compile()?, ws)
+                }
+            };
+            let files: Vec<source::File> = (ws.files.into_iter())
+                .filter(|(name, _)| !source::is_program(name))
+                .map(|(name, text)| source::File { name, text })
+                .collect();
+            map::of_project(&c.doc, &c.lock, &files)
+        })
+        .await?;
+        return Ok(Json(json!(map)));
+    }
+    let program = app.hub.program().await?;
+    let map = blocking(move || {
+        let files: Vec<source::File> = (program.logic.all_sources()?.into_iter())
+            .map(|(name, text)| source::File { name, text })
+            .collect();
+        let doc = LoxoneDoc::parse(&program.bytes)?;
+        map::build(&doc, &program.logic, &files, |uuid| {
+            source::locate_decompiled(&program.logic, &files, uuid)
+        })
+    })
+    .await?;
+    Ok(Json(json!(map)))
 }
 
 /// What a block is wired to.

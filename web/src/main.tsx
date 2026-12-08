@@ -1,4 +1,4 @@
-import { StrictMode, useEffect, useRef, useState, type CSSProperties, type FormEvent, type KeyboardEvent } from 'react'
+import { StrictMode, useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type KeyboardEvent } from 'react'
 import { createRoot } from 'react-dom/client'
 import { load, useLive, useLoad } from './api'
 import { ChatPanel, isWish, useChat, type Overview } from './chat'
@@ -6,14 +6,17 @@ import { ChangesPage, count, DraftBar, type Draft } from './changes'
 import { AutomationsPage } from './rules'
 import { SwitchesPage } from './switches'
 import { SourcePage } from './ide'
-import { FindBlock, LogicPages, LogicPageView } from './logic'
+import { LogicPages, LogicPageView } from './logic'
+import { Atlas, type WorldMap } from './atlas'
+import { useCursor } from './cursor'
 import { color, inRoom, isOn, kindOf, rooms, search, temperature, type House } from './model'
 import { ActivityPage, ControlPage, Devices, Home, RoomPage } from './pages'
 import type { Outside } from './outside'
-import { go, usePath } from './router'
+import { back, go, useHash, usePath } from './router'
 import { stored } from './stored'
 import './style.css'
 import { Icon, Link, Wait, type IconName } from './ui'
+import { RoomPlaces, Views } from './views'
 
 function Login({ done }: { done: () => void }) {
   const [password, setPassword] = useState('')
@@ -226,15 +229,27 @@ const NAV: [string, IconName, string][] = [
 function App() {
   const [open, setOpen] = useState<boolean>()
   const [theme, setTheme] = useState(stored('theme') ?? 'dark')
-  const [source, setSource] = useState(false)
   const live = useLive(open === true)
   const draft = useLoad<Draft>(open && live.house ? 'draft' : null, live.draft).data
   const outside = useLoad<Outside>(open && live.house ? 'outside' : null, live.outside).data
   const ai = useLoad<Overview>(open && live.house ? 'ai' : null).data?.on ?? false
   const chat = useChat()
   const talking = ai && chat.open
-  const [page = '', id, sub] = usePath()
+  const path = usePath()
+  const [page = '', id, sub] = path
+  const hash = useHash()
+  const cursor = useCursor()
   const house = live.house
+  const again = `${live.draft} ${live.outside} ${live.saving?.running}`
+  const { data: map, error: mapError } = useLoad<WorldMap>(open && house ? 'map' : null, again)
+  const { rooms: houseRooms, controls: houseControls } = house ?? {}
+  const atlas = useMemo(
+    () => houseRooms && houseControls && new Atlas(map ?? { things: [], refs: {}, pages: [] }, { rooms: houseRooms, controls: houseControls }),
+    [map, houseRooms, houseControls],
+  )
+  const file = path.slice(1).join('/')
+  const at = atlas?.at(path, hash, page === 'source' && cursor?.file === file ? cursor.line : undefined)
+  const ways = at && atlas?.ways(at.subject)
 
   useEffect(() => {
     load<{ ok: boolean }>('session').then(
@@ -250,7 +265,7 @@ function App() {
   }, [theme])
 
   const control = page === 'control' ? house?.controls.find((c) => c.uuid === id) : undefined
-  const room = page === 'room' || page === 'activity' ? id : control?.room
+  const room = page === 'activity' ? id : ways?.room
   // the page glows in the color of the light
   const lit =
     house &&
@@ -270,45 +285,44 @@ function App() {
   }
   // the whole screen
   const full = page === 'source' || (page === 'logic' && !!id)
-  const again = `${live.draft} ${live.outside} ${live.saving?.running}`
   const props = house && { house, fresh: live.activity, draft: live.draft, busy: live.saving?.running ?? false }
-  const back = page === 'control' && control?.room ? `/room/${control.room}` : page === 'activity' && id ? `/room/${id}` : '/'
+  const up = page === 'control' && control?.room ? `/room/${control.room}` : page === 'activity' && id ? `/room/${id}` : page === 'logic' ? '/logic' : page === 'source' ? '/source' : '/'
   return (
     <div className={`frame ${full ? 'src' : ''} ${talking ? 'talk' : ''}`}>
       <Rail house={house} page={page} id={id} room={room} unsaved={count(draft)} theme={theme} flip={flip} />
       <main className="app">
-        {!full && (
+        {(!full || at) && (
           <div className="top">
             {page ? (
-              <button className="ib" aria-label="Back" onClick={() => go(back)}>
+              <button className="ib" aria-label="Back" onClick={() => back(up)}>
                 <Icon name="back" />
               </button>
             ) : (
               <span className="logo">lox</span>
             )}
-            <span className="sp" />
-            {page === 'control' ? (
-              <div className="seg vs" role="group" aria-label="View">
-                <button className={source ? '' : 'on'} aria-pressed={!source} onClick={() => setSource(false)}>
-                  Simple
-                </button>
-                <button className={source ? 'on' : ''} aria-pressed={source} onClick={() => setSource(true)}>
-                  Source
-                </button>
-              </div>
+            {at ? (
+              <>
+                <Views ways={ways} view={at.view} />
+                {full && <span className="m vt">{ways?.title}</span>}
+              </>
             ) : (
+              <>
+                <span className="sp" />
+                <span className="only-small">
+                  <Link to="/source" className="ib">
+                    <Icon name="code" />
+                    <span className="vh">Source</span>
+                  </Link>
+                </span>
+              </>
+            )}
+            {!full && (
               <span className="only-small">
-                <Link to="/source" className="ib">
-                  <Icon name="code" />
-                  <span className="vh">Source</span>
-                </Link>
+                <button className="ib" aria-label="Switch between light and dark" onClick={flip}>
+                  <Icon name="theme" />
+                </button>
               </span>
             )}
-            <span className="only-small">
-              <button className="ib" aria-label="Switch between light and dark" onClick={flip}>
-                <Icon name="theme" />
-              </button>
-            </span>
           </div>
         )}
         {house && (live.error || !house.online) && (
@@ -323,10 +337,16 @@ function App() {
           <Wait error={live.error} />
         ) : page === '' ? (
           <Home {...props} />
+        ) : page === 'room' && atlas && id && (sub === 'logic' || sub === 'source') ? (
+          map ? (
+            <RoomPlaces atlas={atlas} room={id} name={ways?.title ?? ''} what={sub} again={again} />
+          ) : (
+            <Wait error={mapError} />
+          )
         ) : page === 'room' ? (
           <RoomPage {...props} room={id ?? ''} />
         ) : page === 'control' ? (
-          <ControlPage key={id} {...props} uuid={id ?? ''} source={source} />
+          <ControlPage key={id} {...props} uuid={id ?? ''} />
         ) : page === 'activity' ? (
           <ActivityPage {...props} room={id} />
         ) : page === 'automations' ? (
@@ -342,8 +362,6 @@ function App() {
         ) : page === 'logic' ? (
           !id ? (
             <LogicPages again={again} />
-          ) : id === 'at' ? (
-            <FindBlock uuid={sub ?? ''} again={again} />
           ) : (
             <LogicPageView house={props.house} uuid={id} again={again} draft={live.draft} />
           )

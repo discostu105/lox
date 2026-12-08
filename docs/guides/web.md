@@ -18,14 +18,18 @@ The web UI works on phone and desktop:
 
 - **Home**: the rooms, which lights are on, and what needs attention (smoke, stale air, devices with problems).
 - **A room**: its lights, blinds and sensors, live.
-- **A control**: what it does now, what switched it last, and what else can switch it. *Source* shows its Lox Logic.
+- **A control**: what it does now, what switched it last, and what else can switch it.
 - **Activity**: everything that switched, and what caused it.
 - **Wall switches**: what each key does.
 - **Automations**: what the house does by itself.
 - **Devices**: which ones work and which do not.
-- **Logic**: the pages of Loxone Config, to look at. Tap a block to see its wires, settings and source. A wire lights up
+- **Logic**: the pages of Loxone Config, to look at. Tap a block to see its wires and settings. A wire lights up
   when its value is on, as far as the app shows that value. Your unsaved changes are marked.
 - **Changes**: what you changed and have not saved, and the last saves.
+
+At the top, *Control*, *Logic* and *Source* show the same thing in another way: as you use it, on its page of Loxone
+Config, or as Lox Logic. Select another block, or put the cursor somewhere else in the source, and they follow. For a
+room, they show its controls, its pages and its files.
 
 ## Changing moods
 

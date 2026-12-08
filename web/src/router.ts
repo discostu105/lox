@@ -4,9 +4,19 @@ const changed = 'lox:navigate'
 
 export function go(path: string, replace = false) {
   if (path === location.pathname + location.hash) return
-  history[replace ? 'replaceState' : 'pushState'](null, '', path)
+  // how many pages of lox are behind this one
+  const depth = pages() + (replace ? 0 : 1)
+  history[replace ? 'replaceState' : 'pushState']({ depth }, '', path)
   dispatchEvent(new Event(changed))
   scrollTo(0, 0)
+}
+
+const pages = (): number => history.state?.depth ?? 0
+
+/** Back to the page before, or to `path` if that was not one of lox. */
+export function back(path: string) {
+  if (pages() > 0) history.back()
+  else go(path)
 }
 
 const subscribe = (f: () => void) => {

@@ -2,11 +2,8 @@ import { codeFolding, foldGutter, foldService, HighlightStyle, StreamLanguage, s
 import { EditorState, StateEffect, StateField, type Range } from '@codemirror/state'
 import { Decoration, EditorView, lineNumbers, type BlockInfo, type DecorationSet } from '@codemirror/view'
 import { tags as t } from '@lezer/highlight'
-import { useEffect, useRef, useState } from 'react'
-import { useLoad } from './api'
-import { foldEnd, sourcePath, type Lines } from './files'
-import type { SourceFile } from './model'
-import { Link, Wait } from './ui'
+import { useEffect, useRef } from 'react'
+import { foldEnd, type Lines } from './files'
 
 const KEYWORDS = new Set(
   'access all clock defaults device end expect extern let mirrors moods moved page recipients removed rule schedule step template test then tick tile tiles when'.split(
@@ -189,41 +186,4 @@ export function Code({ text, first = 1, className, label, mark, jump, scrolled, 
     v.dispatch({ selection: { anchor: at }, effects: EditorView.scrollIntoView(at, { y: 'start', yMargin: 120 }) })
   }, [from, to, jump, text])
   return <div ref={el} className={className} />
-}
-
-/** The source of one control. */
-export function ControlSource({ uuid, again }: { uuid: string; again: number }) {
-  const { data, error } = useLoad<{
-    place: { file: string; ranges: Lines[] } | null
-    file: SourceFile | null
-  }>(`source/${uuid}`, again)
-  const [whole, setWhole] = useState(false)
-  if (!data) return <Wait error={error} />
-  if (!data.place || !data.file) return <p className="m">This control is not in the Lox Logic source.</p>
-  const { file, place } = { file: data.file, place: data.place }
-  const lines = file.text.split('\n')
-  // the control itself, not its moods
-  const start = place.ranges.find(([a]) => !lines[a - 1]?.startsWith('moods ')) ?? place.ranges[0]
-  return (
-    <div className="card code">
-      <div className="chd">
-        <b className="b">{file.name}</b>
-        <span className="sp" />
-        <Link to={`/logic/at/${uuid}`} className="btn sm inpage">
-          On its page
-        </Link>
-        <Link to={sourcePath(file.name, start)} className="btn sm">
-          Open in files
-        </Link>
-        <button className="btn sm" onClick={() => setWhole(!whole)}>
-          {whole ? 'Only this' : 'Whole file'}
-        </button>
-      </div>
-      {whole ? (
-        <Code text={file.text} />
-      ) : (
-        place.ranges.map(([a, b]) => <Code key={a} text={lines.slice(a - 1, b).join('\n')} first={a} />)
-      )}
-    </div>
-  )
 }

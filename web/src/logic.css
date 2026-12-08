@@ -125,4 +125,3 @@ a.en:hover { color: var(--accink); }
   .lgs { grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); }
   .lgv.far .tg { border-width: 2px; }
 }
-.lgd .inpage { display: none; }
