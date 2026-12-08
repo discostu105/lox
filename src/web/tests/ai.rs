@@ -131,7 +131,9 @@ async fn model(pause: Duration, script: Box<Script>) -> (Arc<Model>, Settings) {
     tokio::spawn(async move { axum::serve(l, app).await });
     let set = |s: &str| Some(s.to_string());
     let settings = Settings::new(Some(url), set("test/model"), set(KEY), Auth::Bifrost);
-    (m, settings.unwrap().unwrap())
+    let mut settings = settings.unwrap().unwrap();
+    settings.speech = set("test/ears");
+    (m, settings)
 }
 
 struct Ai {
@@ -351,6 +353,37 @@ async fn the_model_knows_which_block_the_user_looks_at() {
     let seen = "looking at \"Licht Wohnzimmer\"";
     assert!(system.contains(seen), "{system}");
     assert!(system.contains("the source file \"licht.loxl\""));
+}
+
+#[tokio::test]
+async fn speech_becomes_text() {
+    let a = with(
+        SOURCE,
+        LIMITS,
+        steps(vec![text(" Mach es wärmer.\n"), text("[silence]")]),
+    )
+    .await;
+    let send = |sound: &'static [u8]| {
+        let url = format!("{}ai/speech", a.h.url);
+        async move {
+            let r = reqwest::Client::new().post(url).body(sound).send().await;
+            let r = r.unwrap();
+            (r.status().as_u16(), r.json::<Value>().await.unwrap())
+        }
+    };
+    assert_eq!(a.h.get("ai").await["speech"], true);
+    assert_eq!(send(b"RIFF....").await.1["text"], "Mach es wärmer.");
+    assert_eq!(send(b"RIFF....").await.1["text"], "");
+    assert_eq!(send(b"MP3").await.0, 422);
+    let asked = a.m.asked.lock().unwrap();
+    assert_eq!(asked.len(), 2);
+    let (_, body) = &asked[0];
+    assert_eq!(body["model"], "test/ears");
+    assert!(body.get("tools").is_none());
+    let sound = &body["messages"][1]["content"][0]["input_audio"];
+    assert_eq!(sound, &json!({"data": "UklGRi4uLi4=", "format": "wav"}));
+    let names = body["messages"][0]["content"].as_str().unwrap();
+    assert!(names.contains("Licht Wohnzimmer"), "{names}");
 }
 
 #[tokio::test]
@@ -919,7 +952,10 @@ pub async fn demo(listen: &str) -> Option<House> {
     .unwrap();
     let from = var("LOX_DEMO_PROJECT");
     let settings = match real {
-        Some(s) => Some(s),
+        Some(s) => Some(Settings {
+            speech: var("LOX_WEB_AI_SPEECH_MODEL"),
+            ..s
+        }),
         None if var("LOX_DEMO").as_deref() == Some("ai") => {
             Some(model(Duration::from_millis(60), Box::new(scripted)).await.1)
         }

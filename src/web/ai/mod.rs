@@ -6,6 +6,7 @@
 
 pub mod llm;
 mod redact;
+mod speech;
 mod store;
 mod tools;
 
@@ -64,6 +65,8 @@ const PACE: Duration = Duration::from_millis(120);
 
 pub struct Assistant {
     client: Client,
+    /// Understands speech
+    speech: Option<Client>,
     limits: Limits,
     dir: PathBuf,
     chats: Mutex<BTreeMap<String, Chat>>,
@@ -79,6 +82,14 @@ struct Run {
 impl Assistant {
     pub fn new(settings: llm::Settings, dir: PathBuf, limits: Limits) -> Result<Assistant> {
         Ok(Assistant {
+            speech: (settings.speech.clone())
+                .map(|model| {
+                    Client::new(llm::Settings {
+                        model,
+                        ..settings.clone()
+                    })
+                })
+                .transpose()?,
             client: Client::new(settings)?,
             limits,
             chats: Mutex::new(store::load(&dir)),
@@ -142,6 +153,7 @@ pub fn routes(app: &Arc<App>) -> Router<Arc<App>> {
         .route("/ai/chats/{id}", get(chat).delete(forget))
         .route("/ai/chats/{id}/undo/{n}", post(undo))
         .route("/ai/stop", post(stop))
+        .route("/ai/speech", post(speech::write))
         .layer(middleware::from_fn_with_state(app.clone(), require_login))
 }
 
@@ -164,7 +176,8 @@ async fn list(State(app): S) -> Json<Value> {
         .collect();
     chats.sort_by_key(|c| std::cmp::Reverse(c["updated"].as_i64()));
     let running = ai.run.lock().unwrap().as_ref().map(|r| r.chat.clone());
-    Json(json!({"on": true, "running": running, "chats": chats}))
+    let speech = ai.speech.is_some();
+    Json(json!({"on": true, "speech": speech, "running": running, "chats": chats}))
 }
 
 async fn chat(State(app): S, Path(id): Path<String>) -> Api {

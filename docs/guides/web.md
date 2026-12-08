@@ -109,12 +109,17 @@ export LOX_WEB_AI_KEY=…
 lox web serve
 ```
 
+To speak instead of typing, also name a model that takes sound, such as `openrouter/google/gemini-3.5-flash-lite`, in
+`LOX_WEB_AI_SPEECH_MODEL`. The microphone needs HTTPS, or `localhost`.
+
 lox sends the key as the virtual key of a [Bifrost](https://docs.getbifrost.ai) gateway (`x-bf-vk`). For other
 services, set `LOX_WEB_AI_AUTH=bearer`. Without a key there is no assistant.
 
 ### What the language model sees
 
-It gets what it asks for: names of rooms and devices, their values, what switched them, and source files.
+The model for speech gets your recordings, and the names of rooms and devices. lox does not keep recordings.
+
+The assistant's model gets what it asks for: names of rooms and devices, their values, what switched them, and source files.
 
 lox hides the following, and the assistant cannot change it:
 

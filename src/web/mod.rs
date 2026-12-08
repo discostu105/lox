@@ -91,6 +91,9 @@ pub enum WebCmd {
         /// How to send the key of the assistant
         #[arg(long, env = "LOX_WEB_AI_AUTH", value_enum, default_value = "bifrost")]
         ai_auth: ai::llm::Auth,
+        /// Language model that understands speech, to speak to the assistant
+        #[arg(long, env = "LOX_WEB_AI_SPEECH_MODEL", value_name = "MODEL")]
+        ai_speech_model: Option<String>,
     },
 }
 
@@ -102,13 +105,17 @@ pub fn cmd_web(ctx: &RunContext, action: WebCmd) -> Result<()> {
         ai_url,
         ai_model,
         ai_auth,
+        ai_speech_model,
     } = action;
-    let ai = ai::llm::Settings::new(
+    let mut ai = ai::llm::Settings::new(
         ai_url,
         ai_model,
         std::env::var("LOX_WEB_AI_KEY").ok(),
         ai_auth,
     )?;
+    if let Some(s) = &mut ai {
+        s.speech = ai_speech_model.filter(|m| !m.trim().is_empty());
+    }
     let password = password.filter(|p| !p.is_empty());
     if password.is_none() && !listen.ip().is_loopback() {
         bail!(
