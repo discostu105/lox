@@ -318,7 +318,7 @@ export function ControlPage({ house, fresh, draft, busy, uuid }: Page & { uuid: 
           {last && <span className="m">Last event {when(last.ts)}</span>}
         </div>
       </div>
-      {c.type === 'LightControllerV2' && <Moods uuid={uuid} draft={draft} busy={busy} />}
+      {c.type === 'LightControllerV2' && <Moods light={c} online={house.online && !house.restarting} draft={draft} busy={busy} />}
       {(c.type === 'LightControllerV2' || c.type === 'Jalousie') && <Settings uuid={uuid} blind={kind === 'blind'} draft={draft} busy={busy} />}
       {c.history && (
         <Section title="Why?">

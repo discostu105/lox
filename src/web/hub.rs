@@ -12,6 +12,7 @@ use serde_json::{Value, json};
 use tokio::sync::{broadcast, mpsc, watch};
 
 use super::journal::Journal;
+use crate::actions::{self, Action, Risk, RiskTarget};
 use crate::config::Config;
 use crate::config_push::PLC_RUNNING;
 use crate::control_history;
@@ -306,7 +307,53 @@ impl Hub {
         }
     }
 
-    fn set_online(&self, online: bool) {
+    /// Connected, and not about to restart.
+    pub fn reachable(&self) -> bool {
+        *self.online.read().unwrap() && !*self.restarting.read().unwrap()
+    }
+
+    /// The value of a state.
+    pub fn value(&self, state: &str) -> Option<Value> {
+        self.values.read().unwrap().get(state).cloned()
+    }
+
+    /// The states of a control, by name.
+    pub fn states_of(&self, control: &str) -> Value {
+        let house = self.house();
+        let mut all = house.json["controls"].as_array().into_iter().flatten();
+        all.find(|c| c["uuid"] == control)
+            .map_or(Value::Null, |c| c["states"].clone())
+    }
+
+    /// Doing one of these to a control needs a confirmation.
+    pub fn risky(&self, c: &Value, actions: &[&Action]) -> bool {
+        let house = self.house();
+        let text = |k: &str| c[k].as_str().unwrap_or_default();
+        let icons = house.icons.get(text("uuid")).cloned().unwrap_or_default();
+        let room = house.json["rooms"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .find(|r| r["uuid"] == c["room"])
+            .and_then(|r| r["name"].as_str());
+        let target = RiskTarget {
+            typ: text("type"),
+            icon: icons.icon.as_deref(),
+            cat_icon: icons.cat_icon.as_deref(),
+            is_secured: icons.secured,
+            // on the `confirm:` list of the config
+            listed: actions::on_confirm_list(
+                &self.cfg.confirm,
+                &self.cfg.aliases,
+                text("uuid"),
+                text("name"),
+                room,
+            ),
+        };
+        actions.iter().any(|a| a.risk_on(&target) == Risk::Confirm)
+    }
+
+    pub(super) fn set_online(&self, online: bool) {
         if online && !*self.paused.borrow() {
             self.set_restarting(false);
         }

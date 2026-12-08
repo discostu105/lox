@@ -23,6 +23,7 @@ mod settings;
 mod source;
 mod switches;
 mod trace;
+mod tryout;
 mod upstream;
 mod workspace;
 
@@ -163,6 +164,7 @@ pub fn cmd_web(ctx: &RunContext, action: WebCmd) -> Result<()> {
             .map(|s| ai::Assistant::new(s, data.join("chats"), ai::Limits::default()))
             .transpose()?,
         trace: trace::Tracing::new(trace_content)?,
+        trying: Default::default(),
     });
 
     let rt = tokio::runtime::Runtime::new()?;
@@ -183,6 +185,7 @@ pub fn cmd_web(ctx: &RunContext, action: WebCmd) -> Result<()> {
             r = axum::serve(listener, router(app.clone())) => r?,
             _ = stopped() => {}
         }
+        tryout::stop(&app).await;
         app.hub.save().context("Cannot save the activity")
     });
     app.trace.close();
@@ -223,6 +226,8 @@ struct App {
     /// `None`: not set up
     ai: Option<ai::Assistant>,
     trace: trace::Tracing,
+    /// The light somebody tries moods on
+    trying: tokio::sync::Mutex<Option<tryout::Trying>>,
 }
 
 impl App {
@@ -258,6 +263,10 @@ fn router(app: Arc<App>) -> Router {
         .route("/source", get(source))
         .route("/source/{*uuid}", get(source_of))
         .route("/moods/{uuid}", get(get_moods).put(put_moods))
+        .route(
+            "/try/{id}",
+            post(tryout::start).put(tryout::show).delete(tryout::end),
+        )
         .route("/draft", get(get_draft).delete(discard))
         .route("/switches", get(get_switches))
         .route("/switches/{uuid}", axum::routing::put(put_switch))
@@ -988,6 +997,7 @@ fn start_save(
     progress(&app, running("Starting"));
     tokio::spawn(async move {
         let _busy = busy;
+        tryout::stop(&app).await;
         let (a, s) = (app.clone(), span.clone());
         let done = tokio::task::spawn_blocking(move || {
             let ms = (a.miniserver)();
@@ -1314,6 +1324,7 @@ mod access_tests {
             kept: Mutex::default(),
             ai: None,
             trace: Default::default(),
+            trying: Default::default(),
         });
         let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let url = format!("http://{}", l.local_addr().unwrap());

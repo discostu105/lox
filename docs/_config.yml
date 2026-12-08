@@ -22,6 +22,7 @@ color_scheme: lox
 exclude:
   - design-mcp.md
   - design-tui.md
+  - design-web.md
   - design-tui-mockups.html
   - research/
 

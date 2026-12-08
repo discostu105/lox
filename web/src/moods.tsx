@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import { send, useLoad } from './api'
 import { fresh, glow, isLit, toHsv, toRgb, warmth, words, type Circuit, type Level, type LightMoods, type Mood } from './level'
-import { kelvin } from './model'
+import { kelvin, type Control } from './model'
+import { Tryout } from './tryout'
 import { Icon, Section } from './ui'
 
 /** A mood while it is edited. */
@@ -13,7 +14,8 @@ interface Open {
 }
 
 /** The moods of a light, to change. */
-export function Moods({ uuid, draft, busy }: { uuid: string; draft: number; busy: boolean }) {
+export function Moods({ light, online, draft, busy }: { light: Control; online: boolean; draft: number; busy: boolean }) {
+  const uuid = light.uuid
   const { data, error } = useLoad<LightMoods>(`moods/${uuid}`, draft)
   const [open, setOpen] = useState<Open>()
   if (!data)
@@ -43,7 +45,7 @@ export function Moods({ uuid, draft, busy }: { uuid: string; draft: number; busy
           <b>New mood</b>
         </button>
       </div>
-      {open && <Editor key={open.at} uuid={uuid} light={data} open={open} close={() => setOpen(undefined)} />}
+      {open && <Editor key={open.at} uuid={uuid} lamps={light.subs.some((s) => s.uuid.startsWith(`${uuid}/AI`))} online={online} light={data} open={open} close={() => setOpen(undefined)} />}
     </Section>
   )
 }
@@ -68,12 +70,13 @@ function Wash({ levels }: { levels: Level[] }) {
   return <i className="wash" style={{ background: spots || 'none' }} />
 }
 
-function Editor({ uuid, light, open, close }: { uuid: string; light: LightMoods; open: Open; close: () => void }) {
+function Editor({ uuid, lamps, online, light, open, close }: { uuid: string; lamps: boolean; online: boolean; light: LightMoods; open: Open; close: () => void }) {
   const ref = useRef<HTMLDialogElement>(null)
   const [name, setName] = useState(open.mood.name)
   const [levels, setLevels] = useState(open.mood.levels)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const tryout = useTryout(uuid, levels)
   useEffect(() => {
     if (ref.current?.open) return
     ref.current?.showModal()
@@ -116,6 +119,25 @@ function Editor({ uuid, light, open, close }: { uuid: string; light: LightMoods;
           <span className="vh">Name</span>
           <input value={name} placeholder="Name of the mood" maxLength={60} onChange={(e) => setName(e.target.value)} />
         </label>
+        {lamps && light.circuits.length > 0 && (
+          <div className="try">
+            <div className="lh">
+              <b id="try">Try it on the lamps</b>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={tryout.on}
+                aria-labelledby="try"
+                className={`sw ${tryout.on ? 'on' : ''}`}
+                disabled={!online && !tryout.on}
+                onClick={tryout.toggle}
+              />
+            </div>
+            <p className="m s" role="status">
+              {tryout.error || (online ? 'They follow what you set here, and go back when you close this.' : 'The Miniserver is not connected.')}
+            </p>
+          </div>
+        )}
         <div className="card">
           {light.circuits.map((c) => (
             <Lamp key={c.n} circuit={c} level={levels[c.n] ?? { kind: 'off' }} set={(l) => setLevels((all) => ({ ...all, [c.n]: l }))} />
@@ -151,6 +173,36 @@ function Editor({ uuid, light, open, close }: { uuid: string; light: LightMoods;
       </form>
     </dialog>
   )
+}
+
+function useTryout(uuid: string, levels: Mood['levels']) {
+  const run = useRef<Tryout>(undefined)
+  const [on, setOn] = useState(false)
+  const [error, setError] = useState('')
+  const end = () => {
+    run.current?.end()
+    run.current = undefined
+    setOn(false)
+  }
+  const toggle = () => {
+    setError('')
+    if (run.current) return end()
+    run.current = new Tryout(uuid, (message) => {
+      end()
+      setError(message)
+    })
+    run.current.set(levels)
+    setOn(true)
+  }
+  useEffect(() => run.current?.set(levels), [levels])
+  useEffect(() => {
+    addEventListener('pagehide', end)
+    return () => {
+      removeEventListener('pagehide', end)
+      end()
+    }
+  }, [])
+  return { on, error, toggle }
 }
 
 const WARM = `linear-gradient(90deg, ${[2000, 2700, 3500, 4700, 6500].map(kelvin).join(', ')})`

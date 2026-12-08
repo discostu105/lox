@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 
 use super::super::outside;
 use super::tools::{Answer, Turn, answer, args, same, text};
-use crate::actions::{self, Action, MoodCmd, Risk, RiskTarget, ThermoCmd};
+use crate::actions::{self, Action, MoodCmd, ThermoCmd};
 
 /// Until the new values are here.
 const SETTLE: Duration = Duration::from_millis(1500);
@@ -161,19 +161,9 @@ fn action(typ: &str, what: &str, value: &str, moods: &str) -> Result<Action> {
 
 /// `c` is the thing in the app, also for one of its lamps.
 fn refuse_risky(t: &Turn, c: &Value, action: &Action) -> Result<()> {
-    let (uuid, typ, name) = (text(&c["uuid"]), text(&c["type"]), text(&c["name"]));
-    let icons = t.icons(uuid);
-    let target = RiskTarget {
-        typ,
-        icon: icons.icon.as_deref(),
-        cat_icon: icons.cat_icon.as_deref(),
-        is_secured: icons.secured,
-        listed: t.needs_confirmation(uuid, name, t.room_name(c)),
-    };
+    let (typ, name) = (text(&c["type"]), text(&c["name"]));
     // `On` stands for anything that a door opener could understand
-    let risky = [action, &Action::On]
-        .iter()
-        .any(|a| a.risk_on(&target) == Risk::Confirm);
+    let risky = t.risky(c, &[action, &Action::On]);
     // anything can be behind a plain switch; a blind at a door is a blind
     let plain = matches!(typ, "Switch" | "TimedSwitch" | "Pushbutton");
     if risky || plain && (outside::careful(name) || cover(name)) {

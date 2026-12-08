@@ -496,15 +496,8 @@ impl Turn {
             .block_on(async move { app.hub.with_client(f).await })
     }
 
-    pub fn icons(&self, control: &str) -> super::super::hub::Icons {
-        let house = self.app.hub.house();
-        house.icons.get(control).cloned().unwrap_or_default()
-    }
-
-    /// It is on the `confirm:` list of the config.
-    pub fn needs_confirmation(&self, uuid: &str, name: &str, room: &str) -> bool {
-        let cfg = &self.app.hub.cfg;
-        crate::actions::on_confirm_list(&cfg.confirm, &cfg.aliases, uuid, name, Some(room))
+    pub fn risky(&self, c: &Value, actions: &[&crate::actions::Action]) -> bool {
+        self.app.hub.risky(c, actions)
     }
 
     fn controls(&self) -> impl Iterator<Item = &Value> {
