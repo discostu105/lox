@@ -151,7 +151,7 @@ pub fn cmd_web(ctx: &RunContext, action: WebCmd) -> Result<()> {
     let live = hub.clone();
     let app = Arc::new(App {
         hub,
-        login: password.map(|p| Login::new(&p)),
+        login: password.map(|p| Login::open(p, data.join(SESSIONS_FILE))),
         project,
         miniserver: Box::new(move || Box::new(live::Live::new(live.clone()))),
         draft: Mutex::new(Draft::load(&draft_file)?),
@@ -301,13 +301,18 @@ fn router(app: Arc<App>) -> Router {
 // ── Access ────────────────────────────────────────────────────────────────────
 
 const COOKIE: &str = "lox_web";
+/// From the last visit
 const SESSION_SECS: u64 = 90 * 24 * 3600;
+const RENEW_SECS: u64 = 24 * 3600;
+const SESSIONS_FILE: &str = "sessions.json";
 const WRONG_PASSWORD_DELAY: Duration = Duration::from_secs(1);
 
 struct Login {
-    password: [u8; 32],
-    /// Hashes of the session tokens
-    sessions: Mutex<HashSet<[u8; 32]>>,
+    password: String,
+    /// When each session ends, by the hash of its token
+    sessions: Mutex<HashMap<String, u64>>,
+    /// Keeps the sessions across restarts
+    file: PathBuf,
     /// One attempt at a time, so guessing cannot run in parallel
     attempt: tokio::sync::Mutex<()>,
 }
@@ -316,19 +321,63 @@ fn digest(s: &str) -> [u8; 32] {
     Sha256::digest(s.as_bytes()).into()
 }
 
+fn now() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs())
+}
+
 impl Login {
-    fn new(password: &str) -> Login {
+    fn open(password: String, file: PathBuf) -> Login {
+        let sessions = match std::fs::read(&file) {
+            Ok(b) => serde_json::from_slice(&b).unwrap_or_else(|e| {
+                eprintln!("Cannot read {}, log in again: {e}", file.display());
+                HashMap::new()
+            }),
+            Err(e) => {
+                if e.kind() != std::io::ErrorKind::NotFound {
+                    eprintln!("Cannot read {}, log in again: {e}", file.display());
+                }
+                HashMap::new()
+            }
+        };
         Login {
-            password: digest(password),
-            sessions: Mutex::default(),
+            password,
+            sessions: Mutex::new(sessions),
+            file,
             attempt: tokio::sync::Mutex::default(),
+        }
+    }
+
+    /// With the password in it, a new password ends all sessions. The token is
+    /// random, so the hash does not give the password away.
+    fn key(&self, token: &str) -> String {
+        hex::encode(digest(&format!("{token}:{}", self.password)))
+    }
+
+    /// Start or renew a session.
+    fn keep(&self, token: &str) {
+        let mut sessions = self.sessions.lock().unwrap();
+        let now = now();
+        sessions.retain(|_, end| *end > now);
+        sessions.insert(self.key(token), now + SESSION_SECS);
+        let saved = || -> Result<()> {
+            if let Some(dir) = self.file.parent() {
+                loxone_client::private_file::create_dir_all(dir)?;
+            }
+            loxone_client::private_file::write(&self.file, &serde_json::to_vec(&*sessions)?)?;
+            Ok(())
+        };
+        // the session still lasts until a restart
+        if let Err(e) = saved() {
+            eprintln!("Cannot save the login to {}: {e:#}", self.file.display());
         }
     }
 
     /// A session token for the right password.
     fn enter(&self, password: &str) -> Option<String> {
         // comparing hashes: the time it takes says nothing about the password
-        if digest(password) != self.password {
+        if digest(password) != digest(&self.password) {
             return None;
         }
         let token = format!(
@@ -336,19 +385,41 @@ impl Login {
             uuid::Uuid::new_v4().simple(),
             uuid::Uuid::new_v4().simple()
         );
-        self.sessions.lock().unwrap().insert(digest(&token));
+        self.keep(&token);
         Some(token)
     }
 
-    fn knows(&self, headers: &HeaderMap) -> bool {
+    /// The token of a valid session, and when it ends.
+    fn session<'a>(&self, headers: &'a HeaderMap) -> Option<(&'a str, u64)> {
+        let now = now();
         headers
             .get_all(header::COOKIE)
             .iter()
             .filter_map(|v| v.to_str().ok())
             .flat_map(|v| v.split(';'))
             .filter_map(|c| c.trim().strip_prefix(COOKIE)?.strip_prefix('='))
-            .any(|t| self.sessions.lock().unwrap().contains(&digest(t)))
+            .find_map(|t| {
+                let end = *self.sessions.lock().unwrap().get(&self.key(t))?;
+                (end > now).then_some((t, end))
+            })
     }
+
+    fn knows(&self, headers: &HeaderMap) -> bool {
+        self.session(headers).is_some()
+    }
+}
+
+fn cookie(token: &str, headers: &HeaderMap) -> [(header::HeaderName, String); 1] {
+    let https = headers
+        .get("x-forwarded-proto")
+        .is_some_and(|p| p == "https");
+    let secure = if https { "; Secure" } else { "" };
+    [(
+        header::SET_COOKIE,
+        format!(
+            "{COOKIE}={token}; Path=/; Max-Age={SESSION_SECS}; HttpOnly; SameSite=Strict{secure}"
+        ),
+    )]
 }
 
 /// Without a password only this computer may connect. A website can point a
@@ -423,8 +494,19 @@ async fn require_login(State(app): S, req: Request, next: Next) -> Response {
     next.run(req).await
 }
 
-async fn session(State(app): S, headers: HeaderMap) -> Json<Value> {
-    Json(json!({"ok": app.login.as_ref().is_none_or(|l| l.knows(&headers))}))
+/// Whether the browser is logged in. Pages ask when they open, which renews
+/// the session.
+async fn session(State(app): S, headers: HeaderMap) -> Response {
+    let Some(login) = &app.login else {
+        return Json(json!({"ok": true})).into_response();
+    };
+    let Some((token, end)) = login.session(&headers) else {
+        return Json(json!({"ok": false})).into_response();
+    };
+    if end < now() + SESSION_SECS - RENEW_SECS {
+        login.keep(token);
+    }
+    (cookie(token, &headers), Json(json!({"ok": true}))).into_response()
 }
 
 #[derive(Deserialize)]
@@ -445,14 +527,7 @@ async fn login(State(app): S, headers: HeaderMap, Json(body): Json<LoginBody>) -
         )
             .into_response();
     };
-    let https = headers
-        .get("x-forwarded-proto")
-        .is_some_and(|p| p == "https");
-    let cookie = format!(
-        "{COOKIE}={token}; Path=/; Max-Age={SESSION_SECS}; HttpOnly; SameSite=Strict{}",
-        if https { "; Secure" } else { "" }
-    );
-    ([(header::SET_COOKIE, cookie)], Json(json!({"ok": true}))).into_response()
+    (cookie(&token, &headers), Json(json!({"ok": true}))).into_response()
 }
 
 // ── Pages ─────────────────────────────────────────────────────────────────────
@@ -1313,7 +1388,7 @@ mod access_tests {
             .unwrap();
         let app = Arc::new(App {
             hub: Arc::new(hub),
-            login: password.map(Login::new),
+            login: password.map(|p| Login::open(p.into(), dir.path().join(SESSIONS_FILE))),
             project: None,
             miniserver: Box::new(|| unreachable!("nothing saves")),
             draft: Mutex::default(),
@@ -1375,6 +1450,52 @@ mod access_tests {
         assert_eq!(r.status(), 200);
         assert_eq!(r.headers()["cache-control"], "no-store");
         assert_eq!(r.json::<Value>().await.unwrap()["name"], "Demo");
+    }
+
+    fn visit(token: &str) -> HeaderMap {
+        let v = HeaderValue::from_str(&format!("{COOKIE}={token}")).unwrap();
+        HeaderMap::from_iter([(header::COOKIE, v)])
+    }
+
+    #[test]
+    fn sessions_survive_a_restart_but_not_a_new_password() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("web").join(SESSIONS_FILE);
+        let open = |pw: &str| Login::open(pw.into(), file.clone());
+        let token = open("secret").enter("secret").unwrap();
+        assert!(open("secret").knows(&visit(&token)));
+        assert!(!open("other").knows(&visit(&token)));
+        assert!(!std::fs::read_to_string(&file).unwrap().contains(&token));
+        // a broken file costs a login, not the start
+        std::fs::write(&file, "{").unwrap();
+        assert!(!open("secret").knows(&visit(&token)));
+    }
+
+    #[tokio::test]
+    async fn a_visit_renews_the_session_until_it_ends() {
+        let (url, dir) = serve(Some("secret")).await;
+        let login = Login::open("secret".into(), dir.path().join("other.json"));
+        let token = login.enter("secret").unwrap();
+        let key = login.key(&token);
+        login.sessions.lock().unwrap().insert(key, now() - 1);
+        assert!(!login.knows(&visit(&token)));
+        let r = get(
+            &format!("{url}/api/session"),
+            Some(("cookie", "lox_web=nonsense")),
+        )
+        .await;
+        assert!(!r.headers().contains_key("set-cookie"));
+
+        let ok = reqwest::Client::new()
+            .post(format!("{url}/api/login"))
+            .json(&json!({"password": "secret"}))
+            .send()
+            .await
+            .unwrap();
+        let set = ok.headers()["set-cookie"].to_str().unwrap().to_string();
+        let pair = set.split(';').next().unwrap();
+        let r = get(&format!("{url}/api/session"), Some(("cookie", pair))).await;
+        assert_eq!(r.headers()["set-cookie"].to_str().unwrap(), set);
     }
 
     #[tokio::test]
