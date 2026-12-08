@@ -10,6 +10,21 @@ when it is released.
 
 ## [Unreleased]
 
+## [0.98.0] — 2026-12-08
+
+### Added
+- **`loxli web`** can try a mood on the real lamps while you edit it
+- **`loxli web`** leads from what switched a light or blind to where you change it: the key on the wall, the automation
+  or the settings. "What can switch it" lists keys and automations in plain words
+- **`loxli web`** has a page for each device: what it switches, what uses its sensors, and how it is connected. "Make it
+  flash" helps to find it. Devices also show up in their rooms and in the search
+
+### Fixed
+- **`loxli web`** keeps you logged in when it restarts or updates, until 90 days after your last visit. A new
+  password ends all sessions.
+- **`loxli web`** has a login form that password managers fill in, also on the phone
+- **`loxli web`** no longer shows "Nothing" for a free key on the wrong side
+
 ## [0.97.0] — 2026-12-08
 
 ### Added
