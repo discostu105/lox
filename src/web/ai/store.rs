@@ -70,6 +70,22 @@ pub struct Change {
     /// The files before and after
     pub files: BTreeMap<String, Edit>,
     pub undone: bool,
+    /// The Miniserver runs it
+    #[serde(default)]
+    pub applied: bool,
+    /// The save that applied it
+    #[serde(default)]
+    pub commit: Option<String>,
+    /// The draft lost it some other way, such as Discard
+    #[serde(default)]
+    pub dropped: bool,
+}
+
+impl Change {
+    /// It waits in the draft.
+    pub fn open(&self) -> bool {
+        !self.undone && !self.applied && !self.dropped
+    }
 }
 
 impl Message {

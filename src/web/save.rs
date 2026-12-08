@@ -19,6 +19,7 @@ const UNDOES: &str = "Lox-Web-Undoes";
 
 #[derive(Debug, Clone, Serialize)]
 pub struct Saved {
+    pub commit: Option<String>,
     /// What did not work after the Miniserver had the change
     pub warning: Option<String>,
 }
@@ -136,12 +137,17 @@ pub fn save(
 
     // The Miniserver runs the change: from here on nothing may undo it.
     say("Recording the change");
-    let warning = commit_save(&ws, project_file, draft, subject, undoes)
+    let committed = commit_save(&ws, project_file, draft, subject, undoes);
+    let commit = (committed.is_ok())
+        .then(|| git(&root, &["rev-parse", "HEAD"]).ok())
+        .flatten()
+        .map(|c| c.trim().to_string());
+    let warning = committed
         .and_then(|()| publish(&root))
         .err()
         .map(|e| format!("{e:#}"))
         .or(warned.into_inner());
-    Ok(Saved { warning })
+    Ok(Saved { commit, warning })
 }
 
 /// A push's progress, in words for everyone.

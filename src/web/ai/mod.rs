@@ -1,6 +1,7 @@
 //! The assistant: the user says what they wish for, a language model changes
-//! the draft. It never saves; the user reviews and saves. It can also switch
-//! harmless things at once.
+//! the draft. The user reviews and applies it, or lets the assistant apply it
+//! (see [`doubts`] for what always needs the user). It can also switch harmless
+//! things at once.
 //!
 //! A run works on a copy of the draft. Only when it ends well and the result
 //! compiles does the copy become the draft.
@@ -30,7 +31,10 @@ use tokio::sync::oneshot;
 
 use super::trace::Span;
 use super::workspace::{Draft, Edit, Workspace};
-use super::{Api, App, Failure, S, blocking, idle, refused, require_login, set_draft, upstream};
+use super::{
+    Api, App, Failure, S, SaveBody, blocking, idle, outside, refused, require_login, set_draft,
+    start_save, upstream,
+};
 use llm::{Client, Trouble};
 use store::{Change, Chat, Message, Part, Role, Status};
 use tools::Turn;
@@ -141,8 +145,10 @@ fn view(m: &Message, draft: &Draft) -> Value {
             "changes": c.changes,
             "careful": c.careful,
             "undone": c.undone,
+            "applied": c.applied,
+            "commit": c.commit,
             // not once it is saved or discarded
-            "can_undo": !c.undone && c.files.keys().all(|f| draft.files.contains_key(f)),
+            "can_undo": c.open() && c.files.keys().all(|f| draft.files.contains_key(f)),
         });
     }
     v
@@ -156,6 +162,8 @@ pub fn routes(app: &Arc<App>) -> Router<Arc<App>> {
         .route("/ai/chats", post(say))
         .route("/ai/chats/{id}", get(chat).delete(forget))
         .route("/ai/chats/{id}/undo/{n}", post(undo))
+        .route("/ai/chats/{id}/source/{n}", get(source))
+        .route("/ai/chats/{id}/apply", post(apply))
         .route("/ai/stop", post(stop))
         .route("/ai/speech", post(speech::write))
         .layer(middleware::from_fn_with_state(app.clone(), require_login))
@@ -224,6 +232,8 @@ pub struct Seen {
     pub page: Option<String>,
     /// A block
     pub about: Option<String>,
+    /// They want changes applied at once
+    pub at_once: bool,
 }
 
 #[derive(Deserialize)]
@@ -235,6 +245,9 @@ struct Say {
     page: Option<String>,
     /// The block they look at there
     about: Option<String>,
+    /// Apply what changes, without asking
+    #[serde(default)]
+    at_once: bool,
 }
 
 async fn say(State(app): S, Json(body): Json<Say>) -> Api {
@@ -278,6 +291,7 @@ async fn say(State(app): S, Json(body): Json<Say>) -> Api {
     let seen = Seen {
         page: body.page,
         about: body.about,
+        at_once: body.at_once,
     };
     tokio::spawn(work(app.clone(), id.clone(), seen, stopped));
     app.hub.send("ai", &json!({"chat": id}));
@@ -299,7 +313,7 @@ async fn undo(State(app): S, Path((id, n)): Path<(String, usize)>) -> Api {
         let chats = ai.chats.lock().unwrap();
         let m = chats.get(&id).and_then(|c| c.messages.get(n));
         m.and_then(|m| m.change.clone())
-            .filter(|c| !c.undone)
+            .filter(Change::open)
             .ok_or_else(|| refused(anyhow!("There is nothing to undo.")))?
     };
     let project = app.project().map_err(refused)?;
@@ -338,6 +352,7 @@ async fn undo(State(app): S, Path((id, n)): Path<(String, usize)>) -> Api {
         m.map(|m| {
             if let Some(c) = &mut m.change {
                 c.undone = true;
+                c.dropped = false;
             }
             m.clone()
         })
@@ -351,6 +366,152 @@ async fn undo(State(app): S, Path((id, n)): Path<(String, usize)>) -> Api {
         ai.show(&app, &id, n, &m);
     }
     Ok(Json(json!({"ok": true})))
+}
+
+/// The files of a change, before and after.
+async fn source(State(app): S, Path((id, n)): Path<(String, usize)>) -> Api {
+    let ai = assistant(&app)?;
+    let chats = ai.chats.lock().unwrap();
+    let m = chats.get(&id).and_then(|c| c.messages.get(n));
+    let change = m.and_then(|m| m.change.as_ref()).ok_or_else(gone)?;
+    Ok(Json(json!(change.files)))
+}
+
+// ── Applying changes ──────────────────────────────────────────────────────────
+
+/// Why the user has to say yes before the draft is applied.
+#[derive(serde::Serialize)]
+struct Doubt {
+    text: &'static str,
+    lines: Vec<String>,
+}
+
+/// What speaks against applying the draft without asking.
+async fn doubts(app: &App, chat: &str, draft: &Draft) -> Result<Vec<Doubt>, Failure> {
+    let ai = assistant(app)?;
+    let mut out = Vec::new();
+    let own = (ai.chats.lock().unwrap().get(chat)).is_some_and(|c| all_from(c, draft));
+    if !own {
+        out.push(Doubt {
+            text: "This also applies changes from outside this conversation.",
+            lines: Vec::new(),
+        });
+    }
+    let kept = app.kept.lock().unwrap().clone();
+    if !kept.is_empty() {
+        out.push(Doubt {
+            text: "This overwrites what somebody changed on the Miniserver:",
+            lines: kept,
+        });
+    }
+    let (p, d) = (app.project().map_err(refused)?, draft.clone());
+    let lines = blocking(move || {
+        let c = Workspace::open(&p, &d)?.compile()?;
+        outside::delicate(&c.base, &c.doc)
+    })
+    .await?;
+    if !lines.is_empty() {
+        out.push(Doubt {
+            text: "This may be about doors, alarms or heating:",
+            lines,
+        });
+    }
+    Ok(out)
+}
+
+/// Whether a conversation made everything that is in the draft.
+fn all_from(chat: &Chat, draft: &Draft) -> bool {
+    draft.files.iter().all(|(name, e)| {
+        let mut text = &e.before;
+        let open = chat.messages.iter().filter_map(|m| m.change.as_ref());
+        for step in open.filter(|c| c.open()).filter_map(|c| c.files.get(name)) {
+            if step.before != *text {
+                return false;
+            }
+            text = &step.after;
+        }
+        *text == e.after
+    })
+}
+
+/// Save the draft, as the user asked below an answer.
+async fn apply(State(app): S, Path(id): Path<String>, body: Option<Json<SaveBody>>) -> Api {
+    assistant(&app)?;
+    let busy = idle(&app)?;
+    let draft = app.draft.lock().unwrap().clone();
+    if !body.is_some_and(|b| b.confirmed) {
+        let doubts = doubts(&app, &id, &draft).await?;
+        if !doubts.is_empty() {
+            return Ok(Json(json!({"confirm": doubts})));
+        }
+    }
+    start_save(app, busy, draft, None, None, None)
+}
+
+/// Save the draft after a run, unless the user has to say yes. Returns what to
+/// tell them.
+async fn apply_now(
+    app: &Arc<App>,
+    chat: &str,
+    busy: tokio::sync::OwnedMutexGuard<()>,
+) -> Option<String> {
+    let draft = app.draft.lock().unwrap().clone();
+    match doubts(app, chat, &draft).await {
+        Ok(d) if d.is_empty() => start_save(app.clone(), busy, draft, None, None, None)
+            .err()
+            .map(|e| format!("Not applied: {:#}", e.1)),
+        Ok(_) => Some("Not applied yet: this one needs your OK.".into()),
+        Err(e) => Some(format!("Not applied: {:#}", e.1)),
+    }
+}
+
+/// Record what became of the changes of all conversations. `f` says whether it
+/// changed one.
+fn mark(app: &App, f: impl Fn(&mut Change) -> bool) {
+    let Some(ai) = &app.ai else { return };
+    let mut news = Vec::new();
+    for (id, c) in ai.chats.lock().unwrap().iter_mut() {
+        for (n, m) in c.messages.iter_mut().enumerate() {
+            if m.change.as_mut().is_some_and(&f) {
+                news.push((id.clone(), n, m.clone()));
+            }
+        }
+    }
+    for (id, n, m) in news {
+        ai.save(&id);
+        ai.show(app, &id, n, &m);
+    }
+}
+
+/// The draft is another one now.
+pub fn drafted(app: &App) {
+    let draft = app.draft.lock().unwrap().clone();
+    mark(app, |c| {
+        let lost = c.open() && !c.files.keys().all(|f| draft.files.contains_key(f));
+        c.dropped |= lost;
+        lost
+    });
+}
+
+/// The Miniserver runs this draft now.
+pub fn saved(app: &App, draft: &Draft, commit: Option<&str>) {
+    mark(app, |c| {
+        let done = c.open() && c.files.keys().all(|f| draft.files.contains_key(f));
+        if done {
+            c.applied = true;
+            c.commit = commit.map(str::to_string);
+        }
+        done
+    });
+}
+
+/// A save was taken back.
+pub fn undone(app: &App, commit: &str) {
+    mark(app, |c| {
+        let it = !c.undone && c.commit.as_deref() == Some(commit);
+        c.undone |= it;
+        it
+    });
 }
 
 // ── A run ─────────────────────────────────────────────────────────────────────
@@ -371,6 +532,7 @@ async fn work(app: Arc<App>, chat: String, seen: Seen, mut stopped: oneshot::Rec
     let Some(ai) = &app.ai else { return };
     let span = app.trace.start("agent.turn", "AGENT");
     span.set("session.id", chat.clone());
+    let at_once = seen.at_once;
     let tally = Arc::new(Tally::default());
     let mut thinking = tokio::spawn(think(
         app.clone(),
@@ -389,12 +551,20 @@ async fn work(app: Arc<App>, chat: String, seen: Seen, mut stopped: oneshot::Rec
             Err((Status::Failed, "It took too long.".to_string())),
     };
     thinking.abort();
-    let end = end.and_then(|done| match done {
-        None => Ok(None),
-        Some(Done { turn, change }) => match set_draft(&app, turn.draft.clone()) {
-            Ok(()) => Ok(Some(change)),
-            Err(e) => Err((Status::Failed, format!("{e:#}."))),
-        },
+    // the right to save, if it is to be applied
+    let mut save = None;
+    let end = end.and_then(|done| {
+        let Some(Done { mut turn, change }) = done else {
+            return Ok(None);
+        };
+        if change.is_some() {
+            set_draft(&app, turn.draft.clone()).map_err(|e| (Status::Failed, format!("{e:#}.")))?;
+        }
+        if turn.apply || (at_once && change.is_some()) {
+            let busy = turn.busy.take();
+            save = Some(busy.map_or_else(|| idle(&app), Ok));
+        }
+        Ok(change)
     });
     match &end {
         Ok(change) => {
@@ -409,10 +579,13 @@ async fn work(app: Arc<App>, chat: String, seen: Seen, mut stopped: oneshot::Rec
             span.failed("assistant failed", why);
         }
     }
+    let ended = end.is_ok();
     ai.update(&app, &chat, |m| match end {
         Ok(change) => {
-            m.status = Status::Done;
             m.change = change;
+            if save.is_none() {
+                m.status = Status::Done;
+            }
         }
         Err((status, why)) => {
             m.status = status;
@@ -423,6 +596,18 @@ async fn work(app: Arc<App>, chat: String, seen: Seen, mut stopped: oneshot::Rec
             });
         }
     });
+    if let (true, Some(busy)) = (ended, save) {
+        // the message has its change by now, so it counts as the conversation's
+        let note = match busy {
+            Ok(busy) => apply_now(&app, &chat, busy).await,
+            Err(e) => Some(format!("Not applied: {:#}", e.1)),
+        };
+        span.set("applied", note.is_none());
+        ai.update(&app, &chat, |m| {
+            m.status = Status::Done;
+            m.note = note;
+        });
+    }
     let last = (ai.chats.lock().unwrap().get(&chat))
         .and_then(|c| Some(c.messages.last()?.text()))
         .unwrap_or_default();
@@ -433,11 +618,11 @@ async fn work(app: Arc<App>, chat: String, seen: Seen, mut stopped: oneshot::Rec
     ai.save(&chat);
 }
 
-/// A run that ended well, and changed something.
+/// A run that ended well, and changed or applies something.
 struct Done {
     /// It holds the lock on the draft
     turn: Turn,
-    change: Change,
+    change: Option<Change>,
 }
 
 type End = Result<Option<Done>, (Status, String)>;
@@ -491,7 +676,8 @@ async fn think(app: Arc<App>, chat: String, seen: Seen, span: Span, tally: Arc<T
                 return Err(failed("The AI service sent an empty answer."));
             }
             if !turn.changed() {
-                return Ok(None);
+                let change = None;
+                return Ok(turn.apply.then_some(Done { turn, change }));
             }
             let (t, done) = off(move || {
                 let done = finish(&turn);
@@ -500,7 +686,10 @@ async fn think(app: Arc<App>, chat: String, seen: Seen, span: Span, tally: Arc<T
             .await?;
             turn = t;
             match done {
-                Ok(change) => return Ok(Some(Done { turn, change })),
+                Ok(change) => {
+                    let change = Some(change);
+                    return Ok(Some(Done { turn, change }));
+                }
                 Err(_) if fixes == FIXES => {
                     return Err(failed("The assistant could not make it work."));
                 }
@@ -619,6 +808,9 @@ fn finish(turn: &Turn) -> Result<Change> {
         careful: tools::careful(&before, &after)?,
         files,
         undone: false,
+        applied: false,
+        commit: None,
+        dropped: false,
     })
 }
 
@@ -707,6 +899,11 @@ fn system(caches: bool, turn: &Turn, seen: &Seen) -> Value {
             "The user is looking at {p}. That is what \"this\" or \"here\" means.\n"
         )));
     }
+    if seen.at_once {
+        now.push_str(
+            "The owner has \"Apply at once\" on: what you change is applied when you finish.\n",
+        );
+    }
     if caches {
         json!({"role": "system", "content": [
             {"type": "text", "text": fixed, "cache_control": {"type": "ephemeral"}},
@@ -734,15 +931,23 @@ fn history(ai: &Assistant, chat: &str) -> Vec<Value> {
             Role::Assistant => {
                 let mut t = m.text();
                 if let Some(n) = &m.note {
-                    t.push_str(&format!("\n(This ended early: {n})"));
+                    let what = match m.status {
+                        Status::Done => "loxli told the user",
+                        _ => "This ended early",
+                    };
+                    t.push_str(&format!("\n({what}: {n})"));
                 }
                 if let Some(x) = &m.change {
-                    let undone = if x.undone {
+                    let now = if x.undone {
                         ", and the user undid it"
+                    } else if x.applied {
+                        ", and it is applied"
+                    } else if x.dropped {
+                        ", and it is not among the unsaved changes any more"
                     } else {
-                        ""
+                        ", not applied yet"
                     };
-                    t.push_str(&format!("\n(You changed{undone}: {})", x.words.join("; ")));
+                    t.push_str(&format!("\n(You changed{now}: {})", x.words.join("; ")));
                 }
                 if t.trim().is_empty() {
                     t = "(no answer)".into();

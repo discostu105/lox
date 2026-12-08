@@ -1,6 +1,6 @@
 //! What the assistant can do. Everything here reads, or changes a copy of the
-//! draft in memory. Nothing uploads or saves. Only [`super::switch`] acts on the
-//! house.
+//! draft in memory. Nothing uploads or saves: `apply` only notes that the run
+//! should, once it ended well. Only [`super::switch`] acts on the house.
 //!
 //! To add a tool, add an entry to [`TOOLS`]. Its function gets the [`Turn`] and
 //! the model's arguments. What it returns is for the model; a line for the
@@ -237,6 +237,13 @@ pub const TOOLS: &[Tool] = &[
         required: &[],
         run: start_over,
     },
+    Tool {
+        name: "apply",
+        about: "Apply your changes in the house when you finish, without the owner tapping Apply. Also those of your earlier answers that are not applied yet. Only when the owner asked for that.",
+        args: || json!({}),
+        required: &[],
+        run: apply,
+    },
 ];
 
 /// The tools as the model gets them.
@@ -291,6 +298,8 @@ pub struct Turn {
     pub redact: Redactor,
     /// Something in the house was switched
     pub switched: Arc<AtomicBool>,
+    /// To be applied when it ends
+    pub apply: bool,
     logic: Option<Arc<Logic>>,
     rt: tokio::runtime::Handle,
 }
@@ -312,6 +321,7 @@ impl Turn {
             decompiled: None,
             redact: Redactor::new(std::iter::empty()),
             switched: Arc::default(),
+            apply: false,
             logic: None,
             rt,
             app,
@@ -1622,7 +1632,19 @@ fn changed_lines(a: &str, b: &str) -> String {
 fn start_over(t: &mut Turn, _: Value) -> Result<Answer> {
     t.draft = t.before.clone();
     t.logic = None;
+    t.apply = false;
     answer("Took the changes back", "All your changes are gone.")
+}
+
+fn apply(t: &mut Turn, _: Value) -> Result<Answer> {
+    if t.draft.files.is_empty() && t.app.draft.lock().unwrap().files.is_empty() {
+        bail!("There is nothing to apply. Change something first.");
+    }
+    t.apply = true;
+    answer(
+        "Applies it when done",
+        "It is applied when you finish, unless the owner has to confirm it. The app shows them which.",
+    )
 }
 
 #[cfg(test)]
