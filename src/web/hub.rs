@@ -612,6 +612,11 @@ pub mod tests {
         hub_at("http://127.0.0.1:9", dir, structure)
     }
 
+    /// As if the Miniserver's stream were connected.
+    pub fn online(hub: &Hub) {
+        hub.set_online(true);
+    }
+
     /// With a Miniserver at this address.
     pub fn hub_at(host: &str, dir: &std::path::Path, structure: &Value) -> Hub {
         let cfg = Config {

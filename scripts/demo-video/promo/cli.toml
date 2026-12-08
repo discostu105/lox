@@ -1,0 +1,70 @@
+# The CLI scene of the promo video: real commands in a real shell, against the
+# demo house that `cargo test tui::demo::http::serve -- --ignored` serves.
+# Recorded by ../record.py; see README.md in this folder.
+
+title = "loxli"
+
+[terminal]
+cols = 97
+rows = 24
+binary = "/usr/bin/bash"
+args = ["--norc", "--noprofile", "-i"]
+
+[terminal.env]
+PS1 = '\[\e[38;2;105;195;80m\]❯\[\e[0m\] '
+LOX_HOST = "http://127.0.0.1:8491"
+LOX_USER = "demo"
+LOX_PASS = "demo"
+
+[timing]
+startup = 0.6
+key_gap = 0.05
+type_gap = 0.012
+wait = 0.15
+
+[[step]]
+caption = "Control the house from the terminal"
+type = 'loxli on "Under-cabinet light"'
+
+[[step]]
+keys = ["Enter"]
+wait = 0.9
+
+[[step]]
+type = 'loxli blind "Blind South" pos 70'
+
+# the command waits until the blind is there
+[[step]]
+keys = ["Enter"]
+wait = 5.7
+fit = 0.9
+
+[[step]]
+wait = 0.7
+
+[[step]]
+keys = ["C-l"]
+caption = "Read any sensor"
+type = 'loxli get "Temperature [Kitchen]"'
+
+[[step]]
+keys = ["Enter"]
+wait = 1.0
+
+[[step]]
+keys = ["C-l"]
+caption = "Energy flow: PV, battery, grid"
+type = "loxli energy flow"
+
+[[step]]
+keys = ["Enter"]
+wait = 1.5
+
+[[step]]
+keys = ["C-l"]
+caption = "Every command speaks JSON"
+type = "loxli sensors --type temperature -o json | jq -c '.[] | {name, room, value}'"
+
+[[step]]
+keys = ["Enter"]
+wait = 1.6

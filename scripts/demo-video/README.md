@@ -39,3 +39,8 @@ caption:
 uv run --with pyte --with pillow --with fonttools \
     scripts/demo-video/render.py target/demo-video/lox-tui-demo.cast --text
 ```
+
+## Promo video
+
+[`promo/`](promo/) makes a one-minute video of the CLI, the TUI, the web UI and the assistant. It records the
+terminal scenes with `record.py` and draws them with `render.py`'s terminal.

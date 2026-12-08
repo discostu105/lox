@@ -1,6 +1,7 @@
 //! Changing and saving, against a Miniserver in memory.
 
 mod ai;
+mod english;
 
 use super::*;
 use loxone_config::archive;
@@ -90,22 +91,30 @@ fn rule_xml(n: u8, name: &str) -> String {
 
 /// Add [`EXTRA`] to a project, as if it had been saved.
 fn extend(root: &FsPath) -> HashMap<String, String> {
+    let titles = ["Rollo Süd", "Rollo West", "Leselampe", "Türöffner"];
+    extend_with(root, "rollos.loxl", EXTRA, "Nur in der App", titles)
+}
+
+/// Add a file of blinds and switches and a rule of the app. `titles` are the
+/// blocks the app shows.
+fn extend_with(
+    root: &FsPath,
+    file: &str,
+    extra: &str,
+    rule: &str,
+    titles: [&str; 4],
+) -> HashMap<String, String> {
     let base = root.join("base.Loxone");
     let xml = std::fs::read_to_string(&base).unwrap();
     let at = xml.find("<C Type=\"Page\"").unwrap();
     let at = at + xml[at..].find('>').unwrap() + 1;
-    let xml = format!(
-        "{}{}{}",
-        &xml[..at],
-        rule_xml(1, "Nur in der App"),
-        &xml[at..]
-    );
+    let xml = format!("{}{}{}", &xml[..at], rule_xml(1, rule), &xml[at..]);
     std::fs::write(&base, xml).unwrap();
-    std::fs::write(root.join("pages/rollos.loxl"), EXTRA).unwrap();
+    std::fs::write(root.join("pages").join(file), extra).unwrap();
     let ws = Workspace::open(&root.join("lox.toml"), &Draft::default()).unwrap();
     let c = ws.compile().unwrap();
     let mut xml = String::from_utf8(c.doc.to_bytes()).unwrap();
-    for title in ["Rollo Süd", "Rollo West", "Leselampe", "Türöffner"] {
+    for title in titles {
         // shown in the app, in the living room
         const SHOWN: &str = "<IoData Visu=\"true\" Cr=\"15ea0aa4-0243-3a46-ffffed57184a04d2\" Pr=\"15ea0aa5-0125-3bbf-ffffed57184a04d2\"/>";
         let at = xml.find(&format!("Title=\"{title}\"")).unwrap();
@@ -209,6 +218,11 @@ fn git(dir: &FsPath, args: &[&str]) -> String {
 
 /// A project in a git repository.
 fn project(dir: &FsPath, source: &str) -> PathBuf {
+    project_of(dir, "licht.loxl", source, |xml| xml)
+}
+
+/// A project with this source file. `change` is applied to the program file it starts from.
+fn project_of(dir: &FsPath, file: &str, source: &str, change: fn(String) -> String) -> PathBuf {
     let root = dir.join("house");
     std::fs::create_dir_all(root.join("pages")).unwrap();
     let base = FsPath::new(EXAMPLES).join("library/lighting/lighting.Loxone");
@@ -217,8 +231,8 @@ fn project(dir: &FsPath, source: &str) -> PathBuf {
     let start = xml.find("<C Type=\"User\" ").unwrap();
     let end = start + xml[start..].find("</C>").unwrap() + "</C>".len();
     xml.replace_range(start..end, "");
-    std::fs::write(root.join("base.Loxone"), xml).unwrap();
-    std::fs::write(root.join("pages/licht.loxl"), source).unwrap();
+    std::fs::write(root.join("base.Loxone"), change(xml)).unwrap();
+    std::fs::write(root.join("pages").join(file), source).unwrap();
     std::fs::write(
         root.join("lox.toml"),
         "base = \"base.Loxone\"\nmodule = \"pages\"\nserial = \"504F94112233\"\n",
@@ -251,6 +265,7 @@ fn config_zip(xml: &[u8]) -> Vec<u8> {
 pub(super) struct House {
     url: String,
     ms: Arc<Fake>,
+    hub: Arc<hub::Hub>,
     pub root: PathBuf,
     /// Of the blocks in [`EXTRA`]
     pub uuids: HashMap<String, String>,
@@ -372,8 +387,9 @@ async fn house_traced(
     }
     hub.set_online(true);
     let fake = FakeRef(ms.clone());
+    let hub = Arc::new(hub);
     let app = Arc::new(App {
-        hub: Arc::new(hub),
+        hub: hub.clone(),
         login: None,
         project: Some(file),
         miniserver: Box::new(move || Box::new(fake.clone())),
@@ -393,6 +409,7 @@ async fn house_traced(
     House {
         url,
         ms,
+        hub,
         root,
         uuids: HashMap::new(),
         _dir: dir,

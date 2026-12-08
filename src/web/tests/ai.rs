@@ -1142,7 +1142,7 @@ fn copy(from: &FsPath, to: &FsPath) -> (PathBuf, Option<Value>) {
 
 /// The house of the demo, if it is to have an assistant: `LOX_DEMO=ai` for one
 /// that follows a script, `LOX_WEB_AI_*` for a real one, `LOX_DEMO_PROJECT` for
-/// another house.
+/// another house, `LOX_DEMO_HOUSE=en` for the house in English.
 pub async fn demo(listen: &str) -> Option<House> {
     let var = |n: &str| std::env::var(n).ok().filter(|v| !v.is_empty());
     let auth = match var("LOX_WEB_AI_AUTH").as_deref() {
@@ -1167,10 +1167,16 @@ pub async fn demo(listen: &str) -> Option<House> {
         }
         None => None,
     };
-    if settings.is_none() && from.is_none() {
+    let english = var("LOX_DEMO_HOUSE").as_deref() == Some("en");
+    if settings.is_none() && from.is_none() && !english {
         return None;
     }
     let dir = tempfile::tempdir().unwrap();
+    if english {
+        let chats = dir.path().join("chats");
+        let ai = settings.map(|s| Assistant::new(s, chats, Limits::default()).unwrap());
+        return Some(super::english::house(listen, dir, ai).await);
+    }
     let (file, structure) = match from {
         Some(p) => copy(FsPath::new(&p), dir.path()),
         None => (project(dir.path(), SOURCE), None),
@@ -1194,6 +1200,11 @@ fn scripted(req: &Value, _: usize) -> Say {
         .filter(|m| m["role"] == "tool")
         .count();
     let look = || Say::Call("control", json!({"id": LIGHT}));
+    // the words of the house: German, or English with `LOX_DEMO_HOUSE=en`
+    let (find, evening, cosy, strip) = match std::env::var("LOX_DEMO_HOUSE").as_deref() {
+        Ok("en") => ("light", "Evening", "Cosy", "LED strip"),
+        _ => ("licht", "Abendlicht", "Gemütlich", "LED strip"),
+    };
     if wish.contains("forever") {
         return Say::Hang;
     }
@@ -1202,19 +1213,19 @@ fn scripted(req: &Value, _: usize) -> Say {
     }
     if wish.contains("warm") {
         return match done {
-            0 => Say::Call("house", json!({"find": "licht"})),
+            0 => Say::Call("house", json!({"find": find})),
             1 => look(),
             2 => Say::Call(
                 "moods",
                 json!({"light": LIGHT, "changes": [
-                    {"mood": "Abendlicht", "lamps": {"2": {"kind": "white", "percent": 40, "kelvin": 2700}}},
-                    {"mood": "Gemütlich", "lamps": {"2": {"kind": "white", "percent": 20, "kelvin": 2200}}},
+                    {"mood": evening, "lamps": {"2": {"kind": "white", "percent": 40, "kelvin": 2700}}},
+                    {"mood": cosy, "lamps": {"2": {"kind": "white", "percent": 20, "kelvin": 2200}}},
                 ]}),
             ),
             3 => Say::Call("check", json!({})),
-            _ => text(
-                "**Abendlicht** is now a warm white at 40%. I also added a mood for late evenings:\n\n- **Gemütlich**: the LED strip at 20%, very warm\n\nBoth are ready for you to review.",
-            ),
+            _ => text(&format!(
+                "**{evening}** is now a warm white at 40%. I also added a mood for late evenings:\n\n- **{cosy}**: the {strip} at 20%, very warm\n\nBoth are ready for you to review.",
+            )),
         };
     }
     if wish.contains("door") {

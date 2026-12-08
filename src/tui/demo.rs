@@ -12,6 +12,10 @@ use serde_json::{Map, Value, json};
 use super::data::{BusLan, Device, Diag, LogLine, MsInfo, Series, SiteStatus};
 use loxone_client::stream::StateEvent;
 
+/// The house as a Miniserver over HTTP, for the CLI.
+#[cfg(all(test, feature = "web"))]
+mod http;
+
 // ── Structure fixture ────────────────────────────────────────────────────────
 
 struct Builder {
