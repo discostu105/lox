@@ -1,26 +1,26 @@
 class Lox < Formula
   desc "Loxone Miniserver CLI — control lights, blinds, and automations from your terminal"
   homepage "https://github.com/discostu105/lox"
-  version "0.92.0"
+  version "0.93.0"
   license "Apache-2.0"
 
   on_macos do
     if Hardware::CPU.arm?
       url "https://github.com/discostu105/lox/releases/download/v#{version}/lox-macos-aarch64"
-      sha256 "6f6bd754c3ff5ae39eeb3d3817dda7b741e0ac3a22aba177fe74d8afdf9fbe3e"
+      sha256 "25ac8184b8a413f5be57056c34f08898eed956c91f374cd8963352539a1263a6"
     else
       url "https://github.com/discostu105/lox/releases/download/v#{version}/lox-macos-x86_64"
-      sha256 "4fa6cb87e5e202dabe57aea1635c3e6b29c12dfc0b35087cd969313834cd8702"
+      sha256 "0eb9971d82e287aaf636f42695838f80d16081d3330d49e149a8e80f715bef85"
     end
   end
 
   on_linux do
     if Hardware::CPU.arm?
       url "https://github.com/discostu105/lox/releases/download/v#{version}/lox-linux-aarch64"
-      sha256 "e157430f7d637a5a3862ff70ea02c1d3182a42de5006e42ac1714593c1faee12"
+      sha256 "6317a23bec8db16aa8d270af70355dd5cbf51fa31805b310b76971bf5d721d90"
     else
       url "https://github.com/discostu105/lox/releases/download/v#{version}/lox-linux-x86_64"
-      sha256 "12ceef76c0f33c915a7e7d43337f9419efd4a6e046a70ef5532910fcedb623e6"
+      sha256 "aeccf99cab297f9fb9e9e73a76c27f81584a5cb641f4901442d6d4f3e92ba923"
     end
   end
 
