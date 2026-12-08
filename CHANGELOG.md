@@ -10,6 +10,33 @@ when it is released.
 
 ## [Unreleased]
 
+## [0.95.0] — 2026-12-08 — the pages of Loxone Config in loxli web; lox is now loxli
+
+`loxli web` draws every page of your program, with wires that run around the blocks. It shows live values and your
+unsaved changes.
+
+The project has a new name that you can search for. Your settings and projects keep working.
+
+### Added
+- **`loxli web`** shows the pages of Loxone Config: zoom and move with your fingers, tap a block to see its wires,
+  settings and source. Values are live, and your unsaved changes are marked
+- **`loxli web`** shows every control and room in three views: *Control*, *Logic* and *Source*. A tap at the top switches
+  between them and stays with the same thing
+- **`loxli web`** search also finds blocks, pages of Loxone Config and lines of source. The assistant knows which block
+  you look at. Unsaved changes have a dot, and *Changes* links to their block and source
+- **`loxli web`** understands speech: tap the microphone to speak to the assistant. `--ai-speech-model` names the model
+- **`loxli web`** sends traces of the assistant and of saves to Arize Phoenix, or another OTLP service, when
+  `OTEL_EXPORTER_OTLP_ENDPOINT` is set. `--trace-content` adds the conversations
+
+### Changed
+- **lox is now loxli.** The command, the release files, the Homebrew formula and the repository have the new name
+  - Homebrew also installs `lox` as a link, and releases still include the `lox-…` files
+  - `~/.lox`, `lox.toml`, the `LOX_*` variables and Lox Logic keep their names
+  - The Docker image is now `ghcr.io/discostu105/loxli`, with the binary at `/loxli`. `ghcr.io/discostu105/lox` gets no more updates
+
+### Fixed
+- **`loxli web`** keeps its bars in place when you switch between pages. A page you come back to shows at once
+
 ## [0.94.0] — 2026-12-08
 
 ### Added
