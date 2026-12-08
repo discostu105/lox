@@ -40,7 +40,7 @@ loxli web serve                                    # web UI for phone and deskto
 - [Controlling the home](#controlling-the-home) · [Terminal UI](#terminal-ui) · [AI agents and MCP](#ai-agents-and-mcp)
 - [Config versioning](#config-versioning-gitops) · [Config as code](#config-as-code-lox-logic)
 - [Configuration reference](#configuration-reference) · [Requirements](#requirements)
-- [Documentation](#documentation) · [Related projects](#related-projects) · [Status](#status) · [License](#license)
+- [Documentation](#documentation) · [Architecture](#architecture) · [Related projects](#related-projects) · [Status](#status) · [License](#license)
 
 ---
 
@@ -386,6 +386,14 @@ TLS uses rustls. The Miniserver's self-signed certificate is accepted unless you
   [Scenes](docs/guides/scenes.md), [OpenTelemetry](docs/guides/opentelemetry.md)
 - [Architecture](docs/architecture.md) and [contributing](docs/contributing.md)
 - The docs as a website: [discostu105.github.io/loxli](https://discostu105.github.io/loxli)
+
+---
+
+## Architecture
+
+![loxli architecture: five front-ends call a shared core, which uses the loxone-client and loxone-config crates to reach the Miniserver and the Lox Logic project](docs/media/architecture.png)
+
+Every front-end calls the same shared core. The details are in [docs/architecture.md](docs/architecture.md).
 
 ---
 
