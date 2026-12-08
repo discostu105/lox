@@ -10,6 +10,12 @@ when it is released.
 
 ## [Unreleased]
 
+## [0.94.0] — 2026-12-08
+
+### Added
+- **`lox web`** takes over moods and automatic rules changed in the Loxone app. Before, saving was blocked until you
+  saved the program in Loxone Config. `lox config merge` and `lox config push` read these changes, too
+
 ## [0.93.0] — 2026-12-08
 
 ### Added
