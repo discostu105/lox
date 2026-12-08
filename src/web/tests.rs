@@ -1377,6 +1377,35 @@ async fn a_rule_made_in_the_app_is_kept() {
     assert_eq!(h.check().await["changes"], json!([]));
 }
 
+#[tokio::test]
+async fn the_pages_of_the_program() {
+    let h = build("127.0.0.1:0", Duration::ZERO, true).await;
+    let (status, pages) = h.send("GET", "pages", None).await;
+    assert_eq!(status, 200, "{pages}");
+    let has_light = |p: &&Value| {
+        let blocks = p["blocks"].as_array().unwrap();
+        blocks.iter().any(|b| b["uuid"] == LIGHT)
+    };
+    let page = pages.as_array().unwrap().iter().find(has_light).unwrap();
+    assert_eq!(page["changes"], 0);
+    let path = format!("pages/{}", page["uuid"].as_str().unwrap());
+    let status_of = |p: &Value| -> Value {
+        let blocks = p["blocks"].as_array().unwrap();
+        blocks.iter().find(|b| b["uuid"] == LIGHT).unwrap()["status"].clone()
+    };
+    assert_eq!(status_of(&h.send("GET", &path, None).await.1), Value::Null);
+    h.draft("Buch").await;
+    assert_eq!(status_of(&h.send("GET", &path, None).await.1), "changed");
+    let (_, pages) = h.send("GET", "pages", None).await;
+    let page = pages.as_array().unwrap().iter().find(has_light).unwrap();
+    assert_eq!(page["changes"], 1);
+
+    let (status, block) = h.send("GET", &format!("block/{LIGHT}"), None).await;
+    assert_eq!((status, &block["block"]["uuid"]), (200, &json!(LIGHT)));
+    let (status, _) = h.send("GET", "pages/nothing", None).await;
+    assert_eq!(status, 404);
+}
+
 /// Somebody makes a user in the app.
 fn new_user(ms: &Fake) {
     let uuid = crate::push_users::tests::BOB;

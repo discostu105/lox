@@ -164,6 +164,7 @@ export function Home({ house }: Page) {
         <Row to="/switches" lead={<Icon name="switch" />} title="Wall switches" sub="What each key does" />
         <Row to="/automations" lead={<Icon name="clock" />} title="Automations" sub="What the house does by itself" />
         <Row to="/devices" lead={<Icon name="device" />} title="Devices" />
+        <Row to="/logic" lead={<Icon name="logic" />} title="Logic" sub="The pages of Loxone Config" />
         <Row to="/changes" lead={<Icon name="check" />} title="Changes" sub="What you changed, and undo" />
       </div>
     </>

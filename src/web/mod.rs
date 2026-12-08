@@ -14,6 +14,7 @@ mod journal;
 mod live;
 mod moods;
 mod outside;
+mod pages;
 mod parts;
 mod rules;
 mod save;
@@ -45,6 +46,7 @@ use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::response::{IntoResponse, Json, Response};
 use axum::routing::{get, post};
 use clap::Subcommand;
+use loxone_config::LoxoneDoc;
 use loxone_config::project::Project;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -232,6 +234,9 @@ fn router(app: Arc<App>) -> Router {
         .route("/activity", get(activity))
         .route("/why/{*uuid}", get(why))
         .route("/devices", get(devices))
+        .route("/pages", get(get_pages))
+        .route("/pages/{uuid}", get(get_page))
+        .route("/block/{uuid}", get(get_block))
         .route("/source", get(source))
         .route("/source/{*uuid}", get(source_of))
         .route("/moods/{uuid}", get(get_moods).put(put_moods))
@@ -553,7 +558,7 @@ async fn devices(State(app): S) -> Api {
     let devices = app
         .hub
         .with_client(move |c| {
-            let doc = loxone_config::LoxoneDoc::parse(&program.bytes)?;
+            let doc = LoxoneDoc::parse(&program.bytes)?;
             Ok(hardware::compare(
                 &hardware::read_live(c)?,
                 &hardware::program_devices(&doc),
@@ -613,6 +618,61 @@ async fn source_of(State(app): S, Path(uuid): Path<String>) -> Api {
         .as_ref()
         .and_then(|p| files.iter().find(|f| f.name == p.file));
     Ok(Json(json!({"place": place, "file": file})))
+}
+
+// ── The pages of Loxone Config ────────────────────────────────────────────────
+
+/// Show something of the program with the draft, and of the one without it.
+async fn of_program<T: Send + 'static>(
+    app: &App,
+    f: impl FnOnce(&LoxoneDoc, Option<&LoxoneDoc>) -> Result<T> + Send + 'static,
+) -> std::result::Result<T, Failure> {
+    let Some(project) = app.project.clone() else {
+        let program = app.hub.program().await?;
+        return blocking(move || f(&LoxoneDoc::parse(&program.bytes)?, None)).await;
+    };
+    let draft = app.draft.lock().unwrap().clone();
+    blocking(move || {
+        let was = Workspace::open(&project, &Draft::default()).and_then(|w| w.compile());
+        if draft.files.is_empty() {
+            return f(&was?.doc, None);
+        }
+        // a running save has written the draft already
+        let now = Workspace::open(&project, &draft).and_then(|w| w.compile());
+        match (now, was) {
+            (Ok(now), Ok(was)) => f(&now.doc, Some(&was.doc)),
+            // what does not compile is reported where it is edited
+            (Ok(p), Err(_)) | (Err(_), Ok(p)) => f(&p.doc, None),
+            (Err(e), _) => Err(e),
+        }
+    })
+    .await
+}
+
+async fn get_pages(State(app): S) -> Api {
+    let list = of_program(&app, |now, was| Ok(json!(pages::list(now, was)))).await?;
+    Ok(Json(list))
+}
+
+async fn get_page(State(app): S, Path(uuid): Path<String>) -> Api {
+    match of_program(&app, move |now, was| pages::page(now, was, &uuid)).await? {
+        Some(p) => Ok(Json(json!(p))),
+        None => Err(Failure(
+            StatusCode::NOT_FOUND,
+            anyhow::anyhow!("This page does not exist."),
+        )),
+    }
+}
+
+/// What a block is wired to.
+async fn get_block(State(app): S, Path(uuid): Path<String>) -> Api {
+    let wiring = of_program(&app, move |now, _| {
+        Ok(json!(
+            crate::logic::Logic::parse(&now.to_bytes())?.wiring_view(&uuid, false, None)
+        ))
+    })
+    .await?;
+    Ok(Json(wiring))
 }
 
 // ── Changing things ───────────────────────────────────────────────────────────
@@ -716,7 +776,7 @@ async fn looked<T: Serialize + Send + 'static>(
         }
         None => {
             let program = app.hub.program().await?;
-            blocking(move || view(&loxone_config::LoxoneDoc::parse(&program.bytes)?, None)).await?
+            blocking(move || view(&LoxoneDoc::parse(&program.bytes)?, None)).await?
         }
     };
     Ok(Json(json!(v)))

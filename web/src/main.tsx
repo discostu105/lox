@@ -6,6 +6,7 @@ import { ChangesPage, count, DraftBar, type Draft } from './changes'
 import { AutomationsPage } from './rules'
 import { SwitchesPage } from './switches'
 import { SourcePage } from './ide'
+import { FindBlock, LogicPages, LogicPageView } from './logic'
 import { color, inRoom, isOn, kindOf, rooms, search, temperature, type House } from './model'
 import { ActivityPage, ControlPage, Devices, Home, RoomPage } from './pages'
 import type { Outside } from './outside'
@@ -218,6 +219,7 @@ const NAV: [string, IconName, string][] = [
   ['automations', 'clock', 'Automations'],
   ['devices', 'device', 'Devices'],
   ['changes', 'check', 'Changes'],
+  ['logic', 'logic', 'Logic'],
   ['source', 'code', 'Source'],
 ]
 
@@ -231,7 +233,7 @@ function App() {
   const ai = useLoad<Overview>(open && live.house ? 'ai' : null).data?.on ?? false
   const chat = useChat()
   const talking = ai && chat.open
-  const [page = '', id] = usePath()
+  const [page = '', id, sub] = usePath()
   const house = live.house
 
   useEffect(() => {
@@ -266,13 +268,16 @@ function App() {
     stored('theme', next)
     setTheme(next)
   }
+  // the whole screen
+  const full = page === 'source' || (page === 'logic' && !!id)
+  const again = `${live.draft} ${live.outside} ${live.saving?.running}`
   const props = house && { house, fresh: live.activity, draft: live.draft, busy: live.saving?.running ?? false }
   const back = page === 'control' && control?.room ? `/room/${control.room}` : page === 'activity' && id ? `/room/${id}` : '/'
   return (
-    <div className={`frame ${page === 'source' ? 'src' : ''} ${talking ? 'talk' : ''}`}>
+    <div className={`frame ${full ? 'src' : ''} ${talking ? 'talk' : ''}`}>
       <Rail house={house} page={page} id={id} room={room} unsaved={count(draft)} theme={theme} flip={flip} />
       <main className="app">
-        {page !== 'source' && (
+        {!full && (
           <div className="top">
             {page ? (
               <button className="ib" aria-label="Back" onClick={() => go(back)}>
@@ -333,7 +338,15 @@ function App() {
         ) : page === 'changes' ? (
           <ChangesPage draft={draft} saving={live.saving} fresh={live.draft} outside={outside} />
         ) : page === 'source' ? (
-          <SourcePage again={`${live.draft} ${live.outside} ${live.saving?.running}`} />
+          <SourcePage again={again} />
+        ) : page === 'logic' ? (
+          !id ? (
+            <LogicPages again={again} />
+          ) : id === 'at' ? (
+            <FindBlock uuid={sub ?? ''} again={again} />
+          ) : (
+            <LogicPageView house={props.house} uuid={id} again={again} draft={live.draft} />
+          )
         ) : (
           <p className="m">This page does not exist.</p>
         )}
