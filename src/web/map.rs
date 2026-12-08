@@ -7,6 +7,7 @@ use anyhow::Result;
 use loxone_config::LoxoneDoc;
 use serde::Serialize;
 
+use super::devices::{self, Device};
 use super::pages::{self, Status};
 use super::source::{self, File, Place};
 use crate::logic::Logic;
@@ -17,6 +18,7 @@ pub struct Map {
     /// References on pages, and what they stand for
     refs: BTreeMap<String, String>,
     pages: Vec<Page>,
+    devices: Vec<Device>,
 }
 
 #[derive(Debug, Serialize)]
@@ -124,6 +126,7 @@ pub fn build(
         things,
         refs,
         pages,
+        devices: devices::all(doc, logic),
     })
 }
 

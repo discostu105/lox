@@ -18,6 +18,7 @@ export type Do =
 export interface Rule {
   /** None: only in the app */
   id: string | null
+  uuid?: string
   title: string
   active: boolean
   groups: Cond[][]

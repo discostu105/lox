@@ -11,6 +11,16 @@ export interface WorldMap {
   /** References on pages, and what they stand for */
   refs: Record<string, string>
   pages: { uuid: string; title: string; file?: string; line?: number }[]
+  devices?: MapDevice[]
+}
+
+export interface MapDevice {
+  uuid: string
+  title: string
+  /** The room's name */
+  room?: string
+  /** Its inputs and outputs */
+  parts: string[]
 }
 
 export interface Thing {
@@ -40,6 +50,8 @@ export interface Ways {
   room?: string
   /** It is a room, or only its room can be shown */
   isRoom: boolean
+  /** It is a device, or a part of one */
+  isDevice?: boolean
   control?: string
   logic?: string
   source?: string
@@ -58,13 +70,14 @@ export interface Found {
   title: string
   sub: string
   path: string
-  kind: Kind | 'room' | 'logic' | 'code'
+  kind: Kind | 'room' | 'logic' | 'code' | 'device'
 }
 
 export class Atlas {
   private byId: Map<string, Thing>
   private rooms: Map<string, string>
   private controls: Map<string, House['controls'][0]>
+  private devices = new Map<string, MapDevice>()
 
   constructor(
     private map: WorldMap,
@@ -73,16 +86,31 @@ export class Atlas {
     this.byId = new Map(map.things.map((t) => [t.uuid, t]))
     this.rooms = new Map(house.rooms.map((r) => [r.name, r.uuid]))
     this.controls = new Map(house.controls.map((c) => [c.uuid, c]))
+    for (const d of map.devices ?? []) for (const u of [d.uuid, ...d.parts]) this.devices.set(u, d)
   }
 
   /** The block a reference on a page stands for. */
   real = (uuid: string) => this.map.refs[uuid] ?? uuid
 
+  /** The device that something is, or is a part of. */
+  deviceOf = (uuid: string): MapDevice | undefined => this.devices.get(uuid)
+
+  devicesIn(room: string): MapDevice[] {
+    return (this.map.devices ?? []).filter((d) => d.room && this.rooms.get(d.room) === room)
+  }
+
+  /** The page of something: to use it, else where it is in the logic. */
+  pageOf(uuid: string): string | undefined {
+    if (this.controls.has(uuid)) return `/control/${uuid}`
+    const d = this.deviceOf(uuid)
+    return d ? `/device/${d.uuid}` : this.ways({ kind: 'thing', id: uuid }).logic
+  }
+
   /** What an address is about, and how it shows it. `line` is the cursor's. */
   at(path: string[], hash: string, line?: number): { subject: Subject; view: View } | undefined {
     const [page, id, sub] = path
     if (!id) return
-    if (page === 'control') return { subject: { kind: 'thing', id }, view: 'control' }
+    if (page === 'control' || page === 'device') return { subject: { kind: 'thing', id }, view: 'control' }
     if (page === 'room') return { subject: { kind: 'room', id }, view: sub === 'logic' || sub === 'source' ? sub : 'control' }
     if (page === 'logic') {
       const [block] = decode(hash.slice(1)).split(' ')
@@ -128,12 +156,14 @@ export class Atlas {
     if (kind === 'thing') {
       const t = this.byId.get(id)
       const c = this.controls.get(id)
-      const room = c?.room ?? this.rooms.get(t?.room ?? '')
+      const d = c ? undefined : this.deviceOf(id)
+      const room = c?.room ?? this.rooms.get(t?.room ?? d?.room ?? '')
       return {
-        title: c?.name ?? t?.title ?? '',
+        title: c?.name ?? t?.title ?? (d?.uuid === id ? d.title : ''),
         room,
-        isRoom: !c,
-        control: c ? `/control/${id}` : room && `/room/${room}`,
+        isRoom: !c && !d,
+        ...(d && { isDevice: true }),
+        control: c ? `/control/${id}` : d ? `/device/${d.uuid}` : room && `/room/${room}`,
         logic: t?.page && `/logic/${t.page}#${t.by ?? id}`,
         source: t?.file && sourcePath(t.file, t.lines?.[0]),
       }
@@ -177,8 +207,17 @@ export class Atlas {
       .filter((p) => fits(p.title))
       .slice(0, 1)
       .map((p): Found => ({ title: p.title, sub: 'Page of Loxone Config', path: `/logic/${p.uuid}`, kind: 'logic' }))
+    const devices = (this.map.devices ?? [])
+      .filter((d) => fits(d.title, d.room))
+      .slice(0, 2)
+      .map((d): Found => {
+        const t = this.byId.get(d.uuid)
+        if (t) seen.push(t)
+        const path = (view !== 'control' && this.ways({ kind: 'thing', id: d.uuid })[view]) || `/device/${d.uuid}`
+        return { title: d.title, sub: ['Device', d.room].filter(Boolean).join(', '), path, kind: 'device' }
+      })
     const blocks = this.map.things
-      .filter((t) => !this.controls.has(t.uuid) && fits(t.title, t.room, this.page(t)))
+      .filter((t) => !this.controls.has(t.uuid) && this.deviceOf(t.uuid)?.uuid !== t.uuid && fits(t.title, t.room, this.page(t)))
       // the words may all be in the name of its page
       .filter((t) => words.some((w) => fold(t.title).includes(w)))
       .slice(0, 2)
@@ -197,7 +236,7 @@ export class Atlas {
             .found.flatMap(({ file, hits }) => hits.filter((h) => !known(file, h.line)).map((h) => ({ file, ...h })))
             .slice(0, 2)
             .map((h): Found => ({ title: h.parts.join('').trim(), sub: `${base(h.file)}, line ${h.line}`, path: sourcePath(h.file, [h.line, h.line]), kind: 'code' }))
-    return [...names, ...pages, ...blocks, ...lines]
+    return [...names, ...devices, ...pages, ...blocks, ...lines]
   }
 
   private page = (t: Thing) => this.map.pages.find((p) => p.uuid === t.page)?.title

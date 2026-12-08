@@ -91,8 +91,8 @@ export function Row(p: { to?: string; lead: ReactNode; title: string; sub?: stri
   )
 }
 
-export const Section = ({ title, end, children }: { title: string; end?: ReactNode; children: ReactNode }) => (
-  <section className="sec">
+export const Section = ({ title, id, end, children }: { title: string; id?: string; end?: ReactNode; children: ReactNode }) => (
+  <section className="sec" id={id}>
     <h2>
       {title}
       {end}

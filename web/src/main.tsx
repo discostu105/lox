@@ -12,7 +12,8 @@ import { Atlas, AtlasContext, type Subject, type View, type Ways, type WorldMap 
 import { useCursor } from './cursor'
 import { loadFiles } from './language'
 import { color, inRoom, isOn, kindOf, rooms, temperature, type House, type SourceFile } from './model'
-import { ActivityPage, ControlPage, Devices, Home, RoomPage } from './pages'
+import { ActivityPage, ControlPage, Home, RoomPage } from './pages'
+import { DevicePage, Devices } from './devices'
 import type { Outside } from './outside'
 import { back, go, useHash, usePath } from './router'
 import { Scroll, useKeyboard } from './scroll'
@@ -201,7 +202,7 @@ function Rail(p: { house?: House; page: string; id?: string; room?: string; unsa
       <div className="rb">
         {NAV.map(([to, icon, title]) => {
           // the room is marked, however it is shown
-          const on = to === p.page && !(to === 'activity' && p.id) && !(p.room && (to === 'logic' || to === 'source'))
+          const on = (to === p.page || (to === 'devices' && p.page === 'device')) && !(to === 'activity' && p.id) && !(p.room && (to === 'logic' || to === 'source'))
           return (
             <Link key={to} to={`/${to}`} className={on ? 'ri on' : 'ri'} title={mini ? title : undefined}>
               <Icon name={icon} />
@@ -330,7 +331,7 @@ function App() {
   const comparing = page === 'changes' && id === 'source'
   const full = comparing || page === 'source' || (page === 'logic' && !!id)
   const props = house && { house, fresh: live.activity, draft: live.draft, busy: live.saving?.running ?? false }
-  const up = page === 'control' && control?.room ? `/room/${control.room}` : page === 'activity' && id ? `/room/${id}` : page === 'logic' ? '/logic' : page === 'source' ? '/source' : comparing ? '/changes' : '/'
+  const up = page === 'control' && control?.room ? `/room/${control.room}` : page === 'activity' && id ? `/room/${id}` : page === 'device' ? '/devices' : page === 'logic' ? '/logic' : page === 'source' ? '/source' : comparing ? '/changes' : '/'
   const body = !props ? (
     <Wait error={live.error} />
   ) : page === '' ? (
@@ -353,6 +354,8 @@ function App() {
     <SwitchesPage {...props} />
   ) : page === 'devices' ? (
     <Devices />
+  ) : page === 'device' ? (
+    <DevicePage key={id} {...props} uuid={id ?? ''} />
   ) : comparing ? (
     <ComparePage draft={draft} />
   ) : page === 'changes' ? (

@@ -224,6 +224,10 @@ a.row:hover, button.row:hover, .plain:hover { background: color-mix(in srgb, var
 .chain svg { background: var(--wash); color: var(--accink); padding: 9px; width: 40px; height: 40px; border-radius: 50%; }
 .chain li:not(:last-child)::before { content: ''; position: absolute; left: 19px; top: 44px; bottom: 4px; width: 2px; background: color-mix(in srgb, var(--acc) 50%, transparent); }
 .chain li > div { flex: 1; padding-top: 8px; min-width: 0; overflow-wrap: anywhere; }
+.chain li > div .m { display: block; font-size: 14px; }
+.leads { display: flex; flex-wrap: wrap; gap: 0 18px; }
+.leads .lk { min-height: 40px; display: inline-flex; align-items: center; }
+.pn2 svg.i { width: 18px; color: var(--ink2); }
 .chain b { font-weight: 560; }
 .chain li > span { padding-top: 9px; font-size: 14px; }
 
@@ -393,7 +397,7 @@ select.field { appearance: none; padding-right: 36px; background: var(--field) u
 select.field option { color: #111; background: #fff; }
 .pn { display: flex; align-items: center; gap: 12px; padding: 12px 15px; background: var(--wash); border-bottom: 1px solid var(--edge); }
 .pn b { font-weight: 600; overflow-wrap: anywhere; }
-.ky .no { opacity: 0.6; }
+.ky .nil { opacity: 0.6; }
 .ky svg.i { width: 18px; color: var(--ink2); }
 .dt { font-size: 22px; overflow-wrap: anywhere; }
 .ctl p { margin-top: -6px; }

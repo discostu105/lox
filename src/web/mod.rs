@@ -7,6 +7,7 @@
 
 mod ai;
 mod changes;
+mod devices;
 mod editor;
 mod guard;
 mod hub;
@@ -256,6 +257,8 @@ fn router(app: Arc<App>) -> Router {
         .route("/activity", get(activity))
         .route("/why/{*uuid}", get(why))
         .route("/devices", get(devices))
+        .route("/devices/{uuid}", get(get_device))
+        .route("/devices/{uuid}/flash", post(devices::flash))
         .route("/map", get(get_map))
         .route("/pages", get(get_pages))
         .route("/pages/{uuid}", get(get_page))
@@ -635,6 +638,8 @@ async fn activity(State(app): S, Query(q): Query<ActivityQuery>) -> Json<Value> 
 /// What is wired to a control, and which blocks its latest triggers are.
 async fn why(State(app): S, Path(uuid): Path<String>) -> Api {
     let program = app.hub.program().await?;
+    let names = names(&app);
+    let wires = devices::wires(&program.logic);
     let triggers: HashMap<String, Value> = {
         let journal = app.hub.journal.lock().unwrap();
         journal
@@ -643,7 +648,8 @@ async fn why(State(app): S, Path(uuid): Path<String>) -> Api {
             .filter_map(|r| r.entry.trigger_uuid.clone())
             .filter(|t| program.logic.blocks.contains_key(t))
             .map(|t| {
-                let block = json!(program.logic.block_ref(&t, None));
+                let key = devices::key_of(&program.logic, &wires, &t);
+                let block = json!(program.logic.block_ref(key, None));
                 (t, block)
             })
             .collect()
@@ -651,6 +657,8 @@ async fn why(State(app): S, Path(uuid): Path<String>) -> Api {
     Ok(Json(json!({
         "wiring": program.logic.wiring_view(&uuid, false, None),
         "triggers": triggers,
+        "from": devices::sources(&program.logic, &wires, &names, &uuid),
+        "to": devices::effects(&program.logic, &wires, &names, &uuid),
     })))
 }
 
@@ -668,6 +676,17 @@ async fn devices(State(app): S) -> Api {
         })
         .await?;
     Ok(Json(json!(devices)))
+}
+
+async fn get_device(State(app): S, Path(uuid): Path<String>) -> Api {
+    let names = names(&app);
+    match of_program(&app, move |now, _| devices::view(now, &names, &uuid)).await? {
+        Some(d) => Ok(Json(json!(d))),
+        None => Err(Failure(
+            StatusCode::NOT_FOUND,
+            anyhow::anyhow!("The program has no such device."),
+        )),
+    }
 }
 
 /// The source files, and whether they are a project's.

@@ -58,6 +58,9 @@ pub struct Doing {
 pub struct Other {
     pub uuid: String,
     pub name: String,
+    /// What the panel itself controls
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub to: Vec<String>,
 }
 
 /// Something a key can control.
@@ -429,20 +432,22 @@ pub fn view(
                 None => other.push(Other {
                     uuid: to.clone(),
                     name: name(to),
+                    to: Vec::new(),
                 }),
             }
         }
         // two outputs of a key can go to the same input
         acts.dedup_by(|a, b| (&a.target, &a.action) == (&b.target, &b.action));
         for (does, to) in &k.tile {
-            let to: Vec<String> = to.iter().map(|t| name(t)).collect();
+            let on: Vec<String> = to.iter().map(|t| name(t)).collect();
             other.push(Other {
                 uuid: k.uuid.clone(),
-                name: if to.is_empty() {
+                name: if on.is_empty() {
                     format!("On the panel itself: {does}")
                 } else {
-                    format!("On the panel itself: {} ({does})", to.join(", "))
+                    format!("On the panel itself: {} ({does})", on.join(", "))
                 },
+                to: to.clone(),
             });
         }
         for (uuid, title, apc) in &rules {
@@ -450,6 +455,7 @@ pub fn view(
                 other.push(Other {
                     uuid: uuid.clone(),
                     name: format!("Automation \"{title}\""),
+                    to: Vec::new(),
                 });
             }
         }

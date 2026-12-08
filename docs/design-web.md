@@ -59,28 +59,24 @@ them: to try a mood, or when somebody asks the assistant.
 In this order. When a step is done, remove it here and describe it in the [guide](guides/web.md). When plans change,
 change them here.
 
-1. **From why to change.** A page leads to what it is about.
-   - What switched a light, and what can switch it, in plain words. From there to the key, rule or setting, to change it.
-   - A page per device: what it switches, what it reports, how it is connected. Make it flash to find it. Devices are in
-     their rooms and in the search.
-2. **Simulate before saving.** Show what a change does over a day: "the light goes off at midnight, unless somebody is
+1. **Simulate before saving.** Show what a change does over a day: "the light goes off at midnight, unless somebody is
    in the room". It comes from the simulator, not from the assistant, and says what it cannot simulate. This matters
    more since the assistant can apply changes.
-3. **History.** A timeline of all saves with their differences, and for each control: what changed here, and when?
+2. **History.** A timeline of all saves with their differences, and for each control: what changed here, and when?
    Saves also show up in Activity. Today there is a list of the last saves, without what they changed.
-4. **Wall switches as they look.** Draw a Touch, a Touch Pure Flex and a rocker, and tap the part to change. This
+3. **Wall switches as they look.** Draw a Touch, a Touch Pure Flex and a rocker, and tap the part to change. This
    includes the tiles of a Touch Pure Flex, which only the source can change so far.
-5. **Press a switch on the wall.** loxli opens that key, ready to change. First find out how fast the Miniserver reports
+4. **Press a switch on the wall.** loxli opens that key, ready to change. First find out how fast the Miniserver reports
    a press, and whether it reports keys that do nothing.
-6. **Schedules where they belong.** The page of a blind shows when it opens and closes, as a picture of the day with
+5. **Schedules where they belong.** The page of a blind shows when it opens and closes, as a picture of the day with
    sunrise and sunset, to drag.
-7. **What looks wrong.** Home points out mistakes in the program: a key that does nothing, a blind that opens two
+6. **What looks wrong.** Home points out mistakes in the program: a key that does nothing, a blind that opens two
    minutes before it closes.
-8. **Curves.** Temperature, brightness and CO₂, for example to choose the brightness for motion.
-9. **Go back in time.** Watch the house as it was at 14:10. This needs recorded values, not only activity.
-10. **Suggestions.** A quiet list, such as "this motion sensor has not seen anything for 12 days". No notifications,
-    and no changes that nobody asked for. This needs a few weeks of recorded activity.
-11. **Other households.** Make a Lox Logic project from a Miniserver that has none, in the browser.
+7. **Curves.** Temperature, brightness and CO₂, for example to choose the brightness for motion.
+8. **Go back in time.** Watch the house as it was at 14:10. This needs recorded values, not only activity.
+9. **Suggestions.** A quiet list, such as "this motion sensor has not seen anything for 12 days". No notifications,
+   and no changes that nobody asked for. This needs a few weeks of recorded activity.
+10. **Other households.** Make a Lox Logic project from a Miniserver that has none, in the browser.
 
 Small things, whenever they fit:
 

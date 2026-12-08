@@ -7,6 +7,7 @@
 //! Needs the user rights Device management and Expert mode.
 
 use anyhow::{Context, Result, bail};
+use loxone_client::client::LoxClient;
 use schemars::JsonSchema;
 use serde::Serialize;
 use serde_json::Value;
@@ -64,6 +65,56 @@ pub trait Http {
 pub trait Clock {
     fn elapsed(&self) -> Duration;
     fn sleep(&mut self, d: Duration) -> bool;
+}
+
+/// The Miniserver over HTTP: one GET each, never retried.
+pub struct LiveHttp<'a>(pub &'a LoxClient);
+
+impl Http for LiveHttp<'_> {
+    fn get(&mut self, path: &str) -> Result<Reply> {
+        let (status, body) = self.0.get_once(path, None)?;
+        Ok(parse_reply(status, &body))
+    }
+}
+
+pub fn read_json(lox: &LoxClient, path: &str) -> Result<Value> {
+    let body = lox.get_text(path)?;
+    let r = parse_reply(200, &body);
+    if r.code != 200 {
+        bail!(
+            "the Miniserver refused {path} (code {}). The user loxli connects with needs the \
+             rights Device management and Expert mode.",
+            r.code
+        );
+    }
+    serde_json::from_str(&r.value)
+        .with_context(|| format!("unexpected answer from the Miniserver to {path}"))
+}
+
+/// The Miniservers and the technologies each offers.
+pub fn miniservers(lox: &LoxClient) -> Result<Vec<(String, Vec<String>)>> {
+    let ms = parse_miniservers(&read_json(lox, LIST_MINISERVERS)?);
+    if ms.is_empty() {
+        bail!(
+            "the Miniserver lists no device search. It needs firmware 13.3 or later and a user \
+             with the rights Device management and Expert mode."
+        );
+    }
+    Ok(ms)
+}
+
+/// The paired devices of the given technologies, without room names.
+pub fn paired(lox: &LoxClient, techs: &[&str]) -> Result<Vec<PairedDevice>> {
+    let mut out = Vec::new();
+    for (ms, offered) in miniservers(lox)? {
+        for tech in techs {
+            if offered.iter().any(|t| t == tech) {
+                let v = read_json(lox, &listtree_cmd(&ms, tech, true))?;
+                out.extend(parse_devices(&v, tech));
+            }
+        }
+    }
+    Ok(out)
 }
 
 /// Read an `{"LL": {"Code": …, "value": …}}` answer. A body without the

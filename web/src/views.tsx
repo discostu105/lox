@@ -8,7 +8,7 @@ import { Icon, Link, Row } from './ui'
 /** The same thing as a control, on its page, or in the source. */
 export function Views({ ways, view }: { ways?: Ways; view: View }) {
   const tabs: [View, string, string | undefined][] = [
-    ['control', ways?.isRoom ? 'Room' : 'Control', ways?.control],
+    ['control', ways?.isRoom ? 'Room' : ways?.isDevice ? 'Device' : 'Control', ways?.control],
     ['logic', 'Logic', ways?.logic],
     ['source', 'Source', ways?.source],
   ]
