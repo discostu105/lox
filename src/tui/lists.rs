@@ -147,7 +147,7 @@ pub fn room_sum(app: &App, r: usize) -> RoomSum {
             }
             _ => {}
         }
-        if is_window(app, c) && s.st(h, c, "active").unwrap_or(0.0) > 0.0 {
+        if is_window(app, c) && vm::contact_open(s, h, c) {
             sum.windows_open += 1;
         }
         if vm::view(s, h, c).attention {
@@ -817,7 +817,7 @@ pub fn attention(app: &App) -> Vec<Att> {
             }
             _ => {}
         }
-        if is_window(app, c) && s.st(h, c, "active").unwrap_or(0.0) > 0.0 {
+        if is_window(app, c) && vm::contact_open(s, h, c) {
             let rain = if raining { " · raining" } else { "" };
             out.push(Att {
                 level: if raining { 3 } else { 1 },

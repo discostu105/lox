@@ -164,6 +164,9 @@ pub struct Ctrl {
     pub icon: Option<String>,
     /// On the user's `confirm:` list (set by [`House::apply_confirm_list`])
     pub listed: bool,
+    /// A contact that reads 1 when closed: its texts say so, or it is on the
+    /// `inverted_contacts:` list (set by [`House::apply_inverted_list`])
+    pub inverted: bool,
 }
 
 impl Ctrl {
@@ -180,6 +183,25 @@ impl Ctrl {
             .and_then(|t| t.as_str())
             .unwrap_or("")
     }
+}
+
+/// Do a digital control's texts say that 1 means closed (on "closed", or off
+/// "open")? Loxone shows these texts, so a contact wired the other way round
+/// usually says so there.
+pub(crate) fn closed_when_on(details: &Value) -> bool {
+    const CLOSED: &[&str] = &["closed", "shut", "geschlossen", "zu"];
+    const OPEN: &[&str] = &["open", "opened", "offen", "geöffnet", "auf"];
+    let says = |key: &str, words: &[&str]| {
+        details
+            .pointer(&format!("/text/{key}"))
+            .and_then(|t| t.as_str())
+            .is_some_and(|t| {
+                t.to_lowercase()
+                    .split(|ch: char| !ch.is_alphanumeric())
+                    .any(|w| words.contains(&w))
+            })
+    };
+    (says("on", CLOSED) || says("off", OPEN)) && !says("on", OPEN) && !says("off", CLOSED)
 }
 
 #[derive(Debug, Clone)]
@@ -432,6 +454,7 @@ impl House {
             }
         }
         let details = c.get("details").cloned().unwrap_or(Value::Null);
+        let inverted = kind == Kind::Digital && closed_when_on(&details);
         let format = crate::util::control_format(c);
         let room = c
             .get("room")
@@ -461,6 +484,7 @@ impl House {
             cat,
             states,
             details,
+            inverted,
             is_favorite: c
                 .get("isFavorite")
                 .and_then(|v| v.as_bool())
@@ -530,6 +554,18 @@ impl House {
             let listed = actions::on_confirm_list(confirm, aliases, &c.uuid, &c.name, room)
                 || c.parent.is_some_and(|p| self.ctrls[p].listed);
             self.ctrls[cid].listed = listed;
+        }
+    }
+
+    /// Mark the contacts on the `inverted_contacts:` list of `tui.yaml` (names,
+    /// `"Name [Room]"`, UUIDs or aliases, as in `confirm:`): 1 means closed.
+    pub fn apply_inverted_list(&mut self, list: &[String], aliases: &HashMap<String, String>) {
+        for cid in 0..self.ctrls.len() {
+            let c = &self.ctrls[cid];
+            let room = c.room.map(|r| self.rooms[r].name.as_str());
+            if actions::on_confirm_list(list, aliases, &c.uuid, &c.name, room) {
+                self.ctrls[cid].inverted = true;
+            }
         }
     }
 

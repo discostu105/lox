@@ -4,7 +4,7 @@
 //! with the epoch it was started under; `update` drops results from an older
 //! epoch (context switch, structure refresh).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex};
@@ -16,7 +16,7 @@ use tokio::runtime::Handle;
 use tokio::sync::watch;
 
 use super::app::{
-    App, ChartData, ChartKey, Commit, Conn, Effect, LogMsg, Msg, PollKind, Polled, SnapDoc,
+    App, ChartData, ChartKey, Commit, Conn, Effect, LogMsg, Msg, PollKind, Polled, Prefs, SnapDoc,
     ToastKind, WiringDoc,
 };
 use super::data::{self, BusLan, Diag, MsInfo, Series, SiteStatus};
@@ -81,11 +81,16 @@ pub fn tz_offset() -> i64 {
     chrono::Local::now().offset().local_minus_utc() as i64
 }
 
-/// The house for a structure, with `tui.yaml` role overrides and, for a live
-/// Miniserver, the config's `confirm:` list.
-pub fn build_house(st: &Value, roles: &BTreeMap<String, String>, cfg: Option<&Config>) -> House {
+/// The house for a structure, with the `tui.yaml` role overrides and inverted
+/// contacts and, for a live Miniserver, the config's `confirm:` list.
+pub fn build_house(st: &Value, prefs: &Prefs, cfg: Option<&Config>) -> House {
     let mut h = House::from_structure(st);
-    h.apply_role_overrides(roles);
+    h.apply_role_overrides(&prefs.roles);
+    let no_aliases = HashMap::new();
+    h.apply_inverted_list(
+        &prefs.inverted_contacts,
+        cfg.map_or(&no_aliases, |c| &c.aliases),
+    );
     if let Some(cfg) = cfg {
         h.apply_confirm_list(&cfg.confirm, &cfg.aliases);
     }
@@ -138,16 +143,11 @@ pub struct Live {
     pub cfg: Config,
     client: Arc<LoxClient>,
     stop: Option<watch::Sender<bool>>,
-    roles: BTreeMap<String, String>,
+    prefs: Prefs,
 }
 
 impl Live {
-    pub fn new(
-        rt: Handle,
-        tx: Sender<Msg>,
-        cfg: Config,
-        roles: BTreeMap<String, String>,
-    ) -> Result<Live> {
+    pub fn new(rt: Handle, tx: Sender<Msg>, cfg: Config, prefs: Prefs) -> Result<Live> {
         let client = Arc::new(cfg.client()?);
         Ok(Live {
             rt,
@@ -155,7 +155,7 @@ impl Live {
             cfg,
             client,
             stop: None,
-            roles,
+            prefs,
         })
     }
 
@@ -174,7 +174,7 @@ impl Live {
         let cfg = self.cfg.clone();
         let tx = self.tx.clone();
         let client = self.client.clone();
-        let roles = self.roles.clone();
+        let prefs = self.prefs.clone();
         let ctx = ctx_name(&self.cfg);
         self.rt.spawn(stream_loop(
             cfg,
@@ -183,7 +183,7 @@ impl Live {
             epoch,
             last_modified,
             stop_rx,
-            roles,
+            prefs,
             ctx,
             None,
         ));
@@ -419,7 +419,7 @@ impl Live {
         let cfg = self.cfg.clone();
         let tx = self.tx.clone();
         let client = self.client.clone();
-        let roles = self.roles.clone();
+        let prefs = self.prefs.clone();
         let _ = tx.send(Msg::Toast(
             ToastKind::Info,
             if refresh {
@@ -439,7 +439,7 @@ impl Live {
                         drop_blocking(client);
                         return;
                     }
-                    let house = build_house(&st, &roles, Some(&cfg));
+                    let house = build_house(&st, &prefs, Some(&cfg));
                     let lm = house.last_modified.clone();
                     let epoch = next_epoch();
                     let _ = tx.send(Msg::NewHouse {
@@ -447,7 +447,7 @@ impl Live {
                         house: Box::new(house),
                         ctx: ctx.clone(),
                     });
-                    stream_loop(cfg, client, tx, epoch, lm, stop_rx, roles, ctx, None).await;
+                    stream_loop(cfg, client, tx, epoch, lm, stop_rx, prefs, ctx, None).await;
                 }
                 Ok(Err(e)) => {
                     drop_blocking(client);
@@ -503,7 +503,7 @@ async fn stream_loop(
     epoch: u64,
     last_modified: String,
     stop: watch::Receiver<bool>,
-    roles: BTreeMap<String, String>,
+    prefs: Prefs,
     ctx: String,
     first_error: Option<String>,
 ) {
@@ -514,7 +514,7 @@ async fn stream_loop(
         epoch,
         last_modified,
         stop,
-        roles,
+        prefs,
         ctx,
         first_error,
     )
@@ -536,7 +536,7 @@ async fn stream_loop_inner(
     mut epoch: u64,
     mut last_modified: String,
     mut stop: watch::Receiver<bool>,
-    roles: BTreeMap<String, String>,
+    prefs: Prefs,
     ctx: String,
     _first_error: Option<String>,
 ) {
@@ -562,7 +562,7 @@ async fn stream_loop_inner(
                     if *stop.borrow() {
                         return;
                     }
-                    let house = build_house(&st, &roles, Some(&cfg));
+                    let house = build_house(&st, &prefs, Some(&cfg));
                     last_modified = house.last_modified.clone();
                     epoch = next_epoch();
                     let _ = tx.send(Msg::NewHouse {

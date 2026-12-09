@@ -1011,6 +1011,9 @@ pub struct Prefs {
     pub transparent: Option<bool>,
     /// Energy role overrides: control name or UUID → grid|production|storage|load
     pub roles: BTreeMap<String, String>,
+    /// Door and window contacts that read 1 when closed: names, `"Name [Room]"`,
+    /// UUIDs or aliases, as in `confirm:`
+    pub inverted_contacts: Vec<String>,
 }
 
 /// `~/.lox/contexts/<n>/tui-state.yaml`

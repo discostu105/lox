@@ -98,6 +98,12 @@ mouse: true
 transparent: false    # keep the terminal background
 roles:                # energy role overrides: meter name or UUID → grid | pv | battery | load
   Balcony PV: pv
+inverted_contacts:    # door and window contacts that read 1 when closed: name, "Name [Room]", UUID or alias
+  - Fenster
 ```
+
+A window contact counts as open when it reads 1. A contact whose Loxone texts say otherwise (on "closed" or
+"geschlossen", off "open" or "offen") counts the other way round on its own. List other contacts wired that way
+under `inverted_contacts:`; a name matches every control that contains it.
 
 Pins, mutes, palette history and the last screen are kept per context in `tui-state.yaml`.
