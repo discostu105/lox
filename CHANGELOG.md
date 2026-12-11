@@ -10,6 +10,12 @@ when it is released.
 
 ## [Unreleased]
 
+## [0.98.2] — 2026-12-11
+
+### Fixed
+- **`loxli tui`** gets window contacts that read 1 when closed right: no more "all windows open". It reads this
+  from the contact's Loxone texts ("geschlossen"/"offen"), or from `inverted_contacts:` in `~/.lox/tui.yaml`
+
 ## [0.98.1] — 2026-12-08
 
 ### Fixed
