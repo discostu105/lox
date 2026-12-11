@@ -1055,6 +1055,9 @@ mod tests {
         assert!(!inv("open", "closed"));
         assert!(!inv("on", "off"));
         assert!(!inv("Zustand", "Aus"));
+        // "zu" and "auf" inside other texts are not about contacts
+        assert!(!inv("Temperatur zu hoch", "OK"));
+        assert!(!inv("Alarm", "Warte auf Freigabe"));
     }
 
     #[test]

@@ -189,19 +189,24 @@ impl Ctrl {
 /// "open")? Loxone shows these texts, so a contact wired the other way round
 /// usually says so there.
 pub(crate) fn closed_when_on(details: &Value) -> bool {
-    const CLOSED: &[&str] = &["closed", "shut", "geschlossen", "zu"];
-    const OPEN: &[&str] = &["open", "opened", "offen", "geöffnet", "auf"];
-    let says = |key: &str, words: &[&str]| {
+    // "zu" and "auf" also mean "too" and "on" ("zu hoch", "Warte auf …"),
+    // so they count only as the whole text
+    const CLOSED: &[&str] = &["closed", "shut", "geschlossen"];
+    const OPEN: &[&str] = &["open", "opened", "offen", "geöffnet"];
+    let says = |key: &str, words: &[&str], whole: &str| {
         details
             .pointer(&format!("/text/{key}"))
             .and_then(|t| t.as_str())
             .is_some_and(|t| {
-                t.to_lowercase()
-                    .split(|ch: char| !ch.is_alphanumeric())
-                    .any(|w| words.contains(&w))
+                let t = t.trim().to_lowercase();
+                t == whole
+                    || t.split(|ch: char| !ch.is_alphanumeric())
+                        .any(|w| words.contains(&w))
             })
     };
-    (says("on", CLOSED) || says("off", OPEN)) && !says("on", OPEN) && !says("off", CLOSED)
+    let closed = |key: &str| says(key, CLOSED, "zu");
+    let open = |key: &str| says(key, OPEN, "auf");
+    (closed("on") || open("off")) && !open("on") && !closed("off")
 }
 
 #[derive(Debug, Clone)]
