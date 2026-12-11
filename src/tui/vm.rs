@@ -1055,7 +1055,7 @@ mod tests {
         assert!(!inv("open", "closed"));
         assert!(!inv("on", "off"));
         assert!(!inv("Zustand", "Aus"));
-        // "zu" and "auf" inside other texts are not about contacts
+        // a short word inside a sentence is no state
         assert!(!inv("Temperatur zu hoch", "OK"));
         assert!(!inv("Alarm", "Warte auf Freigabe"));
     }

@@ -189,10 +189,12 @@ impl Ctrl {
 /// "open")? Loxone shows these texts, so a contact wired the other way round
 /// usually says so there.
 pub(crate) fn closed_when_on(details: &Value) -> bool {
-    // "zu" and "auf" also mean "too" and "on" ("zu hoch", "Warte auf …"),
-    // so they count only as the whole text
+    // Words that count anywhere in the text
     const CLOSED: &[&str] = &["closed", "shut", "geschlossen"];
     const OPEN: &[&str] = &["open", "opened", "offen", "geöffnet"];
+    // Short words with other meanings in a sentence: they count only as the whole text
+    const CLOSED_ALONE: &str = "zu";
+    const OPEN_ALONE: &str = "auf";
     let says = |key: &str, words: &[&str], whole: &str| {
         details
             .pointer(&format!("/text/{key}"))
@@ -204,8 +206,8 @@ pub(crate) fn closed_when_on(details: &Value) -> bool {
                         .any(|w| words.contains(&w))
             })
     };
-    let closed = |key: &str| says(key, CLOSED, "zu");
-    let open = |key: &str| says(key, OPEN, "auf");
+    let closed = |key: &str| says(key, CLOSED, CLOSED_ALONE);
+    let open = |key: &str| says(key, OPEN, OPEN_ALONE);
     (closed("on") || open("off")) && !open("on") && !closed("off")
 }
 
