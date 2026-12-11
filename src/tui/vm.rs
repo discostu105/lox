@@ -462,7 +462,9 @@ pub fn view(s: &Store, h: &House, cid: Cid) -> CtrlView {
                 .map(clean)
                 .unwrap_or_else(|| key.to_string());
             let mut v = CtrlView::new(txt.clone());
-            v.on = Some(on);
+            // an inverted contact is "on" (open) when its input reads 0
+            let open = on != c.inverted;
+            v.on = Some(open);
             let color = c
                 .details
                 .pointer(&format!("/color/{}", key))
@@ -471,10 +473,10 @@ pub fn view(s: &Store, h: &House, cid: Cid) -> CtrlView {
                 .to_lowercase();
             let warnish = color.starts_with("#f") || color.starts_with("#e") || color == "#ff0000";
             let low = txt.to_lowercase();
-            if on && (warnish || low.contains("open") || low.contains("offen")) {
+            if open && (c.inverted || warnish || low.contains("open") || low.contains("offen")) {
                 v.tone = Tone::Warn;
                 v.attention = true;
-            } else if !on {
+            } else if !open {
                 v.tone = Tone::Dim;
             }
             v
@@ -967,6 +969,13 @@ pub fn menu(
     out
 }
 
+/// Is a door or window contact open? Its `active` state is 1 for open, or
+/// for closed when the contact is inverted (see [`super::model::Ctrl::inverted`]).
+pub fn contact_open(s: &Store, h: &House, c: Cid) -> bool {
+    s.st(h, c, "active")
+        .is_some_and(|a| (a > 0.0) != h.ctrls[c].inverted)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1010,6 +1019,45 @@ mod tests {
         assert_eq!(view(&s, &h, hum).value, "48%");
         let batt = h.resolve("Battery", None).unwrap();
         assert!(view(&s, &h, batt).value.starts_with("74 %"));
+    }
+
+    /// A contact that reads 1 when closed: open at 0, closed at 1.
+    #[test]
+    fn inverted_window_contact() {
+        let (mut h, mut s) = setup();
+        let w = h.resolve("Window [Bath]", None).unwrap();
+        assert!(!h.ctrls[w].inverted);
+        set(&h, &mut s, w, "active", 1.0);
+        assert!(contact_open(&s, &h, w));
+
+        h.apply_inverted_list(&["window [bath]".to_string()], &Default::default());
+        assert!(!contact_open(&s, &h, w), "1 is closed now");
+        assert!(!view(&s, &h, w).attention);
+        set(&h, &mut s, w, "active", 0.0);
+        assert!(contact_open(&s, &h, w));
+        let v = view(&s, &h, w);
+        assert!(v.attention);
+        assert_eq!(v.on, Some(true));
+    }
+
+    /// Loxone's own texts tell which way round a contact is.
+    #[test]
+    fn contact_texts_say_closed_when_on() {
+        use serde_json::json;
+        let inv = |on: &str, off: &str| {
+            crate::tui::model::closed_when_on(&json!({"text": {"on": on, "off": off}}))
+        };
+        assert!(inv("Geschlossen", "Offen"));
+        assert!(inv("zu", "auf"));
+        assert!(inv("closed", "open"));
+        assert!(inv("ok", "Fenster geöffnet"));
+        assert!(!inv("Offen", "Geschlossen"));
+        assert!(!inv("open", "closed"));
+        assert!(!inv("on", "off"));
+        assert!(!inv("Zustand", "Aus"));
+        // a short word inside a sentence is no state
+        assert!(!inv("Temperatur zu hoch", "OK"));
+        assert!(!inv("Alarm", "Warte auf Freigabe"));
     }
 
     #[test]
